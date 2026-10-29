@@ -1,6 +1,20 @@
-import { statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { RenderQueueState } from "../src/core/rendering/render-queue.js";
+
+/** Canonical path recorded at admission, so later realpath checks only reject swapped links. */
+export function admittedPath(path: string): string {
+  const absolute = resolve(path);
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    try {
+      return join(realpathSync.native(dirname(absolute)), basename(absolute));
+    } catch {
+      return absolute;
+    }
+  }
+}
 
 export function renderPathKey(path: string): string {
   const normalized = resolve(path);

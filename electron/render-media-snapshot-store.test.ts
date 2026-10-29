@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { mediaBytesIdentity } from "../src/importers/media-import-identity";
 import { RenderMediaSnapshotStore } from "./render-media-snapshot-store";
-import { renderPathKey } from "./render-queue-paths";
+import { admittedPath, renderPathKey } from "./render-queue-paths";
 
 const temporaryDirectories: string[] = [];
 
@@ -46,12 +46,12 @@ describe("RenderMediaSnapshotStore", () => {
       allowedAssets: restartedAssets,
     });
 
-    expect(restartedAssets.get(renderPathKey(snapshotPath))).toBe(snapshotPath);
+    expect(restartedAssets.get(renderPathKey(snapshotPath))).toBe(admittedPath(snapshotPath));
     expect(restartedAssets.has(renderPathKey(sourcePath))).toBe(false);
     expect(await readFile(snapshotPath)).toEqual(Buffer.from(original));
     authorization.dispose();
     authorization.dispose();
-    expect(restartedAssets.get(renderPathKey(snapshotPath))).toBe(snapshotPath);
+    expect(restartedAssets.get(renderPathKey(snapshotPath))).toBe(admittedPath(snapshotPath));
     parallelAuthorization.dispose();
     expect(restartedAssets.has(renderPathKey(snapshotPath))).toBe(false);
     await expect(

@@ -5,7 +5,6 @@ import {
   authorizeRenderMediaSnapshotForLaunch,
   prepareRenderMediaSnapshotForEnqueue,
 } from "./render-media-authorization.js";
-import { renderPathKey } from "./render-queue-paths.js";
 
 interface SnapshotAuthorization {
   allowedAssets: Map<string, string>;
@@ -86,7 +85,7 @@ export class RenderMediaSnapshotStore {
     });
     const keys: string[] = [];
     for (const grant of authorized) {
-      const key = renderPathKey(grant.path);
+      const { key } = grant;
       const reference = this.#authorizationReferences.get(key);
       if (reference) reference.count += 1;
       else

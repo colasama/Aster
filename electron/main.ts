@@ -63,6 +63,7 @@ import {
 } from "./render-queue-enqueue.js";
 import { RenderQueueManager } from "./render-queue-manager.js";
 import {
+  admittedPath,
   isRenderDestinationAuthorized,
   ownedRenderOutputPath,
   renderPathKey,
@@ -439,7 +440,7 @@ function collectAssetPaths(value: unknown): void {
   }
   for (const [key, entry] of Object.entries(value)) {
     if (key === "resolvedPath" && typeof entry === "string") {
-      allowedAssets.set(normalizeAssetPath(entry), resolve(entry));
+      allowedAssets.set(normalizeAssetPath(entry), admittedPath(entry));
     } else {
       collectAssetPaths(entry);
     }
@@ -892,7 +893,7 @@ function registerIpc(
     if (result.canceled) return null;
     for (const path of result.filePaths) {
       grantPath(path);
-      if (input.directory !== true) allowedAssets.set(normalizeAssetPath(path), resolve(path));
+      if (input.directory !== true) allowedAssets.set(normalizeAssetPath(path), admittedPath(path));
     }
     return input.multiple === true ? result.filePaths : (result.filePaths[0] ?? null);
   });
@@ -901,7 +902,8 @@ function registerIpc(
     if (typeof value !== "string" || !grantedPaths.has(normalizeAssetPath(value)))
       throw new Error("Image sequence seed was not selected by the user");
     const files = await discoverDesktopImageSequence(value);
-    for (const file of files) allowedAssets.set(normalizeAssetPath(file.path), resolve(file.path));
+    for (const file of files)
+      allowedAssets.set(normalizeAssetPath(file.path), admittedPath(file.path));
     return files;
   });
 
@@ -1405,7 +1407,7 @@ if (hasSingleInstanceLock)
               : process.env.ASTER_FFPROBE_PATH || "ffprobe",
             authorize: (path, media) => {
               grantPath(path);
-              if (media) allowedAssets.set(normalizeAssetPath(path), resolve(path));
+              if (media) allowedAssets.set(normalizeAssetPath(path), admittedPath(path));
             },
           }),
       });

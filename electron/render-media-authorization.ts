@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { chmod, mkdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { renderPathKey } from "./render-queue-paths.js";
+import { admittedPath, renderPathKey } from "./render-queue-paths.js";
 
 interface AuthorizationOptions {
   allowedAssets: Map<string, string>;
@@ -26,6 +26,7 @@ interface LocatedRenderMedia {
 }
 
 export interface AuthorizedRenderMediaPath {
+  key: string;
   path: string;
   wasAuthorized: boolean;
 }
@@ -122,7 +123,7 @@ export async function authorizeRenderMediaSnapshotForLaunch(
       if (!requestedPath || !options.allowedAssets.has(renderPathKey(requestedPath)))
         throw new Error("Render media session authorization expired; relink the missing source");
       await verifyLocatedFile(requestedPath, located, identityCache);
-      verifiedPaths.set(renderPathKey(requestedPath), requestedPath);
+      verifiedPaths.set(renderPathKey(requestedPath), admittedPath(requestedPath));
       continue;
     }
     if (
@@ -144,14 +145,14 @@ export async function authorizeRenderMediaSnapshotForLaunch(
       options.expectedSnapshotDirectory === undefined,
     );
     locator.url = localAssetUrl(target);
-    verifiedPaths.set(renderPathKey(target), target);
+    verifiedPaths.set(renderPathKey(target), admittedPath(target));
   }
   // Commit grants only after every locator verifies. A later invalid entry must not leave the first
   // asset reachable through the application protocol.
   return [...verifiedPaths].map(([key, path]) => {
     const wasAuthorized = options.allowedAssets.has(key);
     options.allowedAssets.set(key, path);
-    return { path, wasAuthorized };
+    return { key, path, wasAuthorized };
   });
 }
 

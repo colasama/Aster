@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, toNamespacedPath } from "node:path";
 import { expect, test } from "vitest";
 import { materializePreviewAssets } from "./native-preview-assets";
-import { renderPathKey } from "./render-queue-paths";
+import { admittedPath, renderPathKey } from "./render-queue-paths";
 
 test("legacy snapshots preserve authorized assets and never rewrite an earlier content copy", async () => {
   const directory = await mkdtemp(join(tmpdir(), "aster-preview-assets-"));
@@ -14,7 +14,7 @@ test("legacy snapshots preserve authorized assets and never rewrite an earlier c
     const url = `aster-asset://local/${encodeURIComponent(authorized)}`;
     const relativePath = "assets/imports/old.wav";
     const assets = [{ relativePath, url }];
-    const allowed = new Map([[renderPathKey(authorized), authorized]]);
+    const allowed = new Map([[renderPathKey(authorized), admittedPath(authorized)]]);
     await writeFile(source, "first content");
     const first = { sources: [{ relativePath }] };
     const store = join(directory, "private");

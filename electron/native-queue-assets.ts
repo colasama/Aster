@@ -4,7 +4,7 @@ import { copyFile, lstat, mkdir, realpath, rm, writeFile } from "node:fs/promise
 import { join, resolve, toNamespacedPath } from "node:path";
 import { MediaBytesIdentity } from "../src/importers/media-import-identity.js";
 import type { RenderMediaLocator } from "../src/render-queue/render-media-codec.js";
-import { renderPathKey } from "./render-queue-paths.js";
+import { admittedPath, renderPathKey } from "./render-queue-paths.js";
 
 interface AssetIdentity {
   sha256: string;
@@ -39,7 +39,9 @@ export class NativeQueueAssetStore {
     )
       throw new Error("Invalid native queue asset bounds");
     this.#root = resolve(directory);
-    this.#allowed = new Map(authorizedPaths.map((path) => [renderPathKey(path), path]));
+    this.#allowed = new Map(
+      authorizedPaths.map((path) => [renderPathKey(path), admittedPath(path)]),
+    );
   }
 
   async locator(

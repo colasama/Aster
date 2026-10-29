@@ -7,7 +7,7 @@ import {
   authorizeRenderMediaSnapshotForLaunch,
   prepareRenderMediaSnapshotForEnqueue,
 } from "./render-media-authorization";
-import { renderPathKey } from "./render-queue-paths";
+import { admittedPath, renderPathKey } from "./render-queue-paths";
 
 const temporaryDirectories: string[] = [];
 
@@ -32,7 +32,7 @@ describe("render media local authorization", () => {
     const restartedAssets = new Map<string, string>();
     await authorizeRenderMediaSnapshotForLaunch(prepared, { allowedAssets: restartedAssets });
 
-    expect(restartedAssets.get(renderPathKey(path))).toBe(path);
+    expect(restartedAssets.get(renderPathKey(path))).toBe(admittedPath(path));
   });
 
   it("fails explicitly when a durable asset is missing or its content identity changed", async () => {
