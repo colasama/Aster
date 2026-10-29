@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RasterProviderOptions {
     pub executable: PathBuf,
@@ -31,7 +31,7 @@ pub struct RasterProviderOptions {
     pub retained_media: Option<RetainedMediaInput>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RetainedMediaInput {
     pub path: PathBuf,
@@ -62,6 +62,8 @@ pub struct RasterProviderReady {
     pub maximum_dimension: u32,
 }
 
+// Serialized immediately on send; variant size does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize)]
 #[serde(
     tag = "kind",
@@ -69,6 +71,10 @@ pub struct RasterProviderReady {
     rename_all_fields = "camelCase"
 )]
 enum RasterRequest {
+    Project {
+        project: PathBuf,
+        project_sha256: String,
+    },
     Acquire {
         index: u64,
         request_sha256: String,
@@ -117,6 +123,7 @@ struct ProviderProcess {
 
 pub struct NativeRasterProvider {
     process: ProviderProcess,
+    token: String,
     pub ready: RasterProviderReady,
     limits: ProjectRenderLimits,
     index: u64,
@@ -248,6 +255,7 @@ impl NativeRasterProvider {
         process.channel = Some(channel);
         Ok(Self {
             process,
+            token,
             ready,
             limits,
             index: 0,
@@ -259,6 +267,68 @@ impl NativeRasterProvider {
                 resources: BTreeMap::new(),
             },
         })
+    }
+
+    /// Reloads another project snapshot in the running host instead of starting a new one.
+    /// Retained-media queue sessions are bound to their launch project and cannot switch.
+    pub fn switch_project(
+        &mut self,
+        project: &Path,
+        project_sha256: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(), ProjectRenderError> {
+        if self.poisoned {
+            return Err(ProjectRenderError::Invalid(
+                "raster provider is not ready".into(),
+            ));
+        }
+        let result = self.reload(project, project_sha256, cancel);
+        if result.is_err() {
+            self.poisoned = true;
+        }
+        result
+    }
+
+    fn reload(
+        &mut self,
+        project: &Path,
+        project_sha256: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(), ProjectRenderError> {
+        let channel = self
+            .process
+            .channel
+            .as_mut()
+            .ok_or_else(|| ProjectRenderError::Invalid("raster channel absent".into()))?;
+        channel.send(
+            &RasterRequest::Project {
+                project: project.canonicalize()?,
+                project_sha256: project_sha256.into(),
+            },
+            cancel,
+        )?;
+        self.ready = match channel.receive(cancel)? {
+            RasterReply::Ready {
+                protocol: 1,
+                token,
+                project_sha256: loaded,
+                ready,
+            } if token == self.token
+                && loaded == project_sha256
+                && ready.maximum_dimension > 0
+                && ready.maximum_dimension <= 8192 =>
+            {
+                ready
+            }
+            RasterReply::Error { message } => return Err(ProjectRenderError::Invalid(message)),
+            _ => {
+                return Err(ProjectRenderError::Invalid(
+                    "raster provider reload identity differs".into(),
+                ));
+            }
+        };
+        self.raster_history = false;
+        Ok(())
     }
 
     pub fn acquire(

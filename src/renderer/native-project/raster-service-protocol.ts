@@ -13,6 +13,11 @@ export interface RasterServiceWork {
   knownResources?: string[];
 }
 
+/** The host switched to another project snapshot; reload it and announce `ready` again. */
+export interface RasterServiceReload {
+  reload: true;
+}
+
 /** Rust authenticates these opaque descriptors against the exact native request and payloads. */
 export interface RasterServiceFrame {
   index: number;
@@ -27,7 +32,7 @@ export interface RasterServiceFrame {
 export interface RasterServiceApi {
   open(): Promise<{ projectPath: string; retainedMediaSnapshot?: string }>;
   ready(value: RasterServiceReady): Promise<void>;
-  take(): Promise<RasterServiceWork | null>;
+  take(): Promise<RasterServiceWork | RasterServiceReload | null>;
   frame(value: RasterServiceFrame): Promise<void>;
   fail(message: string): Promise<void>;
 }

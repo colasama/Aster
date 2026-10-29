@@ -5,6 +5,7 @@ import { app, BrowserWindow, ipcMain, protocol, session } from "electron";
 import type {
   RasterServiceFrame,
   RasterServiceReady,
+  RasterServiceReload,
   RasterServiceWork,
 } from "../src/renderer/native-project/raster-service-protocol.js";
 import {
@@ -47,22 +48,34 @@ async function main() {
       config.maximumPixelBytes > 0 &&
       config.maximumPixelBytes <= 1073741824,
   );
-  const project = new NativeRasterProject(
-    config.project,
-    config.projectSha256,
-    config.bridge,
-    config.profile,
-    config.maximumJsonBytes,
-  );
+  // One asset scope backs the protocol handler; switching projects clears and refills it.
+  const allowedAssets = new Map<string, string>();
+  const openProject = (path: string, sha256: string) =>
+    new NativeRasterProject(
+      path,
+      sha256,
+      config.bridge,
+      config.profile,
+      config.maximumJsonBytes,
+      allowedAssets,
+    );
+  let project = openProject(config.project, config.projectSha256);
   let window: BrowserWindow | undefined,
     stopping = false,
     ready = false,
     index = 0;
-  let take: ((work: RasterServiceWork | null) => void) | undefined;
+  let take: ((work: RasterServiceWork | RasterServiceReload | null) => void) | undefined;
   let current:
     | { work: RasterServiceWork; resolve: () => void; reject: (error: Error) => void }
     | undefined;
-  let queued: RasterServiceWork | undefined;
+  let queued: RasterServiceWork | RasterServiceReload | undefined;
+  const deliver = (work: RasterServiceWork | RasterServiceReload) => {
+    if (take) {
+      const pending = take;
+      take = undefined;
+      pending(work);
+    } else queued = work;
+  };
   const rasterPayloads = new NativeRasterPayloads();
   const wire = new NativeRasterWire(
     config.address,
@@ -72,6 +85,18 @@ async function main() {
         ready && !current && !queued && value && typeof value === "object",
         "Raster provider is not ready",
       );
+      if ((value as { kind?: unknown }).kind === "project") {
+        // Preview edits reload the running host; only queue sessions own retained media.
+        const next = value as { project?: unknown; projectSha256?: unknown };
+        assert(!config.retainedMedia, "Retained raster sessions cannot change projects");
+        assert(typeof next.project === "string" && next.project.length <= 32768);
+        assert(typeof next.projectSha256 === "string" && /^[a-f0-9]{64}$/.test(next.projectSha256));
+        project.dispose();
+        project = openProject(next.project, next.projectSha256);
+        ready = false;
+        deliver({ reload: true });
+        return;
+      }
       const request = value as {
         kind: string;
         index: number;
@@ -106,11 +131,7 @@ async function main() {
       };
       await new Promise<void>((resolveFrame, reject) => {
         current = { work, resolve: resolveFrame, reject };
-        if (take) {
-          const deliver = take;
-          take = undefined;
-          deliver(work);
-        } else queued = work;
+        deliver(work);
       });
     },
     (error) => {
@@ -156,7 +177,7 @@ async function main() {
   protocol.handle(
     ASSET_SCHEME,
     createAssetProtocolHandler({
-      allowedAssets: project.allowedAssets,
+      allowedAssets,
       fetchFile: fetchLocalAsset,
     }),
   );
@@ -172,7 +193,7 @@ async function main() {
   handle("desktop", (command: string, args: Record<string, unknown>) =>
     project.invoke(command, args),
   );
-  handle("open", () => ({ projectPath: config.project, retainedMediaSnapshot }));
+  handle("open", () => ({ projectPath: project.project, retainedMediaSnapshot }));
   handle("ready", async (value: RasterServiceReady) => {
     assert(!ready);
     ready = true;
@@ -180,19 +201,19 @@ async function main() {
       kind: "ready",
       protocol: 1,
       token: config.token,
-      projectSha256: config.projectSha256,
+      projectSha256: project.sha256,
       ready: value,
     });
   });
   handle("take", () => {
-    assert(ready && !take);
+    assert(!take && (ready || queued !== undefined));
     if (queued) {
       const work = queued;
       queued = undefined;
       return work;
     }
-    return new Promise<RasterServiceWork | null>((deliver) => {
-      take = deliver;
+    return new Promise<RasterServiceWork | RasterServiceReload | null>((pending) => {
+      take = pending;
     });
   });
   handle("frame", async (value: RasterServiceFrame) => {

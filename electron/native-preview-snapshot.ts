@@ -76,6 +76,8 @@ export interface PreviewSnapshotMediaCache {
   key: string;
   imports: unknown;
   paths: Map<string, string>;
+  /** Plugin identity whose frozen files were included in the last store budget check. */
+  checkedPlugins?: string;
 }
 
 /** Persist through the application bridge, then publish an immutable file beside admitted assets. */
@@ -142,8 +144,10 @@ export async function preparePreviewSnapshot(options: {
   const scope = plugins.identity
     ? `${snapshot.snapshotScope}:plugins:${plugins.identity}`
     : snapshot.snapshotScope;
-  // Bound the entire private store, including media retained by previous revisions.
-  const pending = [directory];
+  // Bound the entire private store, including media retained by previous revisions. Only media
+  // saves and newly frozen plugins add files; geometry and time edits skip the walk.
+  const checkedPlugins = plugins.identity ?? "";
+  const pending = mediaCache.checkedPlugins === checkedPlugins ? [] : [directory];
   let bytes = 0,
     files = 0;
   while (pending.length) {
@@ -161,6 +165,7 @@ export async function preparePreviewSnapshot(options: {
         throw new Error("Preview store exceeds its byte or file budget");
     }
   }
+  mediaCache.checkedPlugins = checkedPlugins;
   const project = join(directory, `preview-${index}.json`),
     request = join(directory, `request-${index}.json`);
   await writeFile(project, JSON.stringify(persisted), { flag: "wx" });

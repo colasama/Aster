@@ -11,10 +11,16 @@ import type { RetainedRasterRequest } from "./retained-raster-types";
 
 async function run() {
   const api = window.asterRasterService;
-  const { projectPath, retainedMediaSnapshot } = await api.open();
-  const { project } = await loadProjectFromPath(projectPath);
-  await prepareProjectFonts(project);
-  activateProjectFonts(project);
+  const load = async () => {
+    const opened = await api.open();
+    const { project } = await loadProjectFromPath(opened.projectPath);
+    await prepareProjectFonts(project);
+    activateProjectFonts(project);
+    return { project, retainedMediaSnapshot: opened.retainedMediaSnapshot };
+  };
+  const initial = await load();
+  let project = initial.project;
+  const { retainedMediaSnapshot } = initial;
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error("Retained raster GPU is unavailable");
   const device = await adapter.requestDevice();
@@ -34,22 +40,30 @@ async function run() {
   try {
     if (retainedMediaSnapshot)
       retainedMedia = await hydrateRenderMediaSnapshot(project, retainedMediaSnapshot);
-    await api.ready({
-      locale: new Intl.Collator().resolvedOptions().locale,
-      maximumDimension: Math.min(8192, device.limits.maxTextureDimension2D),
-      layouts: Object.fromEntries(
-        project.compositions.map((composition) => [
-          composition.id,
-          Object.fromEntries(
-            composition.layers
-              .filter((layer) => layer.kind === "text")
-              .map((layer) => [layer.id, segmentTextLayoutUnits(layer.text ?? layer.name)]),
-          ),
-        ]),
-      ),
-    });
+    const announce = () =>
+      api.ready({
+        locale: new Intl.Collator().resolvedOptions().locale,
+        maximumDimension: Math.min(8192, device.limits.maxTextureDimension2D),
+        layouts: Object.fromEntries(
+          project.compositions.map((composition) => [
+            composition.id,
+            Object.fromEntries(
+              composition.layers
+                .filter((layer) => layer.kind === "text")
+                .map((layer) => [layer.id, segmentTextLayoutUnits(layer.text ?? layer.name)]),
+            ),
+          ]),
+        ),
+      });
+    await announce();
     for (let work = await api.take(); work; work = await api.take()) {
       if (deviceFailure) throw deviceFailure;
+      if ("reload" in work) {
+        // Content-addressed raster caches stay valid across edits of the same session.
+        project = (await load()).project;
+        await announce();
+        continue;
+      }
       device.pushErrorScope("validation");
       const frame = await provider.acquireVerified(
         project,

@@ -7,7 +7,6 @@ import { renderPathKey } from "./render-queue-paths.js";
 
 /** Read-only project and asset scope for a single native raster job. */
 export class NativeRasterProject {
-  readonly allowedAssets = new Map<string, string>();
   #child?: ChildProcessWithoutNullStreams;
   #loaded?: Promise<unknown>;
   #reject?: (error: Error) => void;
@@ -17,6 +16,7 @@ export class NativeRasterProject {
     readonly bridge: string,
     readonly profile: string,
     readonly maximumBytes: number,
+    readonly allowedAssets = new Map<string, string>(),
   ) {}
 
   invoke(command: string, args: Record<string, unknown>) {

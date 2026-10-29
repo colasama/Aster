@@ -54,6 +54,7 @@ struct ProjectPreviewState {
     session: NativeProjectSession,
     configuration: PreviewConfiguration,
     provider: Option<NativeRasterProvider>,
+    raster_options: Option<RasterProviderOptions>,
     description: PreviewDescription,
 }
 
@@ -89,21 +90,33 @@ impl PreviewProjectSession {
         project: &Path,
         mut configuration: PreviewConfiguration,
         renderer: Option<NativeRenderer>,
+        retained: Option<(RasterProviderOptions, NativeRasterProvider)>,
     ) -> Result<ProjectPreviewState, Box<dyn std::error::Error>> {
         let document = NativeProjectDocument::open(project, self.runtime.project.clone())?;
-        let provider = configuration
-            .raster_provider
-            .take()
-            .map(|options| {
-                NativeRasterProvider::start(
-                    options,
-                    project,
-                    &document.authored_sha256,
-                    self.runtime.project.clone(),
-                    &self.cancellation,
-                )
-            })
-            .transpose()?;
+        let raster_options = configuration.raster_provider.take();
+        // Booting a raster host costs hundreds of milliseconds; edits reload the running one.
+        let reused = match (&raster_options, retained) {
+            (Some(options), Some((previous, mut provider)))
+                if *options == previous && options.retained_media.is_none() =>
+            {
+                provider
+                    .switch_project(project, &document.authored_sha256, &self.cancellation)
+                    .is_ok()
+                    .then_some(provider)
+            }
+            _ => None,
+        };
+        let provider = match (&raster_options, reused) {
+            (_, Some(provider)) => Some(provider),
+            (Some(options), None) => Some(NativeRasterProvider::start(
+                options.clone(),
+                project,
+                &document.authored_sha256,
+                self.runtime.project.clone(),
+                &self.cancellation,
+            )?),
+            (None, None) => None,
+        };
         if let Some(provider) = &provider {
             configuration.settings.resources.locale = provider.ready.locale.clone();
             configuration.settings.resources.layouts = provider.ready.layouts.clone();
@@ -145,6 +158,7 @@ impl PreviewProjectSession {
             session,
             configuration,
             provider,
+            raster_options,
             description,
         })
     }
@@ -183,15 +197,18 @@ impl PreviewProducer for PreviewProjectSession {
         {
             return Err("preview plugin count exceeds limit".into());
         }
-        let renderer = match self.state.take() {
-            Some(state) if state.configuration.frame.target == configuration.frame.target => {
+        let (renderer, retained) = match self.state.take() {
+            Some(state) => {
+                let retained = state.raster_options.zip(state.provider);
                 // Drained same-size snapshots retain the device, shader caches and shared pool.
-                Some(state.session.gpu.renderer)
+                // Resizing retires the entire old allocation generation before admitting a new one.
+                let renderer = (state.configuration.frame.target == configuration.frame.target)
+                    .then_some(state.session.gpu.renderer);
+                (renderer, retained)
             }
-            // Resizing retires the entire old allocation generation before admitting a new one.
-            _ => None,
+            None => (None, None),
         };
-        self.state = Some(self.open(project, configuration, renderer)?);
+        self.state = Some(self.open(project, configuration, renderer, retained)?);
         Ok(())
     }
 
