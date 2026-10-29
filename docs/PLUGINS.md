@@ -47,8 +47,7 @@ nodes until their runtime becomes available.
 Production preview synchronizes admitted plugin packages and lifecycle changes through the native
 preview broker; Rust evaluates generator plans and executes their WGSL. Queue preparation freezes
 the selected packages with the immutable job and validates their identities before output. Missing,
-disabled and safe-mode plugins retain their declared isolation behavior. This renderer migration
-does not change manifest versions, shader bindings or the plugin ABI.
+disabled and safe-mode plugins retain their declared isolation behavior.
 
 ## Minimal manifest
 

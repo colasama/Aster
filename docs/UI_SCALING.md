@@ -27,8 +27,7 @@ from local storage. It never applies this fallback in Electron, avoiding a doubl
 
 The composition viewer defaults to live Fit using its own container's CSS dimensions. Fit up to
 100% caps enlargement; manual zoom supports 1–800%. Preview resolution remains independent. Viewer
-controls wrap in groups when the dock becomes narrow. See [AE workflow audit](AE_WORKFLOW_AUDIT.md)
-for snapshot, ruler, guide, and time-entry behavior and their persistence boundaries.
+controls wrap in groups when the dock becomes narrow.
 
 Wheel navigation defaults to the AE 25.3+ Smooth Zoom modifier mapping: pointer-centered by default,
 Alt/Option for the viewer center, Shift for faster zoom, and Ctrl/Command for precision. Middle-button

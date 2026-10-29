@@ -140,13 +140,6 @@ the existing RGB uniforms, so the operation, GPU ABI, surface count, alpha, and 
 unchanged. The native parameter inspector supplies scrubbing, bounds, animation, and undo. This
 supports reusable bright character passes without copying or flattening their geometry.
 
-The curved-wipe GPU regression can be run from a WebGPU browser served by an unbundled Vite server:
-set `ASTER_BUNDLED_DEV=0`, start Vite, then run
-`await (await import("/scripts/gpu-wipe-check.mjs")).run()` in that page. It checks retained gradient
-pixels, complementary curved regions, nonsequential time evaluation, and full/half preview sizes
-through the production beauty-frame pipeline. The fractional-frame cut regression exercises a
-53-second wrapper at frame 1,591, including samples immediately before and after the cut.
-
 CPU profiling of the water-line passage identified the geometry writer's repeated array spreading
 and allocation as a hot path. Vertex packing now writes the existing 40 fields explicitly. Buffer
 layout, shader ABI, and vertex values are unchanged; a 12-frame buffer hash comparison verifies

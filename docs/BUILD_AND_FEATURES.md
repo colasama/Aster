@@ -180,17 +180,14 @@ Node-API symbols are resolved from Electron at module load; no Objective-C++, `c
 or Node header download is needed. The addon is unpacked and signed with the application.
 Set `ASTER_NATIVE_ARCH=arm64` or `x64` to select its Cargo target; install that Rust target first.
 
-Build and validate the native GPU sharing path on a logged-in Mac:
+Build an unsigned Apple Silicon app on a Mac:
 
 ```bash
 pnpm artifact:download-ffmpeg
 pnpm build
-pnpm exec electron scripts/macos-preview-smoke.mjs
 pnpm exec electron-builder --config scripts/electron-builder.ts --dir --mac --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
 ```
 
-The smoke test imports three Metal-rendered IOSurfaces into a real Electron renderer, checks
-stable pixels and dimensions, and drains every lease. Its canvas readback is diagnostic only;
-production preview and video export keep their final frame pixels GPU-resident. Build the
+Build the
 addon and Rust binaries on the target architecture; the command above produces Apple Silicon
 output in `release/mac-arm64/Aster.app`. Use `--x64` only with matching Intel native binaries.

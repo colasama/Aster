@@ -17,10 +17,6 @@ Complete receipts and process shutdown precede atomic output publication. Bundle
 retain checksum-pinned provenance and notices. HDR/10-bit delivery, alpha video and portable platform
 surface import remain future work; the current decode path does not claim zero-copy.
 
-The frozen TS reference runtime retains browser video upload and its original NVENC/libx264 export
-selection solely for comparisons. Those renderer and browser MP4 entry points are absent from normal
-production bundles. See [Production Render Contract](PRODUCTION_RENDER_CONTRACT.md).
-
 The MVP keeps one project model and one rendering contract. Media backends are replaceable adapters;
 codec, platform, and driver details must not leak into layer evaluation.
 

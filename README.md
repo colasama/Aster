@@ -103,13 +103,14 @@ Read [Architecture](docs/ARCHITECTURE.md) for the project layout and
 
 ## Contributing
 
-1. Pick a [good first task](docs/GOOD_FIRST_ISSUES.md), report a bug, or discuss a larger change in
+1. Report a bug or discuss a larger change in
    [Issues](https://github.com/colasama/Aster/issues).
 2. Fork the repository, create a focused branch, and set up the development environment above.
    Run `pnpm prepare` to install the lefthook Git hooks.
-3. Make your changes, add relevant tests, and update affected documentation. Include before/after
-   performance measurements for GPU or other hot-path changes.
-4. Run `pnpm check`, `pnpm build`, and any relevant GPU or native smoke tests.
+3. Make your changes and update affected documentation. Add tests only where `AGENTS.md` asks for
+   them. Include before/after measurements for GPU or other hot-path changes.
+4. Run `pnpm check` and `pnpm build`. After renderer changes, run `pnpm test:golden`, which renders
+   `tests/golden` cases and compares them with the committed reference images.
 5. Use a gitmoji commit, such as `🐛 fix: preserve keyframe timing`, and open a pull request with
    the change's purpose and validation results.
 

@@ -56,10 +56,8 @@ Unit coverage checks preferences migration, UI save/restore, immutable queue cap
 configuration, target sizing, resource reuse, and disable cleanup. Run frontend and Rust checks with
 `pnpm exec lefthook run pre-push`.
 
-For real GPU pixel checks, start the unbundled Vite server (`ASTER_BUNDLED_DEV=0`) and run
-`await (await import('/scripts/gpu-anti-aliasing-check.mjs')).run()` in a WebGPU browser on that origin.
-The check measures partially covered edge pixels, checks premultiplied alpha, exercises every mode
-through the production renderer, verifies stable repeated output, restores Off, and tests odd sizes.
+Pixel output for FXAA and SSAA 2× is covered by the `aa-fxaa` and `aa-ssaa2x` cases in
+`pnpm test:golden`.
 
 For performance comparison use identical project revisions, times and output sizes; warm each mode
 before measuring GPU post time, total GPU time and estimated VRAM at 1080p and 4K. Record adapter,

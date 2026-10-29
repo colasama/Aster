@@ -56,16 +56,5 @@ eighth parameter carries spread. No plugin parameter ABI changes are required.
 
 ## Validation
 
-Run `pnpm exec lefthook run pre-push` and `pnpm build` for project checks. The
-additional hardware check is `scripts/gpu-layer-styles-check.mjs`: start Vite with
-`ASTER_BUNDLED_DEV=0`, open its page in a WebGPU-enabled browser and run:
-
-```js
-await (await import('/scripts/gpu-layer-styles-check.mjs')).run();
-```
-
-It compares fifty GPU output cases with blend equations across partial alpha,
-transparent source/backdrop and black/white boundary values. A real render through
-`LayerEffectRenderer` also checks isolated black glow, preserved glyph alpha and
-color fill and directional shadow placement. Readback is restricted to this diagnostic,
-never interactive rendering.
+Pixel output is covered by the `effects-layer-style-chain`, `blend-overlay` and `blend-multiply`
+cases in `pnpm test:golden`.

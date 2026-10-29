@@ -56,8 +56,8 @@ stops its owned background editor and removes the temporary profile.
 ```
 
 Background startup can take up to 60 seconds; use a client startup timeout of 90 seconds
-and a tool timeout of 130 seconds. GPU work reuses the Electron/WebGPU renderer in a hidden
-window, rather than a separate CPU renderer. On Linux a working graphical/GPU environment is
+and a tool timeout of 130 seconds. GPU work runs in the native Rust renderer, not a CPU
+fallback. On Linux a working graphical/GPU environment is
 still required. Sessions start from the default document and do not automatically save on exit.
 
 ### Local transport and preferences
@@ -293,24 +293,6 @@ or native plugin ABI changes are required.
 Run repository checks through lefthook. `electron/reference-media.test.ts` exercises real reference
 decoding when FFmpeg/FFprobe are installed; transport tests check the local request boundary, schemas and
 cancellation, and application tests check atomic commits and stale revision protection.
-
-For the packaged Windows application:
-
-```powershell
-pnpm artifact:build --dir --win --x64 --publish never
-node scripts/automation-smoke.mjs
-node scripts/automation-smoke.mjs release/win-unpacked/Aster.exe --background
-```
-
-To include system-font enumeration, embedded font import, partial style updates and font export in
-the packaged smoke workflow, set `ASTER_SMOKE_FONT` to an absolute TTF/OTF/WOFF/WOFF2 file path before
-running the script. The test imports it under a unique project alias and verifies the saved bytes;
-it never installs the font into the OS.
-
-The smoke test starts a separate profile, connects through MCP, creates animation, renders full and
-cropped frames, compares a generated audiovisual reference, imports it, saves a project, and exports
-an MP4 with audio. Reports and sampled PNGs remain under `artifacts/automation-smoke-<timestamp>`.
-The test terminates only the application process tree it launched.
 
 Run the two-phase editing integration test against a fresh build:
 

@@ -404,56 +404,6 @@ budgets; detailed session telemetry belongs in application data.
 Latency, token use, query bytes, command validation time, render time, analyzer time, merge time, and
 abort latency should be instrumented separately.
 
-## Implementation sequence
-
-### Phase 1: converge the contract
-
-1. Define a versioned AI-safe command schema for the live operation union.
-2. Move provider normalization out of `AiPanel.tsx` into a tested domain service.
-3. Generate or validate TypeScript, Pi tool, replay, and documentation views from one source.
-4. Add a parity test that fails when a user-visible mutation bypasses the command registry.
-
-### Phase 2: application services and workspaces
-
-1. Add capability discovery and bounded project queries.
-2. Add revision-addressed edit workspaces and atomic command batches.
-3. Add normalized semantic diffs, stale-revision handling, merge, discard, and cancellation.
-4. Preserve one undo transaction and existing command-log budgets on merge.
-
-### Phase 3: Pi runtime
-
-1. Host the Pi SDK in an isolated Node utility process or equivalent supervised runtime.
-2. Use an Aster-owned resource loader and disable default coding tools.
-3. Register the bounded Aster meta-tools and stream events to the AI panel.
-4. Store conversations outside project files unless the user explicitly exports them.
-
-### Phase 4: access modes
-
-1. Implement Review and Agent grants in the application service.
-2. Add the native Full Access warning, typed confirmation, persistent indicator, expiry, revocation, and
-   emergency stop.
-3. Register filesystem, process, network, raw-project, plugin, and export tools only for an effective
-   Full Access grant.
-4. Add irreversible-side-effect audit and cancellation conformance tests.
-
-### Phase 5: visual observation
-
-1. Add model image-capability metadata and routing.
-2. Add deterministic frame sampling and bounded render probes.
-3. Implement layout, clipping, empty-frame, luminance, alpha, frame-difference, motion, dependency, and
-   performance analyzers.
-4. Expose verification state and limitations in workspace review and audit.
-5. Require or recommend human inspection according to access mode and verification state.
-
-### Phase 6: complete capability parity
-
-1. Register the rest of the live TypeScript operations in coherent domain groups. (Implemented for
-   all 62 current variants.)
-2. Keep the TypeScript command executor authoritative and add generated adapters only when needed.
-3. Add assets, plugins, renders, exports, and project settings.
-4. Add structured CLI and, if required, MCP adapters over the same application services.
-5. Add the small, trusted domain-skill set.
-
 ## Validation and acceptance criteria
 
 The integration is not complete until automated tests prove:

@@ -4,15 +4,10 @@
 
 Desktop Beauty preview uses the Rust project evaluator and wgpu renderer through the native preview
 broker. Foreground, background, automation and capture exports enqueue immutable jobs through
-`NativeQueueHostFactory`; Rust evaluates and renders every output frame. Normal application bundles
-exclude the TS WebGPU renderer, its original beauty adapter, browser export entry and hidden RenderHost.
-Those modules remain frozen in a separately built reference runtime for comparison.
+`NativeQueueHostFactory`; Rust evaluates and renders every output frame.
 
-Canvas 2D remains the unchanged interactive compatibility renderer. It does not qualify production
-preview or exports. Missing native export capabilities fail the job explicitly; production never
-silently switches to TS GPU rendering. Build-time renderer-boundary checks and packaged application
-checks enforce this distinction. Implementation routing alone does not establish final migration
-quality or performance acceptance.
+Canvas 2D remains the interactive compatibility renderer. It does not qualify production preview or
+exports. Missing native export capabilities fail the job explicitly.
 
 ## Time-addressed frames
 
@@ -122,19 +117,9 @@ JSON control lines and declared binary payloads with increasing request IDs and 
 the session. Its optional native export protocol exposes `begin_export`, `render_frame`,
 `finish_export`, `cancel_export` and warm-up without changing encoded frame clocks.
 
-Historical `NativeRenderClient`, `NativeExportSession`, `NativeFrameAdmission` and compressed-spool
-adapters support retained comparisons and diagnostics. Their TS planning, preflight/replay and browser
-MP4 IPC are not the production queue path. Frozen reference files remain unchanged.
-
 ## Validation
 
-Production checks cover the native project corpus, exact and reviewed pixel comparisons, encoded
-video/audio quality, paused/cancelled publication, preview recovery, plugin lifecycle, actual packaged
-foreground/background execution and production-bundle retirement. Complete final acceptance requires
-all current gates, paired native FPS above retained TS, independent input latency and synchronized
-documentation. Development checks do not establish that final result.
-
-Relevant contracts include `electron/native-queue-host.test.ts`,
-`electron/native-project-export-process.test.ts`, `electron/native-preview-host.test.ts`,
-`electron/native-preview-broker.test.ts`, `electron/render-queue-manager.test.ts`,
-`electron/render-media-authorization.test.ts`, and the migration application/lifecycle checks.
+`pnpm test:golden` renders the cases in `tests/golden/cases.json` through `aster-render-cli` and
+compares them with the committed per-backend reference PNGs. Queue persistence and media
+authorization are covered by `electron/render-queue-*.test.ts` and
+`electron/render-media-authorization.test.ts`.
