@@ -14,6 +14,17 @@
 - Format Rust with `cargo fmt` and lint Rust with Clippy, treating warnings as errors.
 - Run the relevant tests and builds before declaring work complete.
 
+## Tests
+
+- Do not add tests by default when adding a feature. Add one only for:
+  - pure logic with non-obvious edge cases (animation evaluation, editing commands, project migration, protocol parsing);
+  - code that protects user data (project save/load, autosave, render queue persistence);
+  - security boundaries (path admission, asset protocol, IPC sender checks, permissions);
+  - a regression test for a bug that actually happened.
+- Do not write tests that render React components, assert menu contents or copy, or mock process orchestration step by step.
+- Rendering correctness is covered by `pnpm test:golden`; run it after renderer changes and update references with `--update` only when the change is intended.
+- Delete a test rather than rewriting it to pass when the behavior it pinned was intentionally changed.
+
 ## Frontend Aesthetics
 
 - Do not place explanatory subtitles, eyebrow text, feature descriptions, or usage instructions beneath headings.
