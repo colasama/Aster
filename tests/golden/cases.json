@@ -1,0 +1,212 @@
+[
+  {
+    "id": "minimal-golden",
+    "composition": "22222222-2222-4222-8222-222222222222",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 60, 119]
+  },
+  {
+    "id": "aa-fxaa",
+    "composition": "0397ff9d-532d-4384-a61d-4d2cd7e3a15e",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "fxaa",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "aa-ssaa2x",
+    "composition": "7d3dfa66-5bf7-474d-a42b-f7b78cd4a3d4",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "ssaa2x",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "blend-overlay",
+    "composition": "64fed184-93d2-45d2-a450-bcd93c61fbf7",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "blend-multiply",
+    "composition": "38e74539-be88-4489-afbc-79b6eb48963d",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "effects-layer-style-chain",
+    "composition": "900d2558-eca7-464a-a288-b6ecd1e3fc6f",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "effect-bloom",
+    "composition": "d36498c5-b36c-469a-ad67-ce57e0e0605b",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "effect-camera-lens-blur",
+    "composition": "290a1062-d47c-4756-ae2b-547413689b4f",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "effect-chroma-key",
+    "composition": "4540f216-0bc9-417e-ae78-ac639854a051",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "effect-color-balance",
+    "composition": "c410e6f1-24d8-4924-a4cf-a891cbbf3a86",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "filmic-aces",
+    "composition": "8001aa52-92ff-49d4-ab0f-5d3ff0772ad2",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "layer-adjustment",
+    "composition": "b13c4b83-e393-47d4-a93e-5c5b22c98272",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "lut-tetrahedral",
+    "composition": "f5efa5c8-8f97-4cae-a5ca-8ec5ddd12cba",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "nested-precompositions",
+    "composition": "ddfc3452-11c0-46d9-abce-77dea0961096",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "scene-camera-perspective",
+    "composition": "93a4eebe-a5ed-4cc9-a9fe-b3c12e0094b3",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "scene-cloners",
+    "composition": "c676538a-8788-44c6-a3a6-05a7d5574d71",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "scene-dof-55",
+    "composition": "ab880938-8846-4259-a2cd-98b6603d444e",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "scene-lighting-spot",
+    "composition": "029d418b-0902-4da5-a76f-24cf248fb012",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "scene-masks-mattes-3",
+    "composition": "a8a91da4-3cdf-4ec8-a38d-1e6b47b0e606",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  },
+  {
+    "id": "scene-particles-mesh",
+    "composition": "f7624d11-ae1d-421f-a6f9-11279cb442a0",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [3, 30, 54]
+  },
+  {
+    "id": "shape-bezier",
+    "composition": "1acfdf89-68e4-4ded-a638-fedceacdfd7e",
+    "size": {
+      "width": 320,
+      "height": 180
+    },
+    "aa": "off",
+    "frames": [0, 30, 59]
+  }
+]

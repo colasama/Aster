@@ -1,8 +1,3 @@
-migration-static:
-  commands:
-    checks:
-      run: node scripts/migration/static-checks.mjs
-
 pre-commit:
   parallel: true
   commands:
@@ -12,9 +7,11 @@ pre-commit:
     rustfmt:
       glob: "*.rs"
       run: cargo fmt --all --check
+
+pre-push:
+  parallel: true
+  commands:
     clippy:
-      glob: "*.{rs,toml}"
       run: cargo clippy --workspace --all-targets --all-features -- -D warnings
     typecheck:
-      glob: "*.{ts,tsx,cts,mts,json}"
       run: pnpm typecheck

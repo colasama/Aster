@@ -1,0 +1,1733 @@
+{
+  "schemaVersion": 10,
+  "id": "b94180d9-1f7c-46ab-a6e5-13557d644667",
+  "name": "lut-tetrahedral",
+  "activeCompositionId": "f5efa5c8-8f97-4cae-a5ca-8ec5ddd12cba",
+  "compositions": [
+    {
+      "id": "f5efa5c8-8f97-4cae-a5ca-8ec5ddd12cba",
+      "name": "lut-tetrahedral",
+      "width": 320,
+      "height": 180,
+      "frameRate": {
+        "numerator": 30,
+        "denominator": 1
+      },
+      "duration": 2,
+      "workArea": {
+        "start": 0,
+        "end": 2
+      },
+      "background": [0, 0, 0, 0],
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngle": 180,
+        "shutterPhase": -90,
+        "samplesPerFrame": 8,
+        "adaptiveSampleLimit": 32
+      },
+      "layers": [
+        {
+          "id": "e830c823-5db2-460e-a863-10a3e3a15362",
+          "name": "Effect under test",
+          "kind": "precomposition",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.3, 0.55, 1, 1],
+          "size": [320, 180],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [
+            {
+              "id": "3c2a961c-7f72-4585-a70e-4097acf23d05",
+              "type": "lut",
+              "name": "3D LUT",
+              "enabled": true,
+              "parameters": {
+                "intensity": 100,
+                "interpolation": 1
+              },
+              "resource": {
+                "kind": "lut3d",
+                "name": "parity.cube",
+                "title": "Parity cross-channel LUT",
+                "size": 3,
+                "data": [
+                  0.06, 0, 0, 0.42, 0, 0, 0.78, 0, 0, 0.06, 0.34520726845140004, 0, 0.42,
+                  0.34520726845140004, 0.0375, 0.78, 0.34520726845140004, 0.075, 0.06, 0.85, 0,
+                  0.42, 0.85, 0.075, 0.78, 0.85, 0.15, 0.06, 0, 0.4, 0.42, 0, 0.4, 0.78, 0, 0.4,
+                  0.105, 0.34520726845140004, 0.4, 0.46499999999999997, 0.34520726845140004, 0.4375,
+                  0.8250000000000001, 0.34520726845140004, 0.47500000000000003, 0.15, 0.85, 0.4,
+                  0.51, 0.85, 0.47500000000000003, 0.87, 0.85, 0.55, 0.06, 0, 0.8, 0.42, 0, 0.8,
+                  0.78, 0, 0.8, 0.15, 0.34520726845140004, 0.8, 0.51, 0.34520726845140004, 0.8375,
+                  0.87, 0.34520726845140004, 0.875, 0.24, 0.85, 0.8, 0.6, 0.85, 0.875, 0.96, 0.85,
+                  0.9500000000000001
+                ],
+                "domainMin": [0, 0, 0],
+                "domainMax": [1, 1, 1],
+                "checksum": "9af3e601"
+              }
+            }
+          ],
+          "sourceCompositionId": "ebadc078-4d52-46b2-ae56-71d24ebb16e3"
+        }
+      ]
+    },
+    {
+      "id": "ebadc078-4d52-46b2-ae56-71d24ebb16e3",
+      "name": "Color and alpha input",
+      "width": 320,
+      "height": 180,
+      "frameRate": {
+        "numerator": 30,
+        "denominator": 1
+      },
+      "duration": 2,
+      "workArea": {
+        "start": 0,
+        "end": 2
+      },
+      "background": [0, 0, 0, 0],
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngle": 180,
+        "shutterPhase": -90,
+        "samplesPerFrame": 8,
+        "adaptiveSampleLimit": 32
+      },
+      "layers": [
+        {
+          "id": "c0b155ff-4629-400f-a7c3-efa0f376ce22",
+          "name": "Moving temporal witness",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [1, 0.7, 0.03, 1],
+          "size": [13, 13],
+          "transform": {
+            "position": [
+              {
+                "mode": "animated",
+                "keyframes": [
+                  {
+                    "id": "a54064d1-d2e7-46f5-aa7f-68c31ad1365f",
+                    "time": 0,
+                    "value": 38,
+                    "interpolation": "linear"
+                  },
+                  {
+                    "id": "d8a3ba73-fb97-4f63-a55a-d5046324683f",
+                    "time": 2,
+                    "value": 282,
+                    "interpolation": "linear"
+                  }
+                ]
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 6.5
+              },
+              {
+                "mode": "static",
+                "value": 6.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "4064874b-c13f-4fc6-a475-56c7c7f2fa74",
+          "name": "Fine detail 9",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [1, 1, 1, 0.9],
+          "size": [2, 29],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 149
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 1
+              },
+              {
+                "mode": "static",
+                "value": 14.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "9ddf27f8-e39c-44a7-a53a-c9e863d9f9b4",
+          "name": "Fine detail 8",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.01, 0.01, 0.01, 0.65],
+          "size": [1, 28],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 146
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 0.5
+              },
+              {
+                "mode": "static",
+                "value": 14
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "cb4fd71b-881b-45d1-a5f8-e3127dd04c64",
+          "name": "Fine detail 7",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [1, 1, 1, 0.9],
+          "size": [2, 27],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 143
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 1
+              },
+              {
+                "mode": "static",
+                "value": 13.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "ed910b6a-ad80-4091-ab52-79992afcebca",
+          "name": "Fine detail 6",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.01, 0.01, 0.01, 0.65],
+          "size": [1, 26],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 140
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 0.5
+              },
+              {
+                "mode": "static",
+                "value": 13
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "b5b55b9c-7220-442b-a89d-ce7bb11aa4ca",
+          "name": "Fine detail 5",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [1, 1, 1, 0.9],
+          "size": [2, 25],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 137
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 1
+              },
+              {
+                "mode": "static",
+                "value": 12.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "165ad71c-5f3b-4b58-a102-7527574168f4",
+          "name": "Fine detail 4",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.01, 0.01, 0.01, 0.65],
+          "size": [1, 24],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 134
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 0.5
+              },
+              {
+                "mode": "static",
+                "value": 12
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "a5badecf-0a95-4b45-a4d9-4c8c5ae48f3a",
+          "name": "Fine detail 3",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [1, 1, 1, 0.9],
+          "size": [2, 23],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 131
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 1
+              },
+              {
+                "mode": "static",
+                "value": 11.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "7bbd5c51-ccb8-4a17-a426-26d0dc9b7b3b",
+          "name": "Fine detail 2",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.01, 0.01, 0.01, 0.65],
+          "size": [1, 22],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 128
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 0.5
+              },
+              {
+                "mode": "static",
+                "value": 11
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "64fe5ff5-d7bf-4d3a-ab94-6230dc43c53c",
+          "name": "Fine detail 1",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [1, 1, 1, 0.9],
+          "size": [2, 21],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 125
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 1
+              },
+              {
+                "mode": "static",
+                "value": 10.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "d07d7151-aabe-412b-a644-2f1482b87d4e",
+          "name": "Fine detail 0",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.01, 0.01, 0.01, 0.65],
+          "size": [1, 20],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 122
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 0.5
+              },
+              {
+                "mode": "static",
+                "value": 10
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "69ba3703-8907-4bdb-aba0-e87e80bf1e7f",
+          "name": "Color patch 0",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.015, 0.015, 0.015, 1],
+          "size": [62, 54],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 74
+              },
+              {
+                "mode": "static",
+                "value": 52
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 31
+              },
+              {
+                "mode": "static",
+                "value": 27
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 8,
+            "strokeWidth": 1.5,
+            "strokeColor": [0.015, 0.015, 0.015, 1],
+            "fillMode": "linear",
+            "gradientColor": [0.00675, 0.00675, 0.00675, 0.15],
+            "gradientAngle": 35,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "4d6c6a09-964d-445d-a49d-54df28284479",
+          "name": "Color patch 1",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.42, 0.42, 0.42, 1],
+          "size": [62, 54],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 159
+              },
+              {
+                "mode": "static",
+                "value": 52
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 31
+              },
+              {
+                "mode": "static",
+                "value": 27
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "ellipse",
+            "roundness": 8,
+            "strokeWidth": 1.5,
+            "strokeColor": [0.42, 0.42, 0.42, 1],
+            "fillMode": "linear",
+            "gradientColor": [0.189, 0.189, 0.189, 0.15],
+            "gradientAngle": 35,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "d7556d56-adb9-466f-a5b3-ddfb02dd72cc",
+          "name": "Color patch 2",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.98, 0.98, 0.98, 1],
+          "size": [62, 54],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 244
+              },
+              {
+                "mode": "static",
+                "value": 52
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 31
+              },
+              {
+                "mode": "static",
+                "value": 27
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 8,
+            "strokeWidth": 1.5,
+            "strokeColor": [0.98, 0.98, 0.98, 1],
+            "fillMode": "linear",
+            "gradientColor": [0.441, 0.441, 0.441, 0.15],
+            "gradientAngle": 35,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "5fbfead7-4c2c-4a8e-aced-e8485054255f",
+          "name": "Color patch 3",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.95, 0.1, 0.03, 0.8],
+          "size": [62, 54],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 74
+              },
+              {
+                "mode": "static",
+                "value": 125
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 31
+              },
+              {
+                "mode": "static",
+                "value": 27
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "ellipse",
+            "roundness": 8,
+            "strokeWidth": 1.5,
+            "strokeColor": [0.95, 0.1, 0.03, 0.8],
+            "fillMode": "linear",
+            "gradientColor": [0.4275, 0.045000000000000005, 0.0135, 0.15],
+            "gradientAngle": 35,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "b7d0c5cc-fa96-4750-a5d0-4e85392b0c1c",
+          "name": "Color patch 4",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0, 1, 0.4, 1],
+          "size": [62, 54],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 159
+              },
+              {
+                "mode": "static",
+                "value": 125
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 31
+              },
+              {
+                "mode": "static",
+                "value": 27
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 8,
+            "strokeWidth": 1.5,
+            "strokeColor": [0, 1, 0.4, 1],
+            "fillMode": "linear",
+            "gradientColor": [0, 0.45, 0.18000000000000002, 0.15],
+            "gradientAngle": 35,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "eedaaf1f-baf2-4360-afe0-ee3a11482a8a",
+          "name": "Color patch 5",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.05, 0.12, 0.95, 0.45],
+          "size": [62, 54],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 244
+              },
+              {
+                "mode": "static",
+                "value": 125
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 31
+              },
+              {
+                "mode": "static",
+                "value": 27
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "ellipse",
+            "roundness": 8,
+            "strokeWidth": 1.5,
+            "strokeColor": [0.05, 0.12, 0.95, 0.45],
+            "fillMode": "linear",
+            "gradientColor": [0.022500000000000003, 0.054, 0.4275, 0.15],
+            "gradientAngle": 35,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        }
+      ]
+    }
+  ],
+  "sources": [],
+  "folders": [],
+  "itemFolderIds": {},
+  "commandLog": [],
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}

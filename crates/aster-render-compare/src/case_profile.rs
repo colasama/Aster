@@ -43,10 +43,8 @@ impl SelectedProfile {
     pub fn for_case(name: &str, case_id: Option<&str>) -> Result<Self, CompareError> {
         let mut profile = Self::load(name)?;
         if let Some(case_id) = case_id {
-            profile.apply_case_catalog(
-                case_id,
-                include_bytes!("../../../tests/parity/tolerance-overrides.json"),
-            )?;
+            profile
+                .apply_case_catalog(case_id, include_bytes!("../data/tolerance-overrides.json"))?;
         }
         Ok(profile)
     }
@@ -129,7 +127,7 @@ mod tests {
                 .case_override
                 .is_none()
         );
-        let source = include_str!("../../../tests/parity/tolerance-overrides.json");
+        let source = include_str!("../data/tolerance-overrides.json");
         for invalid in [
             source.replace(": 7,", ": 9,"),
             source.replace("float-precision", "structural"),

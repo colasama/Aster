@@ -45,7 +45,7 @@ pub struct SelectedProfile {
 impl SelectedProfile {
     /// The checked-in catalog is embedded so a working-directory file cannot relax a gate.
     pub fn load(name: &str) -> Result<Self, CompareError> {
-        let source = include_bytes!("../../../tests/parity/tolerances.json");
+        let source = include_bytes!("../data/tolerances.json");
         let mut catalog: ProfileCatalog = serde_json::from_slice(source)?;
         if catalog.schema_version != 1 {
             return Err(CompareError::InvalidArgument(

@@ -1,0 +1,515 @@
+{
+  "schemaVersion": 10,
+  "id": "3796b7ed-296f-4a27-a699-410d146b7305",
+  "name": "scene-dof-55",
+  "activeCompositionId": "ab880938-8846-4259-a2cd-98b6603d444e",
+  "compositions": [
+    {
+      "id": "ab880938-8846-4259-a2cd-98b6603d444e",
+      "name": "scene-dof-55",
+      "width": 320,
+      "height": 180,
+      "frameRate": {
+        "numerator": 30,
+        "denominator": 1
+      },
+      "duration": 2,
+      "workArea": {
+        "start": 0,
+        "end": 2
+      },
+      "background": [0, 0, 0, 0],
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngle": 180,
+        "shutterPhase": -90,
+        "samplesPerFrame": 8,
+        "adaptiveSampleLimit": 32
+      },
+      "layers": [
+        {
+          "id": "26ca467b-66d2-4b14-a463-5367ceda7378",
+          "name": "Moving scene camera",
+          "kind": "camera",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": true,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.3, 0.55, 1, 1],
+          "size": [0, 0],
+          "transform": {
+            "position": [
+              {
+                "mode": "animated",
+                "keyframes": [
+                  {
+                    "id": "c2b1a87a-7965-4c36-aaf9-502b17dd29aa",
+                    "time": 0,
+                    "value": 140,
+                    "interpolation": "linear"
+                  },
+                  {
+                    "id": "1ebfeb1c-43a4-4639-a518-a5849b658438",
+                    "time": 2,
+                    "value": 180,
+                    "interpolation": "linear"
+                  }
+                ]
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": -444.44444444444446
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "camera": {
+            "mode": "twoNode",
+            "projection": "perspective",
+            "zoom": {
+              "mode": "static",
+              "value": 444.44444444444446
+            },
+            "filmSize": {
+              "mode": "static",
+              "value": 36
+            },
+            "orthographicSize": {
+              "mode": "static",
+              "value": 180
+            },
+            "pointOfInterest": [
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "orientation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "depthOfField": true,
+            "focusDistance": {
+              "mode": "animated",
+              "keyframes": [
+                {
+                  "id": "d04503f2-6b89-4a0e-aed1-47546fcdfed2",
+                  "time": 0,
+                  "value": 400,
+                  "interpolation": "linear"
+                },
+                {
+                  "id": "4882b373-d285-4e23-ac44-8364ccbcf911",
+                  "time": 2,
+                  "value": 520,
+                  "interpolation": "linear"
+                }
+              ]
+            },
+            "lockFocusToZoom": false,
+            "aperture": {
+              "mode": "static",
+              "value": 60
+            },
+            "blurLevel": {
+              "mode": "static",
+              "value": 100
+            },
+            "focusAreaWidth": {
+              "mode": "static",
+              "value": 0
+            },
+            "nearBlurLevel": {
+              "mode": "static",
+              "value": 100
+            },
+            "farBlurLevel": {
+              "mode": "static",
+              "value": 100
+            },
+            "irisShape": "hexagon",
+            "irisRotation": {
+              "mode": "static",
+              "value": 0
+            },
+            "irisRoundness": {
+              "mode": "static",
+              "value": 20
+            },
+            "irisAspectRatio": {
+              "mode": "static",
+              "value": 1
+            },
+            "irisDiffractionFringe": {
+              "mode": "static",
+              "value": 0
+            },
+            "highlightGain": {
+              "mode": "static",
+              "value": 0
+            },
+            "highlightThreshold": {
+              "mode": "static",
+              "value": 1
+            },
+            "highlightSaturation": {
+              "mode": "static",
+              "value": 100
+            },
+            "renderQuality": 55
+          }
+        },
+        {
+          "id": "9081edfe-9a9d-4c2d-abb8-74e81c8f08ff",
+          "name": "Depth card 0",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": true,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.9, 0.12, 0.04, 1],
+          "size": [48, 84],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 72
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": -90
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": -12
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 24
+              },
+              {
+                "mode": "static",
+                "value": 42
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 3,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "2fded84a-9e25-4bf5-aa77-80fb33543be7",
+          "name": "Depth card 1",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": true,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.08, 0.8, 0.3, 1],
+          "size": [48, 84],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 24
+              },
+              {
+                "mode": "static",
+                "value": 42
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 3,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "47496d25-92de-4321-a5c6-c3f5742d333e",
+          "name": "Depth card 2",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": true,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.1, 0.3, 1.8, 1],
+          "size": [48, 84],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 248
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 140
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 12
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 24
+              },
+              {
+                "mode": "static",
+                "value": 42
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 3,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        }
+      ]
+    }
+  ],
+  "sources": [],
+  "folders": [],
+  "itemFolderIds": {},
+  "commandLog": [],
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}

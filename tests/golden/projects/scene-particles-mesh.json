@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 10,
+  "id": "e79bec7a-638a-4955-abf6-788b0dbdeeb1",
+  "name": "scene-particles-mesh",
+  "activeCompositionId": "f7624d11-ae1d-421f-a6f9-11279cb442a0",
+  "compositions": [
+    {
+      "id": "f7624d11-ae1d-421f-a6f9-11279cb442a0",
+      "name": "scene-particles-mesh",
+      "width": 320,
+      "height": 180,
+      "frameRate": {
+        "numerator": 30,
+        "denominator": 1
+      },
+      "duration": 2,
+      "workArea": {
+        "start": 0,
+        "end": 2
+      },
+      "background": [0, 0, 0, 0],
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngle": 180,
+        "shutterPhase": -90,
+        "samplesPerFrame": 8,
+        "adaptiveSampleLimit": 32
+      },
+      "layers": [
+        {
+          "id": "3763052e-c54e-4074-a2cb-4eabde8e9920",
+          "name": "mesh time-addressed particles",
+          "kind": "generator",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "add",
+          "color": [0.3, 0.55, 1, 1],
+          "size": [720, 720],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 360
+              },
+              {
+                "mode": "static",
+                "value": 360
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [],
+          "generator": {
+            "pluginId": "org.aster.builtin.particles",
+            "nodeType": "particle_system",
+            "apiVersion": 1,
+            "parameters": {
+              "renderMode": "mesh",
+              "meshPrimitive": "cube",
+              "count": 256,
+              "seed": 243,
+              "lifetime": 1.5,
+              "emitterShape": "ring",
+              "emitterPosition": [0, 0, 0],
+              "emitterSize": [0.9, 0.65, 0.3],
+              "emitterSpread": 70,
+              "velocity": [0.1, 0.2, 0],
+              "gravity": [0, -0.035, 0],
+              "drag": 0.02,
+              "turbulence": 0.025,
+              "turbulenceScale": 2.5,
+              "startColor": [0.5, 0.74, 1],
+              "endColor": [0.875, 0.935, 1],
+              "startOpacity": 1,
+              "endOpacity": 0.4,
+              "startSize": 5,
+              "endSize": 2,
+              "startRotation": 0,
+              "endRotation": 180,
+              "streakLength": 0.65
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "sources": [],
+  "folders": [],
+  "itemFolderIds": {},
+  "commandLog": [],
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}

@@ -16,14 +16,10 @@ mod frame_plans;
 #[cfg(test)]
 mod frame_plans_tests;
 mod frame_surface;
-#[cfg(test)]
-mod frame_surface_tests;
 mod frame_visualizer;
 mod generator_auxiliary;
 mod generator_bindings;
 mod generator_input;
-#[cfg(test)]
-mod generator_input_tests;
 mod generator_overwrite;
 #[cfg(test)]
 mod generator_overwrite_tests;

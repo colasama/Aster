@@ -1,4 +1,4 @@
-// Generated execution metadata; source definitions remain pinned in source-manifest.json.
+// Generated execution metadata.
 use super::EffectProgram;
 impl EffectProgram {
     pub(crate) fn execution(effect_type: &str) -> Option<&'static str> {

@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 10,
+  "id": "ffc8ad17-8ed8-4f33-a5fd-f06f519dcd61",
+  "name": "scene-masks-mattes-3",
+  "activeCompositionId": "a8a91da4-3cdf-4ec8-a38d-1e6b47b0e606",
+  "compositions": [
+    {
+      "id": "a8a91da4-3cdf-4ec8-a38d-1e6b47b0e606",
+      "name": "scene-masks-mattes-3",
+      "width": 320,
+      "height": 180,
+      "frameRate": {
+        "numerator": 30,
+        "denominator": 1
+      },
+      "duration": 2,
+      "workArea": {
+        "start": 0,
+        "end": 2
+      },
+      "background": [0, 0, 0, 0],
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngle": 180,
+        "shutterPhase": -90,
+        "samplesPerFrame": 8,
+        "adaptiveSampleLimit": 32
+      },
+      "layers": [
+        {
+          "id": "44d36362-e075-4c9d-ad27-b9d27f3fbd4a",
+          "name": "Channel matte and inverse rectangle",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.8, 0.14, 0.4, 1],
+          "size": [140, 125],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 220
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 70
+              },
+              {
+                "mode": "static",
+                "value": 62.5
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [
+            {
+              "id": "6e609491-22cf-42be-a4ba-d32bff93d5c8",
+              "type": "set-matte",
+              "name": "Set Matte",
+              "enabled": true,
+              "parameters": {
+                "channel": 3,
+                "threshold": 0.35,
+                "softness": 0.25,
+                "invert": 0,
+                "blend": 100
+              }
+            },
+            {
+              "id": "1922fa4e-7594-4a01-ae6c-954527e8d3a1",
+              "type": "matte-feather",
+              "name": "Matte Feather",
+              "enabled": true,
+              "parameters": {
+                "radius": 3,
+                "expand": 0,
+                "gamma": 1,
+                "opacity": 100,
+                "invert": 0
+              }
+            },
+            {
+              "id": "426f7dca-3126-40be-a33a-32fce4e5cc2f",
+              "type": "invert",
+              "name": "Invert",
+              "enabled": true,
+              "parameters": {
+                "channel": 0,
+                "blend": 100
+              },
+              "mask": {
+                "shape": "rectangle",
+                "center": [52, 50],
+                "size": [55, 45],
+                "feather": 4,
+                "opacity": 100,
+                "invert": true
+              }
+            }
+          ],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "linear",
+            "gradientColor": [0.02, 0.7, 0.12, 0.12],
+            "gradientAngle": 25,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        },
+        {
+          "id": "7b3ee65e-4839-424e-a542-4292d14eb783",
+          "name": "Feathered ellipse mask",
+          "kind": "shape",
+          "visible": true,
+          "solo": false,
+          "locked": false,
+          "motionBlur": false,
+          "threeDimensional": false,
+          "inPoint": 0,
+          "outPoint": 2,
+          "blendMode": "normal",
+          "color": [0.12, 0.6, 0.9, 0.85],
+          "size": [150, 130],
+          "transform": {
+            "position": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "rotation": [
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "scale": [
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
+            ],
+            "anchor": [
+              {
+                "mode": "static",
+                "value": 75
+              },
+              {
+                "mode": "static",
+                "value": 65
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
+            ],
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
+          },
+          "effects": [
+            {
+              "id": "b694b167-76cc-4778-a2f0-2e49c5c2c99c",
+              "type": "exposure",
+              "name": "Exposure",
+              "enabled": true,
+              "parameters": {
+                "exposure": 1.5,
+                "offset": 0,
+                "gamma": 1
+              },
+              "mask": {
+                "shape": "ellipse",
+                "center": [50, 50],
+                "size": [58, 70],
+                "feather": 10,
+                "opacity": 85,
+                "invert": false
+              }
+            }
+          ],
+          "shape": {
+            "kind": "rectangle",
+            "roundness": 0,
+            "strokeWidth": 0,
+            "strokeColor": [1, 1, 1, 1],
+            "fillMode": "solid",
+            "gradientColor": [0.2, 0.45, 1, 1],
+            "gradientAngle": 0,
+            "dashLength": 0,
+            "dashGap": 0,
+            "lineCap": "round",
+            "lineJoin": "round"
+          }
+        }
+      ]
+    }
+  ],
+  "sources": [],
+  "folders": [],
+  "itemFolderIds": {},
+  "commandLog": [],
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}

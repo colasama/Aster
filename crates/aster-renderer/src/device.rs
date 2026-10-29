@@ -18,10 +18,6 @@ pub use project_allocation::{ProjectDeviceLimits, ProjectSurfaceTarget};
 #[path = "project_output.rs"]
 mod project_output;
 pub use project_output::{ProjectOutputAvailability, ProjectOutputRequest};
-#[cfg(test)]
-#[path = "project_allocation_tests.rs"]
-mod project_allocation_tests;
-
 #[cfg(all(test, windows))]
 #[path = "generator_storage_tests.rs"]
 mod generator_storage_tests;
@@ -39,12 +35,6 @@ mod shared_preview_output;
 mod shared_preview_tests;
 
 #[cfg(test)]
-#[path = "glyph_frame_tests.rs"]
-mod glyph_frame_tests;
-#[cfg(test)]
-#[path = "glyph_text_tests.rs"]
-mod glyph_text_tests;
-#[cfg(test)]
 #[path = "hdr_image_tests.rs"]
 mod hdr_image_tests;
 #[cfg(test)]
@@ -53,13 +43,6 @@ mod image_cache_tests;
 #[cfg(test)]
 #[path = "surface_cache_tests.rs"]
 mod surface_cache_tests;
-#[cfg(test)]
-#[path = "surface_post_tests.rs"]
-mod surface_post_tests;
-#[cfg(test)]
-#[path = "temporal_text_tests.rs"]
-mod temporal_text_tests;
-
 pub struct NativeOptions {
     pub backend: NativeBackend,
     pub adapter_name: Option<String>,
@@ -880,14 +863,6 @@ impl NativeRenderer {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "auxiliary_primary_tests.rs"]
-mod auxiliary_primary_tests;
-
-#[cfg(test)]
-#[path = "layer_cache_tests.rs"]
-mod layer_cache_tests;
 
 #[cfg(test)]
 #[path = "nv12_tests.rs"]

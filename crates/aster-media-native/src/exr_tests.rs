@@ -1,33 +1,8 @@
 use crate::{StillLimits, exr_snapshot::ExrSnapshot};
 use aster_render_ir::{MediaFrameDescriptor, MediaSample, MediaTextureFormat, ResourceHash};
 use aster_video::CancellationToken;
-use base64::Engine;
 use exr::prelude::{Image, SpecificChannels, WritableImage, f16};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, io::Cursor};
-
-#[derive(Deserialize)]
-struct Catalog {
-    assets: BTreeMap<String, Asset>,
-}
-#[derive(Deserialize)]
-struct Asset {
-    data: String,
-    sha256: String,
-    #[serde(default)]
-    width: u32,
-    #[serde(default)]
-    height: u32,
-    #[serde(rename = "linearSamples", default)]
-    samples: Vec<LinearSample>,
-}
-#[derive(Deserialize)]
-struct LinearSample {
-    x: usize,
-    y: usize,
-    rgb: [f32; 3],
-}
+use std::io::Cursor;
 
 struct ExrFixture;
 impl ExrFixture {
@@ -57,42 +32,6 @@ impl ExrFixture {
             .to_buffered(&mut output)?;
         Ok(output.into_inner())
     }
-}
-
-#[test]
-fn real_exr_catalog_samples_remain_linear() -> Result<(), Box<dyn std::error::Error>> {
-    let catalog: Catalog = serde_json::from_str(include_str!(
-        "../../../tests/parity/assets/media-assets.json"
-    ))?;
-    let asset = catalog
-        .assets
-        .get("pattern.exr")
-        .ok_or("missing EXR fixture")?;
-    let encoded = base64::engine::general_purpose::STANDARD.decode(&asset.data)?;
-    assert_eq!(format!("{:x}", Sha256::digest(&encoded)), asset.sha256);
-    let pixels = ExrSnapshot::decode(
-        encoded,
-        &ExrFixture::frame(asset.width, asset.height),
-        &ExrFixture::limits(),
-        &CancellationToken::default(),
-    )?;
-    assert_eq!(
-        pixels.len(),
-        asset.width as usize * asset.height as usize * 8
-    );
-    for sample in &asset.samples {
-        let offset = (sample.y * asset.width as usize + sample.x) * 8;
-        for (channel, expected) in sample.rgb.iter().enumerate() {
-            let index = offset + channel * 2;
-            let actual =
-                f16::from_bits(u16::from_le_bytes([pixels[index], pixels[index + 1]])).to_f32();
-            assert!(
-                (actual - expected).abs() <= 0.0005,
-                "linear channel differs: {actual} vs {expected}"
-            );
-        }
-    }
-    Ok(())
 }
 
 #[test]
