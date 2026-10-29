@@ -10,12 +10,7 @@ import {
 } from "../../core/media/project-font-runtime";
 import { planCompositionCrop } from "../../core/project/composition-crop";
 import { activeComposition } from "../../core/project/project";
-import {
-  compositionFrameIndex,
-  compositionFrameTime,
-} from "../../core/rendering/frame-cache-policy";
 import type { FrameRenderSessionOpenRequest } from "../../core/rendering/frame-session";
-import { previewFrameCache } from "../../core/rendering/preview-frame-cache";
 import {
   BoundedRenderSessionController,
   ExclusiveRenderSessionGuard,
@@ -38,15 +33,6 @@ import { reportUiError } from "../../errors/report-ui-error";
 import { useI18n } from "../../i18n/react";
 import { warmProjectRasterSources } from "../../importers/raster-image-prefetch";
 import { CanvasFallbackRenderer } from "../../renderer/canvas-fallback";
-import {
-  presentWithPreviewCache,
-  previewFramePlan,
-} from "../../renderer/frame-cache/cached-beauty-presenter";
-import {
-  idleSlot,
-  PreviewPrerenderer,
-  prerenderFrameOrder,
-} from "../../renderer/frame-cache/preview-prerenderer";
 import { createDefaultBezierPath } from "../../renderer/geometry/vector-path";
 import { calculatePreviewSize } from "../../renderer/gpu/preview-size";
 import { encodeRawFramePng } from "../../renderer/gpu/raw-frame-png";
@@ -59,7 +45,6 @@ import {
   ProductionBeautyFramePipeline,
 } from "../../renderer/presentation/beauty-frame";
 import { createCanvasBeautyBackend } from "../../renderer/presentation/canvas-beauty-backend";
-import { createReferencePreview, isReferencePreview } from "../../renderer/reference/preview";
 import { useEditor } from "../../state/editor-store";
 import { isEditableShortcutTarget, isEditorShortcutBlocked } from "../../ui/keyboard-shortcuts";
 import { viewportRendererStatus } from "../../ui/viewport-renderer-status";
@@ -230,26 +215,14 @@ export function Viewport() {
         .catch((error: unknown) => logger.error("render", "viewport_snapshot_failed", error));
       return;
     }
-    const renderer = rendererRef.current;
-    if (isReferencePreview(renderer))
-      renderer.render(
-        preview.composition,
-        preview.time,
-        preview.snapshot,
-        false,
-        preview.project,
-        preview.selectedLayerId,
-        true,
-      );
-    else
-      renderer?.render(
-        preview.composition,
-        preview.time,
-        false,
-        preview.project,
-        preview.selectedLayerId,
-        true,
-      );
+    rendererRef.current?.render(
+      preview.composition,
+      preview.time,
+      false,
+      preview.project,
+      preview.selectedLayerId,
+      true,
+    );
     snapshot.capture();
   };
   const selectedLayer = composition.layers.find((layer) => layer.id === state.selection[0]);
@@ -310,20 +283,6 @@ export function Viewport() {
   }, [resize, composition.width, composition.height, state.previewQuality]);
 
   useEffect(() => {
-    if (renderSessionGuardRef.current.active) return;
-    const renderer = rendererRef.current;
-    if (!isReferencePreview(renderer)) return;
-    try {
-      const actual = renderer.setBufferVisualization(bufferView);
-      if (actual !== bufferView) setBufferView(actual);
-      setRendererRevision((revision) => revision + 1);
-    } catch (error) {
-      setBufferView(renderer.bufferVisualization);
-      reportUiError(t, "previewRender", error, { scope: { area: "render" } });
-    }
-  }, [bufferView, t]);
-
-  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let cancelled = false;
@@ -364,7 +323,6 @@ export function Viewport() {
         setRendererReady(true);
         return;
       }
-      if (__ASTER_TS_REFERENCE__) return createReferencePreview(canvas, invalidate);
       return compatibility();
     })()
       .catch((error: unknown) => {
@@ -379,7 +337,7 @@ export function Viewport() {
           return;
         }
         logger.info("viewport", "renderer_ready", {
-          backend: isReferencePreview(renderer) ? "webgpu" : "canvas2d",
+          backend: "canvas2d",
           adapter: renderer.diagnostics.adapter,
         });
         rendererRef.current = renderer;
@@ -411,8 +369,7 @@ export function Viewport() {
         const renderer = rendererRef.current;
         const budget = state.gpuMemoryBudgetMb === "auto" ? undefined : state.gpuMemoryBudgetMb;
         nativePreviewRef.current?.setMemoryBudget(state.gpuMemoryBudgetMb, currentGpuMemory());
-        if (isReferencePreview(renderer)) renderer.setMemoryBudget(budget, currentGpuMemory());
-        else renderer?.setMemoryBudget(budget);
+        renderer?.setMemoryBudget(budget);
         setRendererRevision((revision) => revision + 1);
       } catch (error) {
         reportUiError(t, "previewRender", error, { scope: { area: "render" } });
@@ -500,26 +457,8 @@ export function Viewport() {
           });
           const present = (beauty: BeautyFrameRequest) =>
             pipeline.present(beauty, state.selection[0], state.playing);
-          metrics = isReferencePreview(renderer)
-            ? presentWithPreviewCache({
-                cache: previewFrameCache,
-                renderer,
-                request,
-                playing: state.playing,
-                present,
-              })
-            : present(request);
-        } else if (isReferencePreview(renderer))
-          metrics = renderer.render(
-            previewComposition,
-            time,
-            previewSnapshot,
-            state.playing,
-            previewProject,
-            state.selection[0],
-            true,
-          );
-        else
+          metrics = present(request);
+        } else
           metrics = renderer.render(
             previewComposition,
             time,
@@ -570,82 +509,6 @@ export function Viewport() {
     bufferView,
     publishDiagnostics,
     t,
-  ]);
-
-  useEffect(() => {
-    // Seeking or editing while paused fills the cache ahead of the playhead in idle time. Media
-    // repaints are not dependencies, so arriving images do not restart the job.
-    void state.previewQuality;
-    if (!rendererReady || state.playing || bufferView !== "beauty") return;
-    const renderer = rendererRef.current;
-    const pipeline = beautyPipelineRef.current;
-    const canvas = canvasRef.current;
-    if (!isReferencePreview(renderer) || !pipeline || !canvas) return;
-    if (!previewFrameCache.enabled) return;
-    const guard = renderSessionGuardRef.current;
-    const prerenderer = new PreviewPrerenderer({
-      cache: previewFrameCache,
-      renderer,
-      idle: async () => {
-        await idleSlot();
-        if (guard.active) prerenderer.stop();
-      },
-    });
-    const selectedLayerId = state.selection[0];
-    const frameRate = previewComposition.frameRate;
-    const request = (time: number) =>
-      createBeautyFrameRequest({
-        snapshot: previewSnapshot,
-        composition: previewComposition,
-        antiAliasing: state.antiAliasing,
-        project: previewProject,
-        time,
-        width: canvas.width,
-        height: canvas.height,
-      });
-    let attempts = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const begin = () => {
-      if (guard.active) return;
-      const plan = previewFramePlan(request(state.currentTime));
-      if (!plan.onFrame) return;
-      // The displayed frame is captured asynchronously; wait for it so it can be restored.
-      const displayed = previewFrameCache.lookup(plan.compositionId, plan.scope, plan.frame);
-      if (!displayed) {
-        if (++attempts < 40) timer = setTimeout(begin, 250);
-        return;
-      }
-      const workArea = previewComposition.workArea;
-      const first = Math.max(0, compositionFrameIndex(workArea.start, frameRate));
-      const last = Math.max(
-        first,
-        Math.ceil((workArea.end * frameRate.numerator) / frameRate.denominator - 1e-6) - 1,
-      );
-      void prerenderer.start({
-        compositionId: plan.compositionId,
-        scope: plan.scope,
-        displayed,
-        frames: prerenderFrameOrder(plan.frame, first, last),
-        render: (frame) =>
-          pipeline.present(request(compositionFrameTime(frame, frameRate)), selectedLayerId, false),
-      });
-    };
-    timer = setTimeout(begin, 300);
-    return () => {
-      clearTimeout(timer);
-      prerenderer.stop();
-    };
-  }, [
-    bufferView,
-    previewComposition,
-    previewProject,
-    previewSnapshot,
-    rendererReady,
-    state.antiAliasing,
-    state.currentTime,
-    state.playing,
-    state.previewQuality,
-    state.selection,
   ]);
 
   useEffect(() => {
@@ -710,27 +573,15 @@ export function Viewport() {
                 },
               );
             } else if (preview.bufferView !== "beauty") {
-              if (isReferencePreview(renderer)) renderer.setBufferVisualization(preview.bufferView);
               pipeline.resize(previewWidth, previewHeight);
-              if (isReferencePreview(renderer))
-                renderer.render(
-                  preview.composition,
-                  preview.time,
-                  preview.snapshot,
-                  false,
-                  preview.project,
-                  preview.selectedLayerId,
-                  true,
-                );
-              else
-                renderer?.render(
-                  preview.composition,
-                  preview.time,
-                  false,
-                  preview.project,
-                  preview.selectedLayerId,
-                  true,
-                );
+              renderer?.render(
+                preview.composition,
+                preview.time,
+                false,
+                preview.project,
+                preview.selectedLayerId,
+                true,
+              );
             } else
               pipeline.present(
                 createBeautyFrameRequest({

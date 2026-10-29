@@ -14,7 +14,6 @@ import {
 } from "../../renderer/diagnostics/gpu-benchmark";
 import { createNativePreviewBenchmark } from "../../renderer/native-project/preview-benchmark";
 import type { NativePreviewView } from "../../renderer/native-project/preview-view";
-import { isReferencePreview } from "../../renderer/reference/preview";
 
 import { useEditor } from "../../state/editor-store";
 
@@ -68,21 +67,17 @@ export function useViewportBenchmark(
         request.detail.memoryBudgetMb ?? state.gpuMemoryBudgetMb,
         (native ?? renderer)?.diagnostics.gpuMemory?.device,
       );
-      const webgpu = isReferencePreview(renderer) ? renderer : undefined;
-      const previousVisualization = webgpu?.bufferVisualization;
       const backend = native
         ? createNativePreviewBenchmark(native, state.antiAliasing, memoryBudgetMb)
         : renderer && {
             resize: (width: number, height: number) => renderer.resize(width, height),
-            render: isReferencePreview(renderer)
-              ? renderer.render.bind(renderer)
-              : (
-                  composition: Parameters<typeof renderer.render>[0],
-                  time: number,
-                  _identity: RenderSnapshotIdentity,
-                  playing?: boolean,
-                  project?: Parameters<typeof renderer.render>[3],
-                ) => renderer.render(composition, time, playing, project),
+            render: (
+              composition: Parameters<typeof renderer.render>[0],
+              time: number,
+              _identity: RenderSnapshotIdentity,
+              playing?: boolean,
+              project?: Parameters<typeof renderer.render>[3],
+            ) => renderer.render(composition, time, playing, project),
             complete: () => renderer.complete(),
           };
       if (!backend) {
@@ -94,31 +89,20 @@ export function useViewportBenchmark(
         if (!Number.isFinite(memoryBudgetMb) || memoryBudgetMb <= 0)
           throw new Error("Benchmark memory budget must be positive and finite");
         await native?.beginExclusive();
-        try {
-          webgpu?.setMemoryBudget(memoryBudgetMb);
-          webgpu?.setBufferVisualization("beauty");
-          return await runGpuBenchmark(
-            backend,
-            canvas,
-            benchmarkComposition,
-            state.project,
-            snapshot,
-            state.currentTime,
-            (native ?? renderer)?.diagnostics.adapter ?? "Unknown",
-            native ? "native-preview" : (renderer?.diagnostics.architecture ?? "Unknown"),
-            request.detail.sampleFrames,
-            request.detail.onProgress,
-            request.detail.scenarioNames,
-            { antiAliasing: state.antiAliasing, memoryBudgetMb, visualization: "beauty" },
-          );
-        } finally {
-          if (webgpu) {
-            webgpu.setMemoryBudget(
-              state.gpuMemoryBudgetMb === "auto" ? undefined : state.gpuMemoryBudgetMb,
-            );
-            if (previousVisualization) webgpu.setBufferVisualization(previousVisualization);
-          }
-        }
+        return await runGpuBenchmark(
+          backend,
+          canvas,
+          benchmarkComposition,
+          state.project,
+          snapshot,
+          state.currentTime,
+          (native ?? renderer)?.diagnostics.adapter ?? "Unknown",
+          native ? "native-preview" : (renderer?.diagnostics.architecture ?? "Unknown"),
+          request.detail.sampleFrames,
+          request.detail.onProgress,
+          request.detail.scenarioNames,
+          { antiAliasing: state.antiAliasing, memoryBudgetMb, visualization: "beauty" },
+        );
       })()
         .then((report) => {
           logger.info("gpu_benchmark", "completed", {

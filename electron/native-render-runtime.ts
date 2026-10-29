@@ -1,5 +1,11 @@
 import { dirname, isAbsolute, join } from "node:path";
-import type { NativeRenderRuntime } from "./native-render-host-export.js";
+
+export interface NativeRenderRuntime {
+  binary: string;
+  compiler?: string;
+  ffprobe: string;
+  temporaryRoot: string;
+}
 
 /** Resolve only application-owned executables; the capability probe explains unavailable files. */
 export function nativeRenderRuntime(

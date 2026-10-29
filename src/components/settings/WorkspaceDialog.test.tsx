@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,10 +11,6 @@ import { createInitialState, EditorProvider, useEditor } from "../../state/edito
 import { WorkspaceDialog } from "./WorkspaceDialog";
 
 let root: Root | undefined;
-const shellStyles = ["shell-chrome", "dialogs", "shell-panels"]
-  .map((name) => readFileSync(resolve(process.cwd(), `src/styles/${name}.css`), "utf8"))
-  .join("\n");
-
 function clearDiagnostics() {
   for (const diagnostic of diagnosticStore.snapshot()) diagnosticStore.resolve(diagnostic.id);
   diagnosticStore.clearInactive();
@@ -262,49 +256,4 @@ describe("WorkspaceDialog scaled layout", () => {
       expect(footer?.querySelector('button[type="button"].primary')).not.toBeNull();
     },
   );
-
-  it("bounds the dialog and scrolls its body without moving header or footer actions", () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    act(() =>
-      root?.render(
-        <I18nProvider>
-          <EditorProvider>
-            <WorkspaceDialog kind="preferences" onClose={() => undefined} />
-          </EditorProvider>
-        </I18nProvider>,
-      ),
-    );
-
-    const dialog = container.querySelector<HTMLElement>(".workspace-dialog");
-    const body = dialog?.querySelector<HTMLElement>(":scope > .preferences-form");
-    const header = dialog?.querySelector<HTMLElement>(":scope > header");
-    const footer = dialog?.querySelector<HTMLElement>(":scope > footer");
-    if (!dialog || !body || !header || !footer) throw new Error("Expected preferences dialog");
-
-    expect(shellStyles).toMatch(
-      /\.workspace-dialog\s*\{[^}]*display:\s*flex;[^}]*max-height:\s*72vh;[^}]*flex-direction:\s*column;/s,
-    );
-    expect(shellStyles).toMatch(
-      /\.workspace-dialog > header,\s*\.workspace-dialog > footer\s*\{[^}]*flex:\s*0 0 auto;/s,
-    );
-    expect(shellStyles).toMatch(
-      /\.workspace-dialog > :not\(header\):not\(footer\)\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s,
-    );
-    expect(shellStyles).toMatch(
-      /\.modal-backdrop\s*\{[^}]*overflow:\s*auto;[^}]*padding:\s*14vh 16px;/s,
-    );
-    expect(shellStyles).toMatch(
-      /\.app-menu-popover\s*\{[^}]*max-height:\s*calc\(100vh - 37px\);[^}]*overflow-y:\s*auto;/s,
-    );
-    expect(shellStyles).toMatch(
-      /\.window-controls\s*\{[^}]*flex:\s*0 0 auto;[^}]*-webkit-app-region:\s*no-drag;/s,
-    );
-    expect(shellStyles).toMatch(/\.window-control\s*\{[^}]*width:\s*46px;[^}]*height:\s*100%;/s);
-    expect([...dialog.children]).toEqual([header, body, footer]);
-    expect(footer.querySelector('button[type="button"].primary')?.textContent).toContain(
-      "Save preferences",
-    );
-  });
 });

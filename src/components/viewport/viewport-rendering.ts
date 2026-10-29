@@ -5,9 +5,7 @@ import type { PlainMessageKey, Translate } from "../../i18n/core";
 import type { CanvasFallbackRenderer } from "../../renderer/canvas-fallback";
 import type { BufferVisualization } from "../../renderer/gpu/render-buffers";
 
-import type { WebGpuRenderer } from "../../renderer/webgpu-renderer";
-
-export type Renderer = WebGpuRenderer | CanvasFallbackRenderer;
+export type Renderer = CanvasFallbackRenderer;
 
 export function shallowDiagnosticsEqual(left: GpuDiagnostics, right: GpuDiagnostics): boolean {
   const leftKeys = Object.keys(left) as (keyof GpuDiagnostics)[];

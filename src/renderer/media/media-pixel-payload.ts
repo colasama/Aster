@@ -1,7 +1,11 @@
 import { requirePlan } from "../frame-plan/canonical";
-import type { BundleResource } from "../frame-plan/precomposition-bundle-resources";
 import { contentResourceHash, contentResourceHashSync } from "../frame-plan/resources";
 import type { PutResource } from "../frame-plan/types";
+
+interface BundleResource {
+  message: PutResource;
+  bytes: Uint8Array;
+}
 
 export interface CapturedMediaPixels {
   frame: PutResource;

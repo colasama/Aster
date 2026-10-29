@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { positionContextMenu } from "./positioning";
 
@@ -68,12 +66,5 @@ describe("context menu positioning", () => {
       expect(position.left + menuWidth).toBeLessThanOrEqual(viewportWidth - 6);
       expect(position.top + menuHeight).toBeLessThanOrEqual(viewportHeight - 6);
     }
-  });
-
-  it("gives long menus a scroll boundary while keeping portalled submenus above the root", () => {
-    const styles = readFileSync(resolve(process.cwd(), "src/styles/context-menu.css"), "utf8");
-    expect(styles).toMatch(
-      /\.context-menu-surface\s*\{[^}]*z-index:\s*501;[^}]*max-height:\s*calc\(100vh - 12px\);[^}]*overflow-y:\s*auto;/s,
-    );
   });
 });

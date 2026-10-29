@@ -8,14 +8,8 @@ import type {
 } from "../ai/agent-protocol";
 import type { AutomationDesktopApi } from "../ai/automation-protocol";
 import type { GpuMemoryDevice } from "../core/rendering/gpu-memory-policy";
-import type { NativeRenderHostRequest } from "../core/rendering/native-export-protocol";
 import type { DesktopNativePreview } from "../core/rendering/native-preview-protocol";
-import type {
-  EnqueueRenderJobInput,
-  RenderJobManifest,
-  RenderJobProgress,
-  RenderQueueViewState,
-} from "../core/rendering/render-queue";
+import type { EnqueueRenderJobInput, RenderQueueViewState } from "../core/rendering/render-queue";
 import type { UiScale } from "../ui/ui-scale";
 import type { AutomationSettingsApi } from "./automation-settings";
 import type { DesktopFonts } from "./fonts";
@@ -45,39 +39,6 @@ export interface DesktopImageSequenceFile {
   size: number;
   lastModified: number;
   type: string;
-}
-
-export type Mp4PixelFormat = "bgra" | "rgba";
-
-export interface Mp4ExportAudioOptions {
-  sampleRate: number;
-  channels: 2;
-  frameCount: number;
-}
-
-export interface Mp4ExportStartOptions {
-  outputPath: string;
-  width: number;
-  height: number;
-  frameRateNumerator: number;
-  frameRateDenominator: number;
-  frameCount: number;
-  pixelFormat: Mp4PixelFormat;
-  videoBitrateBps: number;
-  audio?: Mp4ExportAudioOptions;
-}
-
-export interface Mp4ExportStarted {
-  jobId: string;
-  encoder: "h264_nvenc" | "libx264" | "h264_mf";
-}
-
-export interface Mp4ExportReport extends Mp4ExportStarted {
-  outputPath: string;
-  frameCount: number;
-  audioFrameCount: number;
-  bytesWritten: number;
-  elapsedMs: number;
 }
 
 export type DesktopPlatform = "darwin" | "linux" | "win32";
@@ -120,81 +81,6 @@ export interface DesktopRenderQueue {
   onChanged(listener: (queue: RenderQueueViewState) => void): () => void;
 }
 
-export interface DesktopRenderHostAssignment {
-  jobId: string;
-  leaseId: string;
-  manifest: RenderJobManifest;
-  initialControl?: "pause" | "cancel";
-}
-
-export interface DesktopRenderHostControl {
-  jobId: string;
-  leaseId: string;
-  command: "pause" | "resume" | "cancel";
-}
-
-export type DesktopRenderHostReport =
-  | { type: "prepared" | "paused" | "cancelled" | "completed"; jobId: string; leaseId: string }
-  | {
-      type: "progress";
-      jobId: string;
-      leaseId: string;
-      progress: RenderJobProgress;
-    }
-  | {
-      type: "failed";
-      jobId: string;
-      leaseId: string;
-      error: { code: string; message: string; correlationId?: string };
-    };
-
-export type DesktopRenderHostOutputRequest =
-  | NativeRenderHostRequest
-  | {
-      type: "startMp4";
-      jobId: string;
-      leaseId: string;
-      outputId: string;
-      pixelFormat: Mp4PixelFormat;
-      videoBitrateBps: number;
-      audio?: Mp4ExportAudioOptions;
-    }
-  | {
-      type: "writeMp4Frame";
-      jobId: string;
-      leaseId: string;
-      outputId: string;
-      pixels: ArrayBuffer;
-    }
-  | {
-      type: "writeMp4Audio";
-      jobId: string;
-      leaseId: string;
-      outputId: string;
-      samples: ArrayBuffer;
-    }
-  | {
-      type: "finishMp4";
-      jobId: string;
-      leaseId: string;
-      outputId: string;
-    }
-  | {
-      type: "writePng";
-      jobId: string;
-      leaseId: string;
-      outputId: string;
-      frame: number;
-      pixels: ArrayBuffer;
-    };
-
-export interface DesktopRenderHost {
-  take(): Promise<DesktopRenderHostAssignment>;
-  output(request: DesktopRenderHostOutputRequest): Promise<unknown>;
-  report(report: DesktopRenderHostReport): Promise<void>;
-  onControl(listener: (control: DesktopRenderHostControl) => void): () => void;
-}
-
 export interface ProjectOpenRequest {
   path?: string;
   recoverAutosave: boolean;
@@ -232,7 +118,6 @@ export interface AsterDesktopApi {
   updatePreferences(preferences: UserPreferencePatch): Promise<AppPreferences>;
   migrateLegacyPreferences(preferences: UserPreferencePatch): Promise<AppPreferences>;
   renderQueue: DesktopRenderQueue;
-  renderHost?: DesktopRenderHost;
   onDisplayMetricsChanged(listener: (metrics: DesktopDisplayMetrics) => void): () => void;
   authorizeRecentProject(path: string): Promise<boolean>;
   rememberProject(path: string): Promise<AppPreferences>;
@@ -243,15 +128,6 @@ export interface AsterDesktopApi {
   exportDiagnostics(): Promise<string | undefined>;
   log(entry: DesktopLogEntry): void;
   windowControls: DesktopWindowControls;
-}
-
-// Retained browser export tests supply this adapter; production preload does not expose it.
-interface ReferenceMp4DesktopApi {
-  startMp4Export(options: Mp4ExportStartOptions): Promise<Mp4ExportStarted>;
-  writeMp4Frame(jobId: string, pixels: ArrayBuffer): Promise<void>;
-  writeMp4Audio(jobId: string, samples: ArrayBuffer): Promise<void>;
-  finishMp4Export(jobId: string): Promise<Mp4ExportReport>;
-  cancelMp4Export(jobId: string): Promise<void>;
 }
 
 export function isDesktopRuntime(): boolean {
@@ -330,12 +206,6 @@ export function desktopRenderQueue(): DesktopRenderQueue {
   return desktopApi().renderQueue;
 }
 
-export function desktopRenderHost(): DesktopRenderHost {
-  const renderHost = desktopApi().renderHost;
-  if (!renderHost) throw new Error("Aster RenderHost API is unavailable");
-  return renderHost;
-}
-
 export function authorizeRecentProject(path: string): Promise<boolean> {
   return desktopApi().authorizeRecentProject(path);
 }
@@ -364,36 +234,7 @@ export function exportDiagnostics(): Promise<string | undefined> {
   return desktopApi().exportDiagnostics();
 }
 
-export function startMp4Export(options: Mp4ExportStartOptions): Promise<Mp4ExportStarted> {
-  return referenceMp4Api("startMp4Export")(options);
-}
-
-export function writeMp4Frame(jobId: string, pixels: ArrayBuffer): Promise<void> {
-  return referenceMp4Api("writeMp4Frame")(jobId, pixels);
-}
-
-export function writeMp4Audio(jobId: string, samples: ArrayBuffer): Promise<void> {
-  return referenceMp4Api("writeMp4Audio")(jobId, samples);
-}
-
-export function finishMp4Export(jobId: string): Promise<Mp4ExportReport> {
-  return referenceMp4Api("finishMp4Export")(jobId);
-}
-
-export function cancelMp4Export(jobId: string): Promise<void> {
-  return referenceMp4Api("cancelMp4Export")(jobId);
-}
-
 function desktopApi(): AsterDesktopApi {
   if (!window.asterDesktop) throw new Error("Aster desktop API is unavailable");
   return window.asterDesktop;
-}
-
-function referenceMp4Api<K extends keyof ReferenceMp4DesktopApi>(
-  key: K,
-): ReferenceMp4DesktopApi[K] {
-  const api = desktopApi() as AsterDesktopApi & Partial<ReferenceMp4DesktopApi>;
-  const method = api[key];
-  if (!method) throw new Error("Browser frame export is unavailable; use the native render queue");
-  return method.bind(api) as ReferenceMp4DesktopApi[K];
 }
