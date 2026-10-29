@@ -29,4 +29,3 @@ thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-aster-render.workspace = true

@@ -98,25 +98,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "aster-core"
-version = "0.3.5"
-dependencies = [
- "aster-timeline",
- "aster-types",
- "indexmap",
- "schemars",
- "serde",
- "thiserror",
- "uuid",
-]
-
-[[package]]
 name = "aster-desktop-bridge"
 version = "0.3.5"
 dependencies = [
  "aster-plugin",
  "aster-project",
- "aster-render",
  "aster-types",
  "aster-video",
  "base64",
@@ -156,7 +142,6 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
- "sha2",
  "thiserror",
 ]
 
@@ -179,7 +164,6 @@ dependencies = [
 name = "aster-media-native"
 version = "0.3.5"
 dependencies = [
- "aster-eval",
  "aster-project",
  "aster-render-ir",
  "aster-video",
@@ -207,17 +191,6 @@ dependencies = [
  "serde_json",
  "thiserror",
  "toml",
-]
-
-[[package]]
-name = "aster-profiler"
-version = "0.3.5"
-dependencies = [
- "aster-core",
- "clap",
- "parking_lot",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -311,7 +284,6 @@ dependencies = [
  "aster-media-native",
  "aster-plugin",
  "aster-project",
- "aster-render",
  "aster-render-ir",
  "aster-renderer",
  "aster-shaders",
@@ -343,7 +315,6 @@ dependencies = [
  "aster-video",
  "clap",
  "exr",
- "objc2",
  "objc2-metal",
  "pollster",
  "serde",
@@ -353,17 +324,6 @@ dependencies = [
  "uuid",
  "wgpu",
  "windows",
-]
-
-[[package]]
-name = "aster-scene"
-version = "0.3.5"
-dependencies = [
- "glam",
- "indexmap",
- "serde",
- "thiserror",
- "uuid",
 ]
 
 [[package]]
@@ -811,15 +771,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "glam"
-version = "0.33.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c426daf70099baff33fac0ba85151c42424861c56828cef9ba02dacb78eb6b26"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
 name = "glow"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1102,8 +1053,6 @@ checksum = "d466e9454f08e4a911e14806c24e16fba1b4c121d1ea474396f396069cf949d9"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -1176,9 +1125,9 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "lazy_static"
-version = "1.5.0"
+version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lebe"
