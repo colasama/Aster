@@ -182,6 +182,7 @@ impl PreviewProducer for PreviewProjectSession {
     fn render(
         &mut self,
         time: Option<f64>,
+        capture: bool,
     ) -> Result<PreviewProducedFrame, Box<dyn std::error::Error>> {
         let state = self.state.as_mut().ok_or("preview snapshot is not open")?;
         let mut frame = state.configuration.frame.clone();
@@ -201,7 +202,7 @@ impl PreviewProducer for PreviewProjectSession {
         let started = Instant::now();
         let surface = self
             .delivery
-            .present(&mut state.session.gpu.renderer, &rendered)?;
+            .present(&mut state.session.gpu.renderer, &rendered, capture)?;
         Ok(PreviewProducedFrame {
             surface,
             timings: Some(PreviewFrameTimings {

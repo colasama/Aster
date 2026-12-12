@@ -40,6 +40,43 @@ describe("native preview readback framing", () => {
       ),
     ).toThrow();
   });
+  it("binds explicit captures to the exact format, extent, time and snapshot generation", () => {
+    const capture = {
+      type: "capture",
+      format: "rgba",
+      generation: 2,
+      time: 3,
+      width: 2,
+      height: 1,
+    } as const;
+    const reply = { type: "capture", format: "rgba", generation: 2, time: 3, bytes: 8 };
+    const pixels = new Uint8Array([10, 0, 255, 128, 200, 10, 0, 255]);
+    const wire = new NativePreviewWire(false, capture);
+    expect(wire.push(Buffer.concat([line(reply), pixels.subarray(0, 5)]))).toBeUndefined();
+    const frame = wire.push(Buffer.from(pixels.subarray(5)));
+    expect(frame?.type === "capture" && frame.pixels).toEqual(pixels);
+    for (const patch of [
+      { format: "png" },
+      { time: 4 },
+      { generation: 3 },
+      { bytes: 4 },
+      { pixels: [] },
+      { surface_sequence: 1 },
+    ]) {
+      expect(() =>
+        new NativePreviewWire(false, capture).push(line({ ...reply, ...patch })),
+      ).toThrow();
+    }
+    const png = { ...capture, format: "png" } as const;
+    const pngReply = { ...reply, format: "png", bytes: 60 };
+    expect(() =>
+      new NativePreviewWire(false, png).push(Buffer.concat([line(pngReply), Buffer.alloc(60)])),
+    ).toThrow();
+    expect(() =>
+      new NativePreviewWire(false, png).push(line({ ...pngReply, bytes: 1 << 30 })),
+    ).toThrow();
+    expect(() => new NativePreviewWire(false).push(line(pngReply))).toThrow();
+  });
   it("keeps readiness metadata separate from ordinary reply budgets", () => {
     const ready = line({ type: "ready", rows: "x".repeat(65536) });
     expect(new NativePreviewWire(true).push(ready)?.type).toBe("ready");

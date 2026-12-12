@@ -29,7 +29,6 @@ import { reportUiError } from "../../errors/report-ui-error";
 import { useI18n } from "../../i18n/react";
 import { createDefaultBezierPath } from "../../renderer/geometry/vector-path";
 import { calculatePreviewSize } from "../../renderer/gpu/preview-size";
-import { encodeRawFramePng } from "../../renderer/gpu/raw-frame-png";
 import type { BufferVisualization } from "../../renderer/gpu/render-buffers";
 import { createNativePreviewBeautyBackend } from "../../renderer/native-project/preview-beauty-backend";
 import { NativePreviewView } from "../../renderer/native-project/preview-view";
@@ -187,25 +186,29 @@ export function Viewport() {
   const [guidesLocked, setGuidesLocked] = useState(false);
   const setZoom = (zoom: number) => dispatch({ type: "setViewportZoom", zoom });
   const fitView = (mode: "fit" | "fit100" = "fit") => dispatch({ type: "fitViewport", mode });
+  const nativeFrame = (native: NativePreviewView) => {
+    const preview = previewRestoreRef.current;
+    return native.snapshot(
+      createBeautyFrameRequest({
+        ...preview,
+        width: canvasRef.current?.width ?? 1,
+        height: canvasRef.current?.height ?? 1,
+      }),
+      {
+        visualization: preview.bufferView,
+        selectedLayerId: preview.selectedLayerId,
+        memoryBudgetMb: native.memoryBudgetMb,
+        playing: false,
+      },
+    );
+  };
   const captureSnapshot = () => {
     if (!rendererReady || renderSessionGuardRef.current.active) return;
     const preview = previewRestoreRef.current;
     const native = nativePreviewRef.current;
     if (native) {
-      const request = createBeautyFrameRequest({
-        ...preview,
-        width: canvasRef.current?.width ?? 1,
-        height: canvasRef.current?.height ?? 1,
-      });
       void snapshot
-        .captureAsync(() =>
-          native.snapshot(request, {
-            visualization: preview.bufferView,
-            selectedLayerId: preview.selectedLayerId,
-            memoryBudgetMb: native.memoryBudgetMb,
-            playing: false,
-          }),
-        )
+        .captureAsync(() => nativeFrame(native))
         .catch((error: unknown) => logger.error("render", "viewport_snapshot_failed", error));
       return;
     }
@@ -662,8 +665,22 @@ export function Viewport() {
         videoSynchronization: synchronizeVideo ? "seek-and-await" : "none",
         renderFrame: (time) =>
           sessionController.run(async () => {
-            const raw = await pipeline.readback(renderRequestAt(time), synchronizeVideo);
-            return await encodeRawFramePng(raw, renderWidth, renderHeight);
+            const request = renderRequestAt(time);
+            if (native)
+              return native.snapshot(request, {
+                visualization: "beauty",
+                memoryBudgetMb: native.memoryBudgetMb,
+                playing: false,
+              });
+            if ((import.meta.env.DEV || import.meta.env.MODE === "web") && renderer) {
+              const { encodeRawFramePng } = await import("../../web-preview/raw-frame-png");
+              return encodeRawFramePng(
+                await pipeline.readback(request, synchronizeVideo),
+                renderWidth,
+                renderHeight,
+              );
+            }
+            throw new Error("Native preview capture is unavailable");
           }),
         renderRawFrame: (time) =>
           sessionController.run(() => pipeline.readback(renderRequestAt(time), synchronizeVideo)),
@@ -754,8 +771,9 @@ export function Viewport() {
     state.selection,
     viewerReadOnly,
   ]);
-  const frameBlob = () =>
-    new Promise<Blob>((resolve, reject) => {
+  const frameBlob = () => {
+    if (nativePreviewRef.current) return nativeFrame(nativePreviewRef.current);
+    return new Promise<Blob>((resolve, reject) => {
       const canvas = canvasRef.current;
       if (!canvas) {
         reject(new Error("Viewport canvas is unavailable"));
@@ -766,6 +784,7 @@ export function Viewport() {
         "image/png",
       );
     });
+  };
   const copyFrame = () => {
     void frameBlob()
       .then((blob) => navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]))
@@ -786,7 +805,7 @@ export function Viewport() {
   const saveSnapshot = () => {
     const canvas = snapshot.canvasRef.current;
     if (!canvas || !snapshot.available) return;
-    canvas.toBlob((blob) => {
+    const save = (blob: Blob | null) => {
       if (!blob) {
         logger.error("viewport", "save_snapshot_failed", new Error("Snapshot encode failed"));
         return;
@@ -797,7 +816,9 @@ export function Viewport() {
       anchor.href = url;
       anchor.click();
       URL.revokeObjectURL(url);
-    }, "image/png");
+    };
+    if (snapshot.png.current) save(snapshot.png.current);
+    else canvas.toBlob(save, "image/png");
   };
 
   return (

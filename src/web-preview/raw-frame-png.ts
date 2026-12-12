@@ -1,4 +1,4 @@
-import type { RawVideoFrame } from "./frame-readback";
+import type { RawVideoFrame } from "../renderer/gpu/frame-readback";
 
 export type RgbaPngEncoder = (
   width: number,

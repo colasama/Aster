@@ -112,6 +112,7 @@ impl PreviewProducer for PreviewPlanSession {
     fn render(
         &mut self,
         time: Option<f64>,
+        capture: bool,
     ) -> Result<PreviewProducedFrame, Box<dyn std::error::Error>> {
         if time.is_some() {
             return Err("supplied preview plan has a fixed time".into());
@@ -120,7 +121,9 @@ impl PreviewProducer for PreviewPlanSession {
             .renderer
             .render(&self.input.frame, &self.input.registry)?;
         Ok(PreviewProducedFrame {
-            surface: self.delivery.present(&mut self.renderer, &rendered)?,
+            surface: self
+                .delivery
+                .present(&mut self.renderer, &rendered, capture)?,
             timings: None,
         })
     }

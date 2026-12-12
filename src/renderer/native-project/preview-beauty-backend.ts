@@ -6,7 +6,7 @@ export function createNativePreviewBeautyBackend(view: NativePreviewView): Beaut
   const canvas = view.canvas.canvas;
   return {
     maxConcurrentReadbacks: 1,
-    pixelFormat: view.canvas.format === "bgra8unorm" ? "bgra" : "rgba",
+    pixelFormat: "rgba",
     currentTarget: () => ({ width: canvas.width, height: canvas.height }),
     resize: (width, height) => {
       canvas.width = width;

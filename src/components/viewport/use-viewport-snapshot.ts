@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 export function copyViewportSnapshot(
-  source: HTMLCanvasElement,
+  source: HTMLCanvasElement | ImageBitmap,
   target: HTMLCanvasElement,
 ): boolean {
   if (!source.width || !source.height) return false;
@@ -23,10 +23,12 @@ export function useViewportSnapshot(
   const [capturedKey, setCapturedKey] = useState<string>();
   const [showing, setShowing] = useState(false);
   const captureVersion = useRef(0);
+  const png = useRef<Blob | undefined>(undefined);
   const currentContext = useRef(contextKey);
   currentContext.current = contextKey;
   const available = capturedKey === contextKey;
   useEffect(() => {
+    png.current = undefined;
     setCapturedKey((key) => (key === contextKey ? key : undefined));
     setShowing(false);
     const canvas = canvasRef.current;
@@ -49,6 +51,7 @@ export function useViewportSnapshot(
   }, []);
   return {
     canvasRef,
+    png,
     available,
     showing: available && showing,
     show: () => {
@@ -57,6 +60,7 @@ export function useViewportSnapshot(
     hide: () => setShowing(false),
     capture: () => {
       captureVersion.current++;
+      png.current = undefined;
       if (
         !source.current ||
         !canvasRef.current ||
@@ -66,9 +70,10 @@ export function useViewportSnapshot(
       setCapturedKey(contextKey);
       setShowing(false);
     },
-    captureAsync: async (load: () => Promise<HTMLCanvasElement>) => {
+    captureAsync: async (load: () => Promise<Blob>) => {
       const version = ++captureVersion.current;
-      const frame = await load();
+      const bytes = await load();
+      const frame = await createImageBitmap(bytes);
       try {
         if (
           version !== captureVersion.current ||
@@ -77,11 +82,11 @@ export function useViewportSnapshot(
           !copyViewportSnapshot(frame, canvasRef.current)
         )
           return;
+        png.current = bytes;
         setCapturedKey(contextKey);
         setShowing(false);
       } finally {
-        frame.width = 0;
-        frame.height = 0;
+        frame.close();
       }
     },
   };

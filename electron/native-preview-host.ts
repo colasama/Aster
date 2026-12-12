@@ -98,6 +98,20 @@ export class NativePreviewHost {
         );
       },
     );
+    ipcMain.handle(
+      "aster:native-preview-capture",
+      (event, id: unknown, generation: unknown, time: unknown, format: unknown) => {
+        if (
+          typeof generation !== "number" ||
+          !Number.isSafeInteger(generation) ||
+          typeof time !== "number" ||
+          !Number.isFinite(time) ||
+          (format !== "png" && format !== "rgba")
+        )
+          throw new Error("Invalid native preview capture");
+        return this.#owned(event, id).capture(generation, time, format);
+      },
+    );
     ipcMain.handle("aster:native-preview-font-generation", (event, id: unknown) =>
       this.#owned(event, id).fontGeneration(),
     );
@@ -243,6 +257,13 @@ class PreviewHostSession {
       this.#address = address;
       if (previous) await Promise.all([unlink(previous.project), unlink(previous.request)]);
       return { ...ready, source: ready.source };
+    });
+  }
+
+  capture(generation: number, time: number, format: "png" | "rgba") {
+    return this.#exclusive(async () => {
+      if (!this.#client) throw new Error("Preview is not ready");
+      return this.#client.capture(generation, time, format);
     });
   }
 

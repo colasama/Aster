@@ -42,6 +42,12 @@ export interface DesktopNativePreview {
     time: number,
     request: number,
   ): Promise<{ sequence: number; render_and_share_ms: number }>;
+  capture(
+    id: string,
+    generation: number,
+    time: number,
+    format: "png" | "rgba",
+  ): Promise<Uint8Array<ArrayBuffer>>;
   fontGeneration(id: string): Promise<number>;
   close(id: string): Promise<void>;
 }

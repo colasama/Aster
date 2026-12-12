@@ -1,4 +1,5 @@
 use aster_render::AdapterDiagnostics;
+use aster_render_compare::{image::RgbaImage, png::PngCodec};
 use aster_render_ir::Extent2d;
 #[cfg(windows)]
 use aster_renderer::PreviewConsumer;
@@ -62,6 +63,7 @@ pub(crate) trait PreviewProducer {
     fn render(
         &mut self,
         time: Option<f64>,
+        capture: bool,
     ) -> Result<PreviewProducedFrame, Box<dyn std::error::Error>>;
     fn replace(
         &mut self,
@@ -150,10 +152,14 @@ impl PreviewDelivery {
         &self,
         renderer: &mut NativeRenderer,
         frame: &RenderedFrame,
+        capture: bool,
     ) -> Result<PreviewSurface, Box<dyn std::error::Error>> {
         #[cfg(any(windows, target_os = "macos"))]
-        if !self.preview_readback {
+        if !capture && !self.preview_readback {
             return Ok(PreviewSurface::Shared(renderer.share_preview(frame)?));
+        }
+        if !capture && !self.preview_readback {
+            return Err("no preview delivery mode".into());
         }
         Ok(PreviewSurface::Readback {
             size: frame.size,
@@ -177,9 +183,21 @@ pub(crate) struct PreviewProducedFrame {
     pub timings: Option<PreviewFrameTimings>,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CaptureFormat {
+    Rgba,
+    Png,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum PreviewCommand {
+    Capture {
+        generation: u64,
+        time: f64,
+        format: CaptureFormat,
+    },
     Present {
         sequence: u64,
         generation: u64,
@@ -200,6 +218,12 @@ enum PreviewCommand {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum PreviewReply<'a> {
+    Capture {
+        generation: u64,
+        time: f64,
+        format: CaptureFormat,
+        bytes: usize,
+    },
     Ready {
         schema_version: u32,
         generation: u64,
@@ -299,7 +323,7 @@ impl PreviewTransportArgs {
                         );
                     }
                     let started = Instant::now();
-                    let produced = producer.render(time)?;
+                    let produced = producer.render(time, false)?;
                     let extent = Extent2d {
                         width: description.width,
                         height: description.height,
@@ -372,6 +396,50 @@ impl PreviewTransportArgs {
                         output.write_all(&bytes)?;
                         output.flush()?;
                     }
+                }
+                PreviewCommand::Capture {
+                    generation: requested,
+                    time,
+                    format,
+                } => {
+                    let pixels = u64::from(description.width) * u64::from(description.height);
+                    if requested != generation
+                        || !time.is_finite()
+                        || !(1..=67_108_864).contains(&pixels)
+                    {
+                        return Err("invalid capture generation, time or extent".into());
+                    }
+                    // An explicit capture reads the native target directly. It neither imports nor
+                    // retires a shared texture and never depends on the state of the swapchain.
+                    let produced = producer.render(Some(time), true)?;
+                    let (size, rgba) = match produced.surface {
+                        PreviewSurface::Readback { size, rgba } => (size, rgba),
+                        #[cfg(any(windows, target_os = "macos"))]
+                        PreviewSurface::Shared(_) => {
+                            return Err("capture requires owned pixels".into());
+                        }
+                    };
+                    if size.width != description.width
+                        || size.height != description.height
+                        || rgba.len() as u64 != pixels * 4
+                    {
+                        return Err("native capture extent differs".into());
+                    }
+                    let payload = match format {
+                        CaptureFormat::Rgba => rgba,
+                        CaptureFormat::Png => {
+                            PngCodec::encode(&RgbaImage::new(size.width, size.height, rgba)?)?
+                        }
+                    };
+                    PreviewReply::Capture {
+                        generation,
+                        time,
+                        format,
+                        bytes: payload.len(),
+                    }
+                    .write(&mut output)?;
+                    output.write_all(&payload)?;
+                    output.flush()?;
                 }
                 PreviewCommand::Replace {
                     generation: requested,

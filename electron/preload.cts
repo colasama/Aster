@@ -87,6 +87,8 @@ contextBridge.exposeInMainWorld(
       replace: (id: string, snapshot: unknown) =>
         ipcRenderer.invoke("aster:native-preview-replace", id, snapshot),
       present: presentNativeFrame,
+      capture: (id: string, generation: number, time: number, format: "png" | "rgba") =>
+        ipcRenderer.invoke("aster:native-preview-capture", id, generation, time, format),
       fontGeneration: (id: string) =>
         ipcRenderer.invoke("aster:native-preview-font-generation", id),
       close: (id: string) => ipcRenderer.invoke("aster:native-preview-close", id),

@@ -1,6 +1,17 @@
-import type { NativePreviewFrame, NativePreviewReply } from "./native-preview-client.js";
+import type { NativePreviewReply } from "./native-preview-client.js";
 
 export const MAX_PREVIEW_READBACK_BYTES = 64 * 1024 * 1024;
+
+export const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
+
+export interface PreviewCapture {
+  type: "capture";
+  time: number;
+  generation: number;
+  format: "png" | "rgba";
+  width: number;
+  height: number;
+}
 
 export interface PreviewReadback {
   sequence: number;
@@ -14,11 +25,11 @@ export interface PreviewReadback {
 export class NativePreviewWire {
   readonly #parts: Buffer[] = [];
   #headerBytes = 0;
-  #frame?: NativePreviewFrame;
+  #frame?: Extract<NativePreviewReply, { type: "frame" | "capture" }>;
   #offset = 0;
   constructor(
     readonly readiness: boolean,
-    readonly readback?: PreviewReadback,
+    readonly readback?: PreviewReadback | PreviewCapture,
   ) {}
 
   push(chunk: Buffer): NativePreviewReply | undefined {
@@ -34,36 +45,71 @@ export class NativePreviewWire {
       this.#parts.length = 0;
       if (!value || typeof value !== "object" || !("type" in value))
         throw new Error(`Native preview rejected the request: ${JSON.stringify(value)}`);
-      if ("rgba" in value || "ioSurface" in value)
+      if ("rgba" in value || "pixels" in value || "ioSurface" in value)
         throw new Error("Preview header contains a private resource");
       const payload = chunk.subarray(end + 1);
       const expected = this.readback;
       if (!expected) {
-        if ("rgba_bytes" in value || payload.length)
+        if (value.type === "capture" || "rgba_bytes" in value || payload.length)
           throw new Error("Extra native preview reply bytes");
         return value as NativePreviewReply;
       }
       if (
-        value.type !== "frame" ||
         value.generation !== expected.generation ||
-        value.sequence !== expected.sequence ||
         value.time !== expected.time ||
         "nt_handle" in value ||
-        "surface_sequence" in value ||
-        !Number.isSafeInteger(expected.bytes) ||
-        expected.bytes <= 0 ||
-        expected.bytes > MAX_PREVIEW_READBACK_BYTES ||
-        value.rgba_bytes !== expected.bytes
+        "surface_sequence" in value
       )
-        throw new Error("Invalid native preview readback identity or extent");
-      this.#frame = { ...value, rgba: new Uint8Array(expected.bytes) };
+        throw new Error("Invalid native preview readback identity");
+      if ("format" in expected) {
+        const raw = expected.width * expected.height * 4;
+        const size = value.bytes;
+        if (
+          value.type !== "capture" ||
+          value.format !== expected.format ||
+          "rgba_bytes" in value ||
+          !Number.isSafeInteger(raw) ||
+          raw < 4 ||
+          raw > MAX_CAPTURE_BYTES ||
+          !Number.isSafeInteger(size) ||
+          (value.format === "rgba"
+            ? size !== raw
+            : size < 45 || size > raw + Math.ceil(raw / 100) + 65536)
+        )
+          throw new Error("Invalid native capture format or extent");
+        this.#frame = { ...value, pixels: new Uint8Array(size) };
+      } else {
+        if (
+          value.type !== "frame" ||
+          value.sequence !== expected.sequence ||
+          !Number.isSafeInteger(expected.bytes) ||
+          expected.bytes <= 0 ||
+          expected.bytes > MAX_PREVIEW_READBACK_BYTES ||
+          value.rgba_bytes !== expected.bytes
+        )
+          throw new Error("Invalid native preview readback extent");
+        this.#frame = { ...value, rgba: new Uint8Array(expected.bytes) };
+      }
       chunk = payload;
     }
-    const rgba = this.#frame?.rgba;
-    if (!rgba || chunk.byteLength > rgba.byteLength - this.#offset)
+    const pixels = this.#frame?.type === "capture" ? this.#frame.pixels : this.#frame?.rgba;
+    if (!pixels || chunk.byteLength > pixels.byteLength - this.#offset)
       throw new Error("Extra native preview readback bytes");
-    rgba.set(chunk, this.#offset);
+    pixels.set(chunk, this.#offset);
     this.#offset += chunk.byteLength;
-    if (this.#offset === rgba.byteLength) return this.#frame;
+    if (this.#offset !== pixels.byteLength) return;
+    if (this.#frame?.type === "capture" && this.#frame.format === "png") {
+      const header = Buffer.from(pixels.buffer, pixels.byteOffset, 24);
+      if (
+        !this.readback ||
+        !("format" in this.readback) ||
+        header.readBigUInt64BE() !== 0x89504e470d0a1a0an ||
+        header.readUInt32BE(12) !== 0x49484452 ||
+        header.readUInt32BE(16) !== this.readback.width ||
+        header.readUInt32BE(20) !== this.readback.height
+      )
+        throw new Error("Native PNG header does not match the requested extent");
+    }
+    return this.#frame;
   }
 }

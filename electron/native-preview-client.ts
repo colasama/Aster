@@ -2,8 +2,10 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { NativeTextCaretLayout } from "../src/core/rendering/native-text-caret.js";
 import { MacosPreviewSurface } from "./macos-preview-surface.js";
 import {
+  MAX_CAPTURE_BYTES,
   MAX_PREVIEW_READBACK_BYTES,
   NativePreviewWire,
+  type PreviewCapture,
   type PreviewReadback,
 } from "./native-preview-wire.js";
 
@@ -43,6 +45,13 @@ export interface NativePreviewFrame {
 }
 export type NativePreviewReply =
   | NativePreviewReady
+  | {
+      type: "capture";
+      generation: number;
+      time: number;
+      format: "png" | "rgba";
+      pixels: Uint8Array<ArrayBuffer>;
+    }
   | NativePreviewFrame
   | { type: "font_generation"; generation: number }
   | { type: "released"; sequence: number }
@@ -55,7 +64,7 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** Only the Linux delivery path admits a bounded binary payload after a frame header. */
+/** Binary payloads are confined to explicit captures and Linux frame delivery. */
 export class NativePreviewClient {
   readonly ready: Promise<NativePreviewReady>;
   readonly #child: ChildProcessWithoutNullStreams;
@@ -210,6 +219,27 @@ export class NativePreviewClient {
     });
   }
 
+  capture(
+    generation: number,
+    time: number,
+    format: "png" | "rgba",
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    return this.#enqueue(async () => {
+      await this.ready;
+      const ready = this.current;
+      if (
+        ready.source.kind !== "project" ||
+        generation !== ready.generation ||
+        !Number.isFinite(time) ||
+        ready.width * ready.height * 4 > MAX_CAPTURE_BYTES
+      )
+        throw new Error("Invalid native capture address or extent");
+      const reply = await this.#exchange({ type: "capture", generation, time, format });
+      if (reply.type !== "capture") throw this.#fail(new Error("Invalid native capture response"));
+      return reply.pixels;
+    });
+  }
+
   fontGeneration(): Promise<number> {
     return this.#enqueue(async () => {
       await this.ready;
@@ -331,7 +361,7 @@ export class NativePreviewClient {
     return pending;
   }
 
-  #receive(readiness: boolean, readback?: PreviewReadback): Promise<Reply> {
+  #receive(readiness: boolean, readback?: PreviewReadback | PreviewCapture): Promise<Reply> {
     return new Promise((resolve, reject) => {
       if (this.#pending) return reject(new Error("Preview control lane is already occupied"));
       const timer = setTimeout(
@@ -347,19 +377,22 @@ export class NativePreviewClient {
       | { type: "present"; sequence: number; generation: number; time?: number }
       | { type: "replace"; generation: number; project: string; request: string }
       | { type: "release"; sequence: number }
+      | { type: "capture"; generation: number; time: number; format: "png" | "rgba" }
       | { type: "font_generation" }
       | { type: "shutdown" },
   ): Promise<Reply> {
     if (this.#failure) return Promise.reject(this.#failure);
     const readback =
-      command.type === "present" && this.#readback
-        ? {
-            generation: command.generation,
-            sequence: command.sequence,
-            time: command.time ?? null,
-            bytes: this.current.width * this.current.height * 4,
-          }
-        : undefined;
+      command.type === "capture"
+        ? { ...command, width: this.current.width, height: this.current.height }
+        : command.type === "present" && this.#readback
+          ? {
+              generation: command.generation,
+              sequence: command.sequence,
+              time: command.time ?? null,
+              bytes: this.current.width * this.current.height * 4,
+            }
+          : undefined;
     const reply = this.#receive(command.type === "replace", readback);
     this.#child.stdin.write(`${JSON.stringify(command)}\n`, (error) => {
       if (error) this.#fail(error);

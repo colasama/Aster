@@ -410,52 +410,54 @@ export class NativePreviewView {
     }
   }
 
-  readback(
+  /** Explicit captures read the native render target without touching a display surface. */
+  #pixels(request: BeautyFrameRequest, options: NativeViewOptions, format: "rgba" | "png") {
+    return this.#capture(() =>
+      this.#withRecovery(
+        async () => {
+          await this.#ensure({ request, options });
+          const id = this.#id;
+          const ready = this.#ready;
+          if (!id || !ready || this.#disposed) throw new Error("Native capture is not ready");
+          const payload = await this.api.capture(id, ready.generation, request.time, format);
+          if (this.#disposed || this.#id !== id || this.#ready !== ready)
+            throw new Error("Native capture was cancelled");
+          return payload;
+        },
+        () => !this.#disposed,
+      ),
+    );
+  }
+
+  async readback(
     request: BeautyFrameRequest,
     memoryBudgetMb: number,
     destination?: ArrayBuffer,
   ): Promise<RawVideoFrame> {
-    return this.#capture(async () => {
-      const result = await this.#withRecovery(
-        async () => {
-          await this.#ensure({
-            request,
-            options: { visualization: "beauty", memoryBudgetMb, playing: false },
-          });
-          return this.canvas.present(request.time, true, () => !this.#disposed, false);
-        },
-        () => !this.#disposed,
-      );
-      if (!result.pixels || result.skipped) throw new Error("Native readback was cancelled");
-      const pixels = result.pixels;
-      if (destination) {
-        if (destination.byteLength !== pixels.pixels.byteLength)
-          throw new Error("Native readback destination size differs");
-        new Uint8Array(destination).set(new Uint8Array(pixels.pixels));
-        return { pixels: destination, pixelFormat: pixels.pixelFormat };
-      }
-      return { pixels: pixels.pixels, pixelFormat: pixels.pixelFormat };
-    });
+    const data = await this.#pixels(
+      request,
+      { visualization: "beauty", memoryBudgetMb, playing: false },
+      "rgba",
+    );
+    if (
+      data.byteLength !== request.target.width * request.target.height * 4 ||
+      (destination && destination.byteLength !== data.byteLength)
+    )
+      throw new Error("Native capture size differs");
+    if (destination) new Uint8Array(destination).set(data);
+    return {
+      pixels:
+        destination ??
+        (data.byteOffset === 0 && data.buffer.byteLength === data.byteLength
+          ? data.buffer
+          : data.slice().buffer),
+      pixelFormat: "rgba",
+    };
   }
 
-  /** Capture the requested diagnostic or beauty frame without reading or replacing the viewport. */
-  snapshot(request: BeautyFrameRequest, options: NativeViewOptions): Promise<HTMLCanvasElement> {
-    return this.#capture(async () => {
-      const target = document.createElement("canvas");
-      try {
-        const current = () => !this.#disposed;
-        const result = await this.#withRecovery(async () => {
-          await this.#ensure({ request, options });
-          return this.canvas.present(request.time, false, current, false, target);
-        }, current);
-        if (result.skipped || !current()) throw new Error("Native snapshot was cancelled");
-        return target;
-      } catch (error) {
-        target.width = 0;
-        target.height = 0;
-        throw error;
-      }
-    });
+  async snapshot(request: BeautyFrameRequest, options: NativeViewOptions): Promise<Blob> {
+    const png = await this.#pixels(request, options, "png");
+    return new Blob([png], { type: "image/png" });
   }
 
   #capture<T>(operation: () => Promise<T>): Promise<T> {
