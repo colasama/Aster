@@ -23,7 +23,7 @@ impl NativeProjectSession {
         };
         let phase = Instant::now();
         let mut imported_raster_ms = 0.0;
-        let acquire_rasters = |requests: &ProjectResourceRequests| {
+        let mut acquire_rasters = |requests: &ProjectResourceRequests| {
             let start = Instant::now();
             let result = match manifest {
                 Some(path) => ProjectRasterFrame::load(
@@ -47,7 +47,6 @@ impl NativeProjectSession {
                 acquire_rasters,
             )?
         } else {
-            let mut acquire_rasters = acquire_rasters;
             let rasters = acquire_rasters(&files.requests)?;
             rasters.validate(&files.requests, pixel_budget)?;
             crate::ProjectTextFrame {

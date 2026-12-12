@@ -227,7 +227,7 @@ impl NativeProjectMediaSession {
             )?,
             MediaKind::Raster => {
                 return Err(MediaError::Unsupported(
-                    "retained raster broker required".into(),
+                    "imported rasters require native project preparation".into(),
                 ));
             }
         };
