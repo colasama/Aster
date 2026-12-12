@@ -158,6 +158,40 @@ impl PreviewProducer for PreviewProjectSession {
         Ok(result)
     }
 
+    fn apply_changes(
+        &mut self,
+        revision: u64,
+        payload: &[u8],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let state = self.state.as_mut().ok_or("preview snapshot is not open")?;
+        let description = &mut state.description;
+        if description.font_generation != 0
+            && description.font_generation != aster_text::FontCatalog::poll_platform_changes()
+        {
+            return Err("preview font catalog changed".into());
+        }
+        let update = state.session.apply_preview_changes(
+            &mut state.configuration.frame,
+            &mut state.configuration.settings,
+            revision,
+            payload,
+        )?;
+        description.caret_layout = update.caret_layout;
+        match &mut description.source {
+            PreviewSource::Project {
+                runtime_sha256,
+                revision: current,
+                ..
+            } => {
+                *runtime_sha256 = update.runtime_sha256;
+                *current = revision;
+            }
+            #[cfg(any(windows, target_os = "macos"))]
+            PreviewSource::Plan { .. } => unreachable!("project producer owns a project"),
+        }
+        Ok(())
+    }
+
     fn replace(
         &mut self,
         project: &Path,

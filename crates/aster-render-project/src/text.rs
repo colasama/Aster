@@ -159,7 +159,15 @@ impl NativeProjectText {
                 "text project revision differs".into(),
             ));
         }
-        let style = ProjectTextStyle::from_layer(document.scene.layer(composition, layer)?)?;
+        self.layout_layer(document.scene.layer(composition, layer)?, locale)
+    }
+
+    pub(crate) fn layout_layer(
+        &mut self,
+        layer: &aster_types::editor::Layer,
+        locale: &str,
+    ) -> Result<TextLayoutResult, ProjectRenderError> {
+        let style = ProjectTextStyle::from_layer(layer)?;
         let chain = self.fonts.resolve(&style, locale)?;
         Ok(self
             .layout

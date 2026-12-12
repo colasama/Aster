@@ -30,17 +30,21 @@ impl NativeProjectSession {
         let (Some(engine), Some(id)) = (&mut self.text, selected_layer_id) else {
             return Ok(None);
         };
-        let document = &self.files.document;
-        let Some(layer) = document
-            .scene
-            .composition(composition)?
-            .layers
-            .iter()
-            .find(|layer| layer.id == id && layer.kind == "text")
-        else {
+        let Ok(layer) = self.files.document.scene.layer(composition, id) else {
             return Ok(None);
         };
-        let layout = engine.layer_layout(document, composition, id, locale)?;
+        if layer.kind != "text" {
+            return Ok(None);
+        }
+        NativeTextCaretLayout::from_layout(layer, &engine.layout_layer(layer, locale)?)
+    }
+}
+
+impl NativeTextCaretLayout {
+    pub(super) fn from_layout(
+        layer: &aster_types::editor::Layer,
+        layout: &aster_text::TextLayoutResult,
+    ) -> Result<Option<Self>, ProjectRenderError> {
         let result = NativeTextCaretLayout {
             layer_id: layer.id.clone(),
             text: layer.text.value().cloned().unwrap_or_default(),

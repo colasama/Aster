@@ -15,6 +15,8 @@ use aster_video::CancellationToken;
 use std::{collections::BTreeSet, path::Path, sync::Arc, time::Instant};
 
 pub(crate) mod caret;
+mod changes;
+pub use changes::PreviewUpdate;
 mod inputs;
 mod prefetch;
 

@@ -73,6 +73,13 @@ pub(crate) trait PreviewProducer {
     ) -> Result<aster_eval::SceneQuery, Box<dyn std::error::Error>> {
         Err("fixed preview source cannot be queried".into())
     }
+    fn apply_changes(
+        &mut self,
+        _revision: u64,
+        _payload: &[u8],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        Err("fixed preview source cannot be updated".into())
+    }
     fn replace(
         &mut self,
         _project: &Path,
@@ -217,6 +224,13 @@ enum PreviewCommand {
         time: f64,
         composition_id: Option<String>,
         query: Vec<String>,
+    },
+    ApplyChanges {
+        generation: u64,
+        base_generation: u64,
+        base_revision: u64,
+        revision: u64,
+        bytes: usize,
     },
     Replace {
         generation: u64,
@@ -512,6 +526,47 @@ impl PreviewTransportArgs {
                     .write(&mut output)?;
                     output.write_all(&payload)?;
                     output.flush()?;
+                }
+                PreviewCommand::ApplyChanges {
+                    generation: requested,
+                    base_generation,
+                    base_revision,
+                    revision,
+                    bytes,
+                } => {
+                    if !(1..=8 << 20).contains(&bytes) {
+                        return Err("invalid preview change frame length".into());
+                    }
+                    // Drain the declared body before any recoverable rejection.
+                    let mut payload = vec![0; bytes];
+                    reader.read_exact(&mut payload)?;
+                    let current = matches!(&description.source,
+                        PreviewSource::Project { revision, .. } if *revision == base_revision)
+                        && base_generation == generation
+                        && generation.checked_add(1) == Some(requested)
+                        && leases.is_empty();
+                    let result = if current {
+                        producer.apply_changes(revision, &payload)
+                    } else {
+                        Err("preview change requires current baseline and drained leases".into())
+                    };
+                    if let Err(error) = result {
+                        PreviewReply::Resync {
+                            generation,
+                            reason: error.to_string().chars().take(512).collect(),
+                        }
+                        .write(&mut output)?;
+                        continue;
+                    }
+                    description = producer.describe()?;
+                    generation = requested;
+                    PreviewReply::Ready {
+                        schema_version: 1,
+                        generation,
+                        slots: self.delivery.slots,
+                        description: &description,
+                    }
+                    .write(&mut output)?;
                 }
                 PreviewCommand::Replace {
                     generation: requested,

@@ -108,6 +108,18 @@ impl TextRecipe {
 }
 
 impl NativeProjectText {
+    pub(crate) fn advance_revision(
+        &mut self,
+        runtime_sha256: &str,
+        changed: &BTreeSet<(String, String)>,
+    ) {
+        self.project_sha256 = runtime_sha256.to_owned();
+        self.static_recipes.retain(|_, recipe| {
+            let address = &recipe.capability.request;
+            !changed.contains(&(address.composition.clone(), address.layer.clone()))
+        });
+    }
+
     /// Authenticate non-text rasters independently before adding native glyph descriptors.
     pub fn acquire(
         &mut self,
@@ -162,8 +174,7 @@ impl NativeProjectText {
                 locale: context.locale.clone(),
                 bounds: None,
             };
-            // Only cache time-independent layers. A snapshot change discards this map, while
-            // raster and atlas caches may survive because they key on authenticated font bytes.
+            // Static recipes survive transform edits, and retire when their text inputs change.
             let cache_key = if exposure.is_none()
                 && document
                     .scene
@@ -234,6 +245,7 @@ impl NativeProjectText {
                 .motion_text_bounds
                 .insert(id.clone(), recipe.bounds.clone());
             let mut capability = recipe.capability.clone();
+            capability.project_sha256.clone_from(&self.project_sha256);
             capability.request.source_time = time;
             routes.push(ProjectTextRoute {
                 instance_id: id,
