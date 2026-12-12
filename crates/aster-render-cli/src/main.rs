@@ -27,6 +27,8 @@ mod project_runtime;
 mod render_input;
 mod render_plan;
 mod render_project;
+mod sample;
+mod sample_pixels;
 mod serve;
 mod text_layout;
 mod text_raster;
@@ -52,6 +54,8 @@ enum Command {
     PreviewHandleGuard(preview_guard::PreviewGuardArgs),
     /// Export native project frames as PNG images or hardware-encoded MP4 with optional audio.
     Export(Box<export_project::ExportProjectArgs>),
+    /// Render a bounded sequence of measured samples or a labeled PNG contact sheet.
+    Sample(Box<sample::SampleArgs>),
     /// Compare lossless RGBA pixels against a fixed tolerance profile.
     Compare(CompareArgs),
     /// Generate schemas and round-trip the bounded partial frame-plan transport.
@@ -92,6 +96,7 @@ impl Cli {
             #[cfg(windows)]
             Command::PreviewHandleGuard(arguments) => arguments.run(),
             Command::Export(arguments) => arguments.run(),
+            Command::Sample(arguments) => arguments.run(),
             Command::Compare(arguments) => arguments.run(),
             Command::Ir(arguments) => Ok(arguments.run()),
             Command::RenderPlan(arguments) => arguments.run(),

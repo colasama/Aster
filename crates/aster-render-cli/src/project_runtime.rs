@@ -50,7 +50,7 @@ pub(crate) struct ProjectIdentity {
     pub runtime_sha256: String,
 }
 
-enum ProjectAdmission {
+pub(crate) enum ProjectAdmission {
     Schedule(ProjectScheduleAdmission),
     Export(ProjectExportAdmission),
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -136,7 +136,7 @@ impl ProjectRuntimeArgs {
         )
     }
 
-    fn open_admitted(
+    pub(crate) fn open_admitted(
         &self,
         document: NativeProjectDocument,
         admission: ProjectAdmission,
