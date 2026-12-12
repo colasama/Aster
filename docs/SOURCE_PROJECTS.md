@@ -105,9 +105,11 @@ its receipt while it remains in the 128-entry cache. A retry after eviction fail
 check. A load starts a fresh history and receipt cache.
 
 [SourceSession](../src/core/session/source-session.ts) subscribes to committed changes. Desktop
-saves automatically after the idle interval. An independent MCP session holds pending changes
-until an explicit save. Each save compares the source revision with disk and rebases unrelated
-changes. Aster writers claim the project under `.aster/` during the final digest check and
+saves automatically after the idle interval. An independent MCP session watches source files
+and reloads valid external changes while clean. Pending changes stay local until an explicit
+save. Each save compares the source revision with disk and rebases unrelated changes. A merged
+save reloads the combined document, so `currentRevision` can advance past `savedRevision`.
+Aster writers claim the project under `.aster/` during the final digest check and
 publication. An overlapping writer can retry after the other save finishes. Claims from exited
 processes are cleared on the next write. A failed save keeps local changes pending.
 

@@ -57,7 +57,13 @@ export class HeadlessMedia {
   #paths = new Set<string>();
   constructor(private readonly ffprobe = authorRuntime().ffprobe) {}
 
-  async open(project: Project, bundle: string, imports?: unknown) {
+  async open(
+    project: Project,
+    bundle: string,
+    imports: unknown,
+    beforeCommit: () => void,
+    loaded: () => void,
+  ) {
     const paths = new Set<string>();
     const root = await realpath(bundle);
     const admit = async (relative: string) => {
@@ -84,13 +90,17 @@ export class HeadlessMedia {
       readBytes,
       resolveUrl: assetUrl,
       parseSvg,
+      beforeCommit,
+      afterCommit: () => {
+        for (const [source, path] of linked) {
+          source.runtimeUrl = assetUrl(path);
+          if (source.kind === "still" || source.kind === "audio" || source.kind === "video")
+            mediaImportRuntime.register(source.id, { kind: source.kind, originalPath: path });
+        }
+        this.#paths = paths;
+        loaded();
+      },
     });
-    for (const [source, path] of linked) {
-      source.runtimeUrl = assetUrl(path);
-      if (source.kind === "still" || source.kind === "audio" || source.kind === "video")
-        mediaImportRuntime.register(source.id, { kind: source.kind, originalPath: path });
-    }
-    this.#paths = paths;
   }
 
   authorizedPaths() {

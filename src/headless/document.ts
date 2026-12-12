@@ -2,9 +2,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { invokeBridge } from "../../electron/author-runtime";
 import { SourceClient } from "../../electron/source-client";
+import { watchSource } from "../../electron/source-watch";
 import type { AutomationContext } from "../ai/automation-context";
 import { validateProjectDocument } from "../core/project/project-file";
 import type { ProjectSession } from "../core/session/project-session";
+import type { SourceSummary } from "../core/session/source-protocol";
 import { SourceSession } from "../core/session/source-session";
 import type { Project } from "../core/types";
 import type { HeadlessMedia } from "./media";
@@ -20,17 +22,27 @@ export function bindDocument(session: ProjectSession, media: HeadlessMedia) {
     invokeBridge("save_project", { path, project }),
   );
   let bundle: string | undefined;
+  function attach(summary: SourceSummary, project: Project, saving = false) {
+    source.attach(
+      {
+        ...api,
+        onChanged: (listener) => watchSource(summary.root, () => listener(summary.root)),
+      },
+      summary,
+      project,
+      saving,
+    );
+  }
   async function loadBundle(path: string, before: () => void, loaded: (project: Project) => void) {
     const { mediaImports, ...document } = (await invokeBridge("load_project", {
       path,
     })) as Project & { mediaImports?: unknown };
     const project = validateProjectDocument(document);
     await validateFonts(project);
-    before();
-    await media.open(project, path, mediaImports);
-    before();
-    bundle = path;
-    loaded(project);
+    await media.open(project, path, mediaImports, before, () => {
+      bundle = path;
+      loaded(project);
+    });
     return project;
   }
   const disconnect = source.connect(session, {
@@ -45,7 +57,7 @@ export function bindDocument(session: ProjectSession, media: HeadlessMedia) {
       summary?.bundle ?? path,
       () => commit?.assertCurrent(),
       (project) => {
-        if (summary) source.attach(api, summary, project);
+        if (summary) attach(summary, project);
         else source.detach();
         commit?.loaded(project);
       },
@@ -61,6 +73,7 @@ export function bindDocument(session: ProjectSession, media: HeadlessMedia) {
       await invokeBridge("save_project", { path, project: await media.document(project) });
       return path;
     }
+    const persisted = current ? session.state.project : project;
     const next = await api.request(
       current
         ? { type: "fork", root: path, previousRoot: current.root, revision: current.revision }
@@ -72,7 +85,7 @@ export function bindDocument(session: ProjectSession, media: HeadlessMedia) {
           },
     );
     bundle = next.bundle;
-    source.attach(api, next, project, true);
+    attach(next, persisted, true);
     return path;
   };
   return {

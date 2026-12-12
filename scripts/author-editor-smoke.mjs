@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-// Run after pnpm build. The background editor has its own profile and real IPC and file watcher.
+// Run after pnpm build. The standalone MCP process watches source files and saves explicitly.
 const root = resolve(import.meta.dirname, "..");
 const work = await mkdtemp(join(tmpdir(), "aster-source-editor-"));
 const path = join(work, "show");
@@ -61,6 +61,7 @@ try {
   assert(scenes.some((code) => code.includes("Added by editor")));
   const opened = await call("open_project", { path, baseRevision: added.projectRevision });
   assert.equal(opened.projectId, "blue-hour");
+  const original = await readFile(entry, "utf8");
   const edit = await call("execute_aster_code", {
     baseRevision: opened.projectRevision,
     commit: true,
@@ -70,8 +71,20 @@ try {
     ],
   });
   assert.equal(edit.committed, true, JSON.stringify(edit));
-  await until(async () => (await readFile(entry, "utf8")).includes('text: "MORNING"'));
+  // External changes cannot flush or replace an unsaved MCP transaction.
+  const external = original.replace("BLUE HOUR", "EXTERNAL");
+  await writeFile(entry, external);
+  await delay(700);
+  assert.equal((await call("get_editor_context")).projectRevision, edit.projectRevision);
+  await assert.rejects(
+    call("save_project", { baseRevision: edit.projectRevision }),
+    /source conflict/i,
+  );
+  assert.equal(await readFile(entry, "utf8"), external);
+  await writeFile(entry, original);
+  await call("save_project", { baseRevision: edit.projectRevision });
   const saved = await readFile(entry, "utf8");
+  assert(saved.includes('text: "MORNING"'));
   assert(saved.includes("position: [780, tween("));
   const current = await call("get_editor_context");
   assert.equal(current.projectRevision, edit.projectRevision);
@@ -112,7 +125,7 @@ try {
     await readFile(asset),
   );
   console.log(
-    "Verified live editor changes, source writeback, last-good recovery, external reload, media admission, Save As and reopening with no cache.",
+    "Verified explicit save, conflict recovery, source writeback, last-good recovery, external reload, media admission, Save As and reopening with no cache.",
   );
 } catch (error) {
   console.error(editorLog);

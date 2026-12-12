@@ -323,6 +323,9 @@ export class SourceSession {
         return;
       }
       const pending = this.#pending;
+      // Explicit-save hosts merge external edits on save. A watcher must never
+      // publish the local transaction or replace its base in the meantime.
+      if (pending && !discard && !this.#autoSave) return;
       if (!discard) await this.#drain(editor, api, current);
       if (!current()) return;
       const { root, revision } = this.#requireSummary();
