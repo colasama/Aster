@@ -21,18 +21,27 @@ output range. References:
 
 ## Runtime contract
 
-The `AudioContext` clock is the preview master clock. Layer nodes are built only on play, seek, loop,
-or an audio-setting change and are disconnected after a short click-suppression fade; the animation
+The editor uses the `AudioContext` clock for interactive playback. Layer nodes are built only on play,
+seek, loop, or an audio-setting change and disconnected after a short click-suppression fade. The animation
 frame loop never reconstructs the graph. Decode work is deduplicated by content identity in a bounded
 256 MiB/32-entry LRU. Waveform peaks use a separate bounded 16 MiB/64-entry cache and run through the
 CPU scheduler. Reverse buffers have their own 128 MiB bound.
 
-Offline mixing evaluates source time independently for every output sample. It linearly resamples
-source PCM, applies L/R dB and equal-power pan, sums Float32 stereo, applies the master level, and
-protects the output from clipping. MP4 export uses 48 kHz chunks capped at one second. The exact PCM
-length is `round(videoFrames × frameRateDenominator / frameRateNumerator × sampleRate)`, so rates such
-as 30000/1001 remain tied to the video clock without cumulative drift. FFmpeg receives video on stdin
-and PCM on an independent pipe, then muxes H.264 and AAC before atomic publication.
+Native preview analysis and export share a 48 kHz PCM buffer for each distinct source. FFmpeg
+decodes at the source rate and preserves the source channels. Rust maps the positive and negative
+endpoints of 8-bit unsigned and 16-bit signed PCM to +1 and −1 and passes 48 kHz audio through
+without filtering. For other rates a normalized, windowed-sinc filter suppresses aliasing. Integer
+sample positions and rational phases keep the filter centered on the requested time. Each channel
+contains `floor(sourceFrames × 48000 / sourceRate)` samples. The converter checks the PCM budget
+before allocating output and polls for cancellation during filtering.
+
+Offline mixing evaluates source time independently for every output sample. It linearly interpolates
+the converted PCM at the layer time, applies L/R dB and equal-power pan, sums Float32 stereo, applies
+the master level, and protects the output from clipping. MP4 export writes at most one second of
+stereo PCM per chunk to a temporary WAV or RF64 file. The mix contains
+`round(videoFrames × frameRateDenominator / frameRateNumerator × 48000)` frames, so rates such
+as 30000/1001 remain tied to the video clock without cumulative drift. FFmpeg encodes AAC and
+muxes it with H.264 video before atomic publication.
 
 ## Capability and failure policy
 
