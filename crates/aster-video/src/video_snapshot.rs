@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CancellationToken, ContainerMetadata, FfmpegBackend, FfmpegCommand, FfmpegError,
-    FfprobeBackend, StreamMetadata,
+    FfprobeBackend, StreamMetadata, Timebase,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -24,6 +24,8 @@ struct FrameIndex {
 
 #[derive(Deserialize)]
 struct SnapshotStream {
+    has_b_frames: Option<u32>,
+    start_pts: Option<i64>,
     pix_fmt: String,
     #[serde(default)]
     chroma_location: Option<String>,
@@ -54,6 +56,7 @@ impl SnapshotStream {
 /// Owns a private seekable snapshot until all probe/decode subprocesses have stopped.
 pub struct VideoSnapshot {
     file: AtomicFile,
+    seek_step: Option<i64>,
     pub stream: StreamMetadata,
     pub duration_seconds: f64,
     pub frames: Vec<PresentationFrame>,
@@ -166,7 +169,21 @@ impl FfprobeBackend {
                 FfmpegError::InvalidMetadata("video stream metadata absent".into())
             })?;
         let untagged_sdr = raw.untagged_sdr();
+        // FFmpeg select compares doubles. Only use a seek hint if every expected PTS
+        // can be checked exactly in presentation order with no reordered frames.
+        let step = index.frames[0].duration;
+        let seek_step = (stream.codec == "h264"
+            && raw.has_b_frames == Some(0)
+            && raw.start_pts == Some(0)
+            && index.frames[0].best_effort_timestamp == 0
+            && index.frames.iter().enumerate().all(|(i, frame)| {
+                frame.duration == step
+                    && frame.best_effort_timestamp < 1 << 53
+                    && step.checked_mul(i as i64) == Some(frame.best_effort_timestamp)
+            }))
+        .then_some(step);
         Ok(VideoSnapshot {
+            seek_step,
             file,
             stream,
             duration_seconds: metadata.timebase.seconds(metadata.duration_ticks)?,
@@ -189,7 +206,7 @@ impl FfmpegBackend {
         self.decode_snapshot_frames(snapshot, frame_index, 1, cancellation)
     }
 
-    /// Decode a bounded presentation-order window in one process, without timestamp seeking.
+    /// Decode a bounded presentation-order window in one process.
     pub fn decode_snapshot_frames(
         &self,
         snapshot: &VideoSnapshot,
@@ -224,10 +241,6 @@ impl FfmpegBackend {
         } else {
             ""
         };
-        let filter = format!(
-            "select=between(n\\,{frame_index}\\,{}),scale=in_h_chr_pos=128:in_v_chr_pos=128:flags=bilinear+accurate_rnd+full_chroma_int,format=yuv444p,{color_conversion}format=rgba",
-            frame_index + frame_count - 1
-        );
         let mut args = [
             "-v",
             "error",
@@ -241,6 +254,31 @@ impl FfmpegBackend {
         .into_iter()
         .map(Into::into)
         .collect::<Vec<_>>();
+        let start = snapshot.frames[frame_index].best_effort_timestamp;
+        let select = if let Some(step) = snapshot.seek_step
+            && frame_index != 0
+            && let Ok(us) = stream.timebase.rescale(start, Timebase::new(1, 1_000_000)?)
+        {
+            // Seek to a sync sample, keeping its original timestamps. An imprecise
+            // seek cannot substitute a neighbor: each output must match its own PTS.
+            args.extend([
+                "-copyts".into(),
+                "-noaccurate_seek".into(),
+                "-seek_timestamp".into(),
+                "1".into(),
+                "-ss".into(),
+                format!("{us}us").into(),
+            ]);
+            format!("eq(pts\\,{start}+selected_n*{step})")
+        } else {
+            format!(
+                "between(n\\,{frame_index}\\,{})",
+                frame_index + frame_count - 1
+            )
+        };
+        let filter = format!(
+            "select={select},scale=in_h_chr_pos=128:in_v_chr_pos=128:flags=bilinear+accurate_rnd+full_chroma_int,format=yuv444p,{color_conversion}format=rgba"
+        );
         args.extend([
             "-threads".into(),
             self.limits().worker_threads.to_string().into(),

@@ -54,9 +54,14 @@ durations; rational and binary-rational requests select an exact presentation in
 decimal seek or accumulated frame clock. Requested and uploaded times must identify the same frame.
 The existing 0.1 ms producer bias is already part of the request and is never applied again.
 
-FFmpeg decodes the selected presentation-order frame. Centered bilinear chroma reconstruction through
-4:4:4 matches the existing browser RGB upload boundary. Receipts retain original color tags, source
-pixel format/chroma location, selected frame index, timestamp and duration. This is process decode
+For zero-origin H.264 with no reordered frames and an exact constant interval, FFmpeg can start
+at a nearby sync sample. The seek is only a hint. Each output must match its indexed presentation
+timestamp exactly, and a short window fails. Other streams, including variable frame rates and
+B-frames, retain selection by presentation order from the beginning.
+
+Centered bilinear chroma reconstruction through 4:4:4 matches the existing browser RGB upload
+boundary. Receipts retain original color tags, source pixel format/chroma location, selected
+frame index, timestamp and duration. This is process decode
 plus CPU upload (`cpu_copy`), with no zero-copy claim. Untagged/HDR or other codec/color combinations
 reject explicitly. Native file media may share root and recursive plans with supplied raster pixels,
 including text shutter samples. Supplied file-media pixels are rejected in native mode, so a captured
