@@ -5,7 +5,6 @@ import { EditError } from "../src/ai/edit-limits.js";
 import { MAX_RENDER_SNAPSHOT_BYTES } from "../src/core/rendering/render-queue.js";
 import { captureDocument, captureJob, type ExportRequest } from "./author-job.js";
 import { authorRuntime, type NativeResources, resolvePlugins } from "./author-runtime.js";
-import { nativePreview, nativeSheet } from "./native-images.js";
 import { NativeQueueHostFactory } from "./native-queue-host.js";
 
 export type RenderRequest = ExportRequest | { kind: "preview"; times: number[]; size?: number };
@@ -104,6 +103,7 @@ export async function renderProject(
   const project = JSON.parse(await readFile(path, { encoding: "utf8", signal }));
   if (request.kind !== "preview") return nativeExport(project, out, request, signal, { bundle });
   return publish(out, signal, async (file) => {
+    const { nativePreview, nativeSheet } = await import("./native-images.js");
     const { times, size } = request;
     if (times.length === 1) {
       const [frame] = await nativePreview(
