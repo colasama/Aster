@@ -1,37 +1,126 @@
-use std::sync::{
-    Mutex, OnceLock,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher, event::ModifyKind};
 
 use crate::{FontCatalog, FontDiscoveryConfig};
 
 static GENERATION: AtomicU64 = AtomicU64::new(1);
+static REBIND: AtomicBool = AtomicBool::new(false);
+
+#[derive(Default)]
+struct FontWatchPlan {
+    watches: BTreeMap<PathBuf, RecursiveMode>,
+    targets: Vec<PathBuf>,
+}
+
+impl FontWatchPlan {
+    fn resolve(roots: impl IntoIterator<Item = PathBuf>) -> Self {
+        let mut plan = Self::default();
+        for root in roots {
+            // Watch just the nearest existing parent, including while the font
+            // directory exists. A replacement may have a different inode/handle.
+            let Some(parent) = root.ancestors().skip(1).find(|path| path.is_dir()) else {
+                continue;
+            };
+            let (Ok(base), Ok(suffix)) = (parent.canonicalize(), root.strip_prefix(parent)) else {
+                continue;
+            };
+            let target = base.join(suffix);
+            plan.watches
+                .entry(base)
+                .or_insert(RecursiveMode::NonRecursive);
+            if target.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+                plan.watches
+                    .insert(target.clone(), RecursiveMode::Recursive);
+            }
+            #[cfg(windows)]
+            let target = PathBuf::from(target.as_os_str().to_ascii_lowercase());
+            plan.targets.push(target);
+        }
+        plan
+    }
+
+    fn install(self) -> Option<RecommendedWatcher> {
+        let Self { watches, targets } = self;
+        let mut watcher = RecommendedWatcher::new(
+            move |event: notify::Result<notify::Event>| {
+                let mut rebind = true;
+                if let Ok(event) = event
+                    && !event.need_rescan()
+                {
+                    if event.kind.is_access() {
+                        return;
+                    }
+                    let structural = matches!(
+                        event.kind,
+                        EventKind::Any
+                            | EventKind::Create(_)
+                            | EventKind::Remove(_)
+                            | EventKind::Modify(ModifyKind::Name(_))
+                    );
+                    let mut changed = false;
+                    rebind = false;
+                    for path in event.paths {
+                        #[cfg(windows)]
+                        let path = PathBuf::from(path.as_os_str().to_ascii_lowercase());
+                        for target in &targets {
+                            changed |= path.starts_with(target);
+                            rebind |= structural && target.starts_with(&path);
+                        }
+                    }
+                    if !changed && !rebind {
+                        return;
+                    }
+                }
+                // Replacing a watcher can join its event thread. Defer that work
+                // until the next generation read, never from its own callback.
+                if rebind {
+                    REBIND.store(true, Ordering::Release);
+                } else {
+                    GENERATION.fetch_add(1, Ordering::Release);
+                }
+            },
+            Config::default().with_follow_symlinks(false),
+        )
+        .ok()?;
+        let mut paths = watcher.paths_mut();
+        for (path, mode) in watches {
+            let _ = paths.add(&path, mode);
+        }
+        paths.commit().ok()?;
+        Some(watcher)
+    }
+}
 
 impl FontCatalog {
-    /// Independent of snapshots. Reading the generation never enumerates or hashes fonts.
+    /// The steady-state generation read needs no locks or filesystem operations.
     pub fn platform_generation() -> u64 {
-        static WATCHER: OnceLock<Option<Mutex<RecommendedWatcher>>> = OnceLock::new();
-        WATCHER.get_or_init(|| {
+        static WATCHER: OnceLock<Mutex<Option<RecommendedWatcher>>> = OnceLock::new();
+        let watcher = WATCHER.get_or_init(|| {
             #[cfg(target_os = "macos")]
             Self::observe_core_text();
-            let mut watcher =
-                notify::recommended_watcher(|event: notify::Result<notify::Event>| {
-                    if !matches!(event, Ok(event) if event.kind.is_access()) {
-                        GENERATION.fetch_add(1, Ordering::Release);
-                    }
-                })
-                .ok()?;
-            let mut paths = watcher.paths_mut();
-            for root in FontDiscoveryConfig::platform_roots() {
-                if root.is_dir() {
-                    let _ = paths.add(&root, RecursiveMode::Recursive);
-                }
-            }
-            let _ = paths.commit();
-            Some(Mutex::new(watcher))
+            Mutex::new(FontWatchPlan::resolve(FontDiscoveryConfig::platform_roots()).install())
         });
+        if REBIND.load(Ordering::Acquire)
+            && let Ok(mut watcher) = watcher.lock()
+            && REBIND.swap(false, Ordering::AcqRel)
+        {
+            // Install before releasing the previous handles to cover concurrent
+            // changes. One invalidation covers an entire mkdir / rename burst.
+            if let Some(next) =
+                FontWatchPlan::resolve(FontDiscoveryConfig::platform_roots()).install()
+            {
+                *watcher = Some(next);
+            }
+            GENERATION.fetch_add(1, Ordering::Release);
+        }
         GENERATION.load(Ordering::Acquire)
     }
 
