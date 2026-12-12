@@ -20,6 +20,7 @@ import { AtomicRenderOutputPublisher } from "./render-queue-output.js";
 
 export interface NativeQueueHostOptions {
   temporaryRoot: string;
+  bundle?: string;
   runtime: NativeQueueExportRuntime;
   authorizeMedia: (manifest: RenderJobManifest) => Promise<RenderMediaAuthorizationLease>;
   resolvePlugins?: ResolvePreviewPlugins;
@@ -199,6 +200,7 @@ class NativeQueueWorker implements RenderQueueHostHandle {
     signal.throwIfAborted();
     const project = await prepareNativeQueueProject({
       directory: join(this.#directory, "project"),
+      bundle: this.options.bundle,
       manifest,
       authorizedPaths: this.#lease.nativeMediaPaths,
       resolvePlugins: this.options.resolvePlugins,

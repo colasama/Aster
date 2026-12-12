@@ -10,6 +10,7 @@ import {
   EMPTY_RENDER_MEDIA_SNAPSHOT,
   parseRenderMediaManifest,
 } from "../src/render-queue/render-media-codec.js";
+import { freezeBundleMedia } from "./native-bundle.js";
 import { freezePreviewPlugins, type ResolvePreviewPlugins } from "./native-preview-plugins.js";
 import { NativeQueueAssetStore } from "./native-queue-assets.js";
 import { materializeNativeQueueMedia, selectNativeQueueDocument } from "./native-queue-media.js";
@@ -26,6 +27,7 @@ export async function prepareNativeQueueProject(options: {
   manifest: RenderJobManifest;
   authorizedPaths: readonly string[];
   resolvePlugins?: ResolvePreviewPlugins;
+  bundle?: string;
 }) {
   const directory = resolve(options.directory);
   // The caller owns the new directory after this exclusive creation; never remove an existing path.
@@ -35,6 +37,7 @@ export async function prepareNativeQueueProject(options: {
     if (Buffer.byteLength(manifest.projectSnapshot) > MAX_RENDER_SNAPSHOT_BYTES)
       throw new Error("Native queue project exceeds input budget");
     const authored = JSON.parse(manifest.projectSnapshot);
+    const imports = authored?.mediaImports;
     const document = selectNativeQueueDocument(authored, manifest.compositionId);
     const composition = document.compositions.find((c) => c.id === manifest.compositionId);
     if (
@@ -59,11 +62,16 @@ export async function prepareNativeQueueProject(options: {
     const media = parseRenderMediaManifest(
       manifest.renderMediaSnapshot ?? EMPTY_RENDER_MEDIA_SNAPSHOT,
     );
-    await materializeNativeQueueMedia(
-      document,
-      media,
-      new NativeQueueAssetStore(directory, options.authorizedPaths),
-    );
+    if (options.bundle) {
+      if (media.entries.length || media.payloads.length)
+        throw new Error("Cannot mix bundle assets and queue media");
+      await freezeBundleMedia(directory, options.bundle, document, imports);
+    } else
+      await materializeNativeQueueMedia(
+        document,
+        media,
+        new NativeQueueAssetStore(directory, options.authorizedPaths),
+      );
     const plugins = await freezePreviewPlugins(directory, document, options.resolvePlugins);
     const digest = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
     const project = join(directory, "project.json"),
