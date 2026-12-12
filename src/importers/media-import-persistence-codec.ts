@@ -123,6 +123,9 @@ export interface HydrateMediaImportOptions {
   afterCommit?: () => void;
   /** Only documents returned by the native bridge may contain resolved local paths. */
   allowResolvedPaths?: boolean;
+  resolveUrl?: (path: string) => string;
+  readBytes?: (path: string, limit: number) => Promise<Uint8Array>;
+  parseSvg?: (source: string) => import("./svg").ParsedSvgSource;
 }
 
 export function validatePersistedMediaImports(input: unknown): PersistedMediaImports {

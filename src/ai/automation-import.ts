@@ -35,19 +35,31 @@ async function readAutomationFile(path: string, mimeType: string, signal: AbortS
   return { file, url };
 }
 
+interface ImportHost {
+  read: typeof readAutomationFile;
+  media: typeof createMediaLayerFromFile;
+  svg: typeof importSvgFile;
+}
+const desktopImport: ImportHost = {
+  read: readAutomationFile,
+  media: createMediaLayerFromFile,
+  svg: importSvgFile,
+};
+
 export async function importAutomationAsset(
   project: Project,
   input: Record<string, unknown>,
   signal: AbortSignal,
+  host: ImportHost = desktopImport,
 ) {
   const path = input.path as string;
   const mimeType = input.mimeType as string;
-  const { file, url } = await readAutomationFile(path, mimeType, signal);
+  const { file, url } = await host.read(path, mimeType, signal);
   const composition = activeComposition(project);
   const time = (input.time as number | undefined) ?? 0;
   if (time >= composition.duration) throw new Error("Import time must be inside the composition");
   let imported: AdvancedImportResult;
-  if (mimeType === "image/svg+xml") imported = await importSvgFile(file, composition, time);
+  if (mimeType === "image/svg+xml") imported = await host.svg(file, composition, time);
   else if (mimeType === "image/vnd.adobe.photoshop")
     imported = await importPsdFile(
       Object.assign(file, { sourcePath: path }),
@@ -67,7 +79,7 @@ export async function importAutomationAsset(
       : mimeType.startsWith("video/")
         ? "video"
         : "audio";
-    const media = await createMediaLayerFromFile(kind, file, composition, time, {
+    const media = await host.media(kind, file, composition, time, {
       runtimeUrl: url,
       sourcePath: path,
     });
@@ -116,6 +128,7 @@ export async function relinkAutomationSource(
   project: Project,
   input: Record<string, unknown>,
   signal: AbortSignal,
+  host: ImportHost = desktopImport,
 ) {
   const previous = project.sources.find((source) => source.id === input.sourceId);
   if (!previous) throw new Error(`Footage source does not exist: ${String(input.sourceId)}`);
@@ -130,9 +143,9 @@ export async function relinkAutomationSource(
   if ((kind === "image" ? "still" : kind) !== previous.kind)
     throw new Error(`Relinking a ${previous.kind} source requires a ${previous.kind} file`);
   const path = input.path as string;
-  const { file, url } = await readAutomationFile(path, mimeType, signal);
+  const { file, url } = await host.read(path, mimeType, signal);
   const composition = activeComposition(project);
-  const media = await createMediaLayerFromFile(kind, file, composition, 0, {
+  const media = await host.media(kind, file, composition, 0, {
     runtimeUrl: url,
     sourcePath: path,
   });

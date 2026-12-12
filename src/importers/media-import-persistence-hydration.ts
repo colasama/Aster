@@ -103,7 +103,9 @@ export async function hydratePersistedMediaImports(
           MAX_PORTABLE_MEDIA_BYTES,
         );
         assertIdentity(payload.contentIdentity, mediaBytesIdentity(bytes), `${path} SVG payload`);
-        const parsed = parseSvgSource(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        const parsed = (options.parseSvg ?? parseSvgSource)(
+          new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+        );
         if (
           parsed.width !== payload.width ||
           parsed.height !== payload.height ||

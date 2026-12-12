@@ -21,14 +21,17 @@ const BLOCKED_ELEMENTS = new Set([
 const URL_ATTRIBUTES = new Set(["href", "xlink:href", "src"]);
 
 /** Parses a self-contained SVG while rejecting active or externally fetched content. */
-export function parseSvgSource(source: string): ParsedSvgSource {
+export function parseSvgSource(
+  source: string,
+  xml?: { parser: DOMParser; serializer: XMLSerializer },
+): ParsedSvgSource {
   if (!source.trim() || new TextEncoder().encode(source).byteLength > MAX_SVG_BYTES)
     throw new Error("SVG source is empty or exceeds 16 MiB");
-  const document = new DOMParser().parseFromString(source, "image/svg+xml");
-  if (document.querySelector("parsererror")) throw new Error("SVG XML is malformed");
+  const document = (xml?.parser ?? new DOMParser()).parseFromString(source, "image/svg+xml");
+  if (document.getElementsByTagName("parsererror").length) throw new Error("SVG XML is malformed");
   const root = document.documentElement;
   if (root.localName.toLowerCase() !== "svg") throw new Error("Document root is not SVG");
-  const elements = [root, ...document.querySelectorAll("*")];
+  const elements = [root, ...Array.from(document.getElementsByTagName("*"))];
   if (elements.length > MAX_SVG_NODES)
     throw new Error("SVG node count exceeds the supported limit");
   for (const element of elements) validateElement(element);
@@ -39,7 +42,7 @@ export function parseSvgSource(source: string): ParsedSvgSource {
   root.setAttribute("width", String(width));
   root.setAttribute("height", String(height));
   root.setAttribute("viewBox", normalizedViewBox.join(" "));
-  const sanitized = new XMLSerializer().serializeToString(document);
+  const sanitized = (xml?.serializer ?? new XMLSerializer()).serializeToString(document);
   return {
     width,
     height,
@@ -52,7 +55,7 @@ export function parseSvgSource(source: string): ParsedSvgSource {
 function validateElement(element: Element): void {
   const name = element.localName.toLowerCase();
   if (BLOCKED_ELEMENTS.has(name)) throw new Error(`SVG element <${name}> is not allowed`);
-  for (const attribute of [...element.attributes]) {
+  for (const attribute of Array.from(element.attributes)) {
     const attributeName = attribute.name.toLowerCase();
     const value = attribute.value.trim();
     if (attributeName.startsWith("on"))

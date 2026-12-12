@@ -21,7 +21,9 @@ export async function loadStorage(
     throw new Error(`${path} contains an unsaved external media path`);
   if (!options.allowResolvedPaths || !storage.resolvedPath)
     throw new Error(`${path} relative media is unavailable outside its project bundle`);
-  const bytes = await fetchRuntimeBytes(convertFileSrc(storage.resolvedPath), path, maximumBytes);
+  const bytes = options.readBytes
+    ? await options.readBytes(storage.resolvedPath, maximumBytes)
+    : await fetchRuntimeBytes(convertFileSrc(storage.resolvedPath), path, maximumBytes);
   assertIdentity(storage.byteIdentity, mediaBytesIdentity(bytes), `${path}.byteIdentity`);
   return bytes;
 }
@@ -41,7 +43,7 @@ export async function runtimeUrlForStorage(
     throw new Error(`${path} contains an unsaved external media path`);
   if (!options.allowResolvedPaths || !storage.resolvedPath)
     throw new Error(`${path} image sequence frame is missing from the project bundle`);
-  return { url: convertFileSrc(storage.resolvedPath) };
+  return { url: (options.resolveUrl ?? convertFileSrc)(storage.resolvedPath) };
 }
 
 export function storageByteIdentity(storage: PersistedMediaStorage): string | undefined {
