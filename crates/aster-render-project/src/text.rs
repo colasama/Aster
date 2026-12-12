@@ -86,12 +86,14 @@ impl PreparedProjectText {
 }
 
 pub struct NativeProjectText {
-    project_sha256: String,
+    pub(crate) project_sha256: String,
     fonts: ProjectTextFonts,
     layout: TextLayout,
     shaper: TextShaper,
     raster: GlyphRasterizer,
     generations: GlyphGenerations,
+    pub(crate) static_recipes:
+        std::collections::BTreeMap<[u8; 32], crate::text_routing::TextRecipe>,
 }
 
 impl NativeProjectText {
@@ -105,6 +107,7 @@ impl NativeProjectText {
         };
         Ok(Self {
             project_sha256: document.runtime_sha256.clone(),
+            static_recipes: Default::default(),
             fonts: ProjectTextFonts::new(document, platform)?,
             layout: TextLayout::new(config.clone())?,
             shaper: TextShaper::new(config)?,

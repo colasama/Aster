@@ -19,8 +19,7 @@ pub struct NativeGlyphInput {
     pub(crate) atlas: Arc<GlyphGeneration>,
     pub(crate) atlas_identity: ResourceHash,
     pub(crate) generation: ResourceHash,
-    pub(crate) plan: GlyphTextPlan,
-    pub(crate) config: GlyphTextConfig,
+    pub(crate) plan: Arc<GlyphTextPlan>,
     pub(crate) atlas_bytes: u64,
     pub(crate) output_bytes: u64,
 }
@@ -46,8 +45,7 @@ impl NativeGlyphInput {
             atlas,
             atlas_identity,
             generation,
-            plan,
-            config,
+            plan: Arc::new(plan),
             atlas_bytes,
             output_bytes,
         })
@@ -64,15 +62,17 @@ impl NativeGlyphInput {
                 "native glyph atlas exceeds device dimensions".into(),
             ));
         }
-        self.plan.validate(
-            (
-                &self.atlas_identity,
-                self.atlas.placements.len(),
-                &self.config,
-            ),
-            (limits.max_texture_dimension_2d, limits.max_buffer_size),
-            self.output_bytes,
-        )?;
+        // The immutable recipe was validated and hashed at admission. Only limits of
+        // the executing adapter can differ across frames, including on a cache hit.
+        if self.plan.size.width > limits.max_texture_dimension_2d
+            || self.plan.size.height > limits.max_texture_dimension_2d
+            || self.plan.draws.len() as u64 * 256 > limits.max_buffer_size
+            || self.plan.samples.len() as u64 * 256 > limits.max_buffer_size
+        {
+            return Err(RenderError::Invalid(
+                "native glyph recipe exceeds device limits".into(),
+            ));
+        }
         Ok(())
     }
 }
