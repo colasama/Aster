@@ -11,9 +11,11 @@ frame in `public/iris.webp`. The standalone web preview plate in `public/iris-si
 
 ## Start a project
 
-From a checkout, run `pnpm build` once. Use `pnpm -s aster` for the commands below. Installed
-builds provide `resources/bin/aster-cli` or `aster-cli.exe`. On macOS the binary lives in
-`Aster.app/Contents/Resources/bin`.
+From a checkout, run `pnpm build` once. Use `pnpm -s aster` for the commands below. To build
+the standalone Studio package, run `node scripts/package-studio.mjs`. Install Node 22.16 or
+later on `PATH` and run `bin/aster-cli` (`bin/aster-cli.exe` on Windows) from that package.
+Desktop builds include the launcher under `resources/bin`, or `Aster.app/Contents/Resources/bin`
+on macOS.
 
 ```sh
 pnpm -s aster init ./intro
@@ -90,6 +92,25 @@ Save explicitly to flush the queue. Undo and redo also write through.
   Conflicting edits leave the source untouched and mark the code button. Resolve the conflict in
   the files or choose reload and confirm discarding pending timeline edits.
 
+## Session and save boundaries
+
+[ProjectSession](../src/core/session/project-session.ts) owns the current document and the
+last 100 undo steps. The desktop keeps selection, playhead and zoom in its view. A gesture
+reapplies each sample to its starting document. Each sample, cancellation, commit, undo and
+redo advances the live revision so an older proposal cannot overwrite newer work. The saved
+revision follows a cancelled gesture if the underlying document was already clean.
+
+Programmatic commits require a base revision and request ID. Retrying the same request returns
+its receipt while it remains in the 128-entry cache. A retry after eviction fails the revision
+check. A load starts a fresh history and receipt cache.
+
+[SourceSession](../src/core/session/source-session.ts) subscribes to committed changes. Desktop
+saves automatically after the idle interval. An independent MCP session holds pending changes
+until an explicit save. Each save compares the source revision with disk and rebases unrelated
+changes. Aster writers claim the project under `.aster/` during the final digest check and
+publication. An overlapping writer can retry after the other save finishes. Claims from exited
+processes are cleared on the next write. A failed save keeps local changes pending.
+
 ## CLI reference
 
 The root defaults to the current directory. Output paths are relative to the working directory.
@@ -104,7 +125,7 @@ Choose a new destination for renders and an empty directory for new projects or 
 | `inspect [root] --layer title` | Locate a layer across modules, optionally scoped to one composition |
 | `build [root]` | Generate the native render snapshot and referenced assets in `.aster/` |
 | `watch [root]` | Rebuild on changes until interrupted. The desktop editor already watches its open root |
-| `preview [root] --at 0,0.5,2 --size 360 --out sheet.png` | Sample one time or up to 64 times in one background editor |
+| `preview [root] --at 0,0.5,2 --size 360 --out sheet.png` | Sample one time or up to 64 times in one native GPU session |
 | `render [root] --at 1 --out still.png` | Export one full-resolution frame |
 | `render [root] --out movie.mp4 --audio` | Export the active composition with audio. `export` is an alias |
 | `save [root] --out folder` | Export a standalone render snapshot with collected assets |
@@ -112,7 +133,7 @@ Choose a new destination for renders and an empty directory for new projects or 
 
 Add `--json` for one compact result per request. For automated editing, locate a layer with
 `inspect`, edit its module, run `check` and request a single contact sheet. Use
-[MCP](AUTOMATION.md) for the open editor's selection, live imports or staged editing operations.
+[MCP](AUTOMATION.md) for independent staged edits or to connect to an open editor.
 
 ## Files and evaluation
 
