@@ -75,8 +75,6 @@ import { SourceHost } from "./source-host.js";
 
 const DEVELOPMENT_URL = "http://127.0.0.1:1420";
 const backgroundAutomation = process.argv.includes("--automation-background");
-const referenceRenderer = !app.isPackaged && process.env.ASTER_REFERENCE_RENDERER === "1";
-const editorBundle = referenceRenderer ? "dist-reference" : "dist";
 const BRIDGE_COMMANDS = new Set([
   "clear_autosave",
   "install_plugin",
@@ -96,6 +94,7 @@ const BRIDGE_COMMANDS = new Set([
   "set_plugin_hot_reload",
   "set_plugin_safe_mode",
   "unpack_project",
+  "validate_project_fonts",
 ]);
 const QUIET_BRIDGE_COMMANDS = new Set(["poll_plugin_hot_reload", "save_render_frame"]);
 const COMMAND_PATH_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
@@ -1024,11 +1023,7 @@ async function createWindow(
       webSecurity: true,
       spellcheck: false,
       backgroundThrottling: !backgroundAutomation,
-      additionalArguments: backgroundAutomation
-        ? ["--aster-background-automation"]
-        : referenceRenderer
-          ? ["--aster-reference-renderer"]
-          : [],
+      additionalArguments: backgroundAutomation ? ["--aster-background-automation"] : [],
     },
   });
   const uiScale = preferences.snapshot().uiScale;
@@ -1132,11 +1127,9 @@ async function createWindow(
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event, url) => {
-    const productionEntry = pathToFileURL(
-      join(app.getAppPath(), editorBundle, "index.html"),
-    ).toString();
+    const productionEntry = pathToFileURL(join(app.getAppPath(), "dist", "index.html")).toString();
     const allowed =
-      app.isPackaged || backgroundAutomation || referenceRenderer
+      app.isPackaged || backgroundAutomation
         ? url === productionEntry || url.startsWith(`${productionEntry}#`)
         : new URL(url).origin === new URL(DEVELOPMENT_URL).origin;
     if (!allowed) event.preventDefault();
@@ -1188,8 +1181,8 @@ async function createWindow(
       });
   });
   if (restored?.maximized && !launchWindow && !backgroundAutomation) window.maximize();
-  if (app.isPackaged || backgroundAutomation || referenceRenderer)
-    await window.loadFile(join(app.getAppPath(), editorBundle, "index.html"));
+  if (app.isPackaged || backgroundAutomation)
+    await window.loadFile(join(app.getAppPath(), "dist", "index.html"));
   else await window.loadURL(DEVELOPMENT_URL);
   if (launchWindow) {
     launchWindow.reveal(window, restored?.maximized ?? false);
@@ -1260,7 +1253,7 @@ if (hasSingleInstanceLock)
       const preferences = new AppPreferencesStore(app.getPath("userData"));
       const preferencesStatus = await preferences.initialize();
       appPreferences = preferences;
-      if (!backgroundAutomation && !referenceRenderer && !pendingProjectOpenRequests.length)
+      if (!backgroundAutomation && !pendingProjectOpenRequests.length)
         launchWindow = createLaunchWindow(preferences.snapshot());
       if (preferencesStatus.recoveredBackup) logger.warn("preferences", "backup_recovered");
       if (preferencesStatus.resetInvalid) logger.warn("preferences", "invalid_document_reset");
@@ -1383,10 +1376,7 @@ if (hasSingleInstanceLock)
           resolvePlugins: resolveNativePlugins,
           onError: (error) => logger.error("render_queue", "native_worker_failed", error),
         });
-      }
-      if (previewRuntime) {
         nativePreviewHost = new NativePreviewHost({
-          enabled: !referenceRenderer && process.env.ASTER_NATIVE_PREVIEW !== "0",
           temporaryRoot: join(app.getPath("temp"), "aster-native-preview"),
           binary: previewRuntime.binary,
           compiler: previewRuntime.compiler,

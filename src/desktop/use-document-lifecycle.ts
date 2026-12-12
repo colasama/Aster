@@ -150,8 +150,7 @@ export function useDocumentLifecycle(
       latestState.current.projectRevision === initial.projectRevision &&
       !isProjectDirty(latestState.current) &&
       !sourceSession.hasDraft();
-    const interactive =
-      !window.asterDesktop?.backgroundAutomation && !window.asterDesktop?.referenceRenderer;
+    const interactive = !window.asterDesktop?.backgroundAutomation;
     let recovering = false;
     try {
       const request = isDesktopRuntime() ? await takeNextProjectOpen() : undefined;

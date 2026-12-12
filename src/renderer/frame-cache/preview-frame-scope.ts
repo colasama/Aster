@@ -1,4 +1,3 @@
-import { projectFontRevision } from "../../core/media/project-font-runtime";
 import type { AntiAliasingMode } from "../../core/rendering/anti-aliasing";
 import { getSceneGeneratorRegistryRevision } from "../../core/scene/scene-generator-registry";
 import type { Composition, Project } from "../../core/types";
@@ -18,9 +17,8 @@ function generation(value: object): number {
 }
 
 /**
- * Names every input of a finished beauty frame except its index. Document edits replace the
- * project object, and plugin or font activation changes what the same document renders, so each
- * of them starts a new scope rather than reusing frames rendered before.
+ * Document and plugin identities distinguish edits and embedded font changes. The native
+ * viewer separately retires the cache when the installed font generation changes.
  */
 export function previewFrameScope(options: {
   project: Project;
@@ -37,6 +35,5 @@ export function previewFrameScope(options: {
     options.antiAliasing,
     getSceneGeneratorRegistryRevision(),
     generation(getPluginEffectDefinitions()),
-    projectFontRevision(),
   ].join("|");
 }

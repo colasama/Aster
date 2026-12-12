@@ -3,11 +3,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { onPlaybackFrame } from "../../core/animation/playback-frame";
 import { createLayerForComposition } from "../../core/layers/layer-factory";
 import { logger } from "../../core/logger";
-import {
-  activateProjectFonts,
-  prepareProjectFonts,
-  projectFontsReady,
-} from "../../core/media/project-font-runtime";
 import { planCompositionCrop } from "../../core/project/composition-crop";
 import { activeComposition } from "../../core/project/project";
 import type { FrameRenderSessionOpenRequest } from "../../core/rendering/frame-session";
@@ -32,7 +27,6 @@ import { currentGpuMemory, GPU_MEMORY_CHANGED_EVENT } from "../../desktop/gpu-me
 import { subscribePluginEffectDefinitions } from "../../effects/plugin-registry";
 import { reportUiError } from "../../errors/report-ui-error";
 import { useI18n } from "../../i18n/react";
-import { CanvasFallbackRenderer } from "../../renderer/canvas-fallback";
 import { createDefaultBezierPath } from "../../renderer/geometry/vector-path";
 import { calculatePreviewSize } from "../../renderer/gpu/preview-size";
 import { encodeRawFramePng } from "../../renderer/gpu/raw-frame-png";
@@ -44,7 +38,6 @@ import {
   createBeautyFrameRequest,
   ProductionBeautyFramePipeline,
 } from "../../renderer/presentation/beauty-frame";
-import { createCanvasBeautyBackend } from "../../renderer/presentation/canvas-beauty-backend";
 import { useEditor } from "../../state/editor-store";
 import { isEditableShortcutTarget, isEditorShortcutBlocked } from "../../ui/keyboard-shortcuts";
 import { viewportRendererStatus } from "../../ui/viewport-renderer-status";
@@ -290,67 +283,55 @@ export function Viewport() {
     const invalidate = () => {
       if (!cancelled) setRendererRevision((revision) => revision + 1);
     };
-    const compatibility = () => {
-      const renderer = new CanvasFallbackRenderer(canvas, invalidate);
-      return { renderer, backend: createCanvasBeautyBackend(renderer, canvas) };
+    const failed = (error: unknown) => {
+      if (!cancelled) reportUiError(t, "previewRender", error, { scope: { area: "render" } });
     };
-    (async () => {
-      const api = window.asterDesktop?.nativePreview;
-      if (api && (await api.available().catch(() => false))) {
-        const native = await NativePreviewView.create(
-          canvas,
-          api,
-          (metrics, diagnostics) => {
-            if (cancelled) return;
-            publishDiagnostics(diagnostics);
-            syncMirrorCanvas(canvas, mirrorCanvasRef.current);
-            if (performance.now() - lastMetricUpdate.current > 200) {
-              lastMetricUpdate.current = performance.now();
-              dispatch({ type: "setMetrics", metrics });
-            }
-          },
-          (error) => logger.error("viewport", "native_preview_failed", error),
-          (layout) => {
-            if (!cancelled) setCaretLayout(layout);
-          },
-        );
-        if (cancelled) {
-          await native.dispose();
-          return;
-        }
-        nativePreviewRef.current = native;
-        beautyPipelineRef.current = new ProductionBeautyFramePipeline(
-          createNativePreviewBeautyBackend(native),
-        );
-        publishDiagnostics(native.diagnostics);
-        resize();
-        setRendererReady(true);
-        return;
-      }
-      return compatibility();
-    })()
-      .catch((error: unknown) => {
-        logger.error("viewport", "compatibility_preview_activated", error);
-        return compatibility();
-      })
-      .then((created) => {
-        if (!created) return;
-        const { renderer, backend } = created;
-        if (cancelled) {
-          disposeRenderer(renderer);
-          return;
-        }
-        logger.info("viewport", "renderer_ready", {
-          backend: "canvas2d",
-          adapter: renderer.diagnostics.adapter,
-        });
+    void (async () => {
+      if ((import.meta.env.DEV || import.meta.env.MODE === "web") && !window.asterDesktop) {
+        const { createBrowserPreview } = await import("../../web-preview");
+        if (cancelled) return;
+        const { renderer, backend } = createBrowserPreview(canvas, invalidate);
         rendererRef.current = renderer;
         beautyPipelineRef.current = new ProductionBeautyFramePipeline(backend);
         publishDiagnostics(renderer.diagnostics);
         resize();
         renderer.resize(canvas.width, canvas.height);
         setRendererReady(true);
-      });
+        return;
+      }
+      const api = window.asterDesktop?.nativePreview;
+      if (!api || !(await api.available()))
+        throw new Error("The native preview runtime is unavailable");
+      if (cancelled) return;
+      const native = await NativePreviewView.create(
+        canvas,
+        api,
+        (metrics, diagnostics) => {
+          if (cancelled) return;
+          publishDiagnostics(diagnostics);
+          syncMirrorCanvas(canvas, mirrorCanvasRef.current);
+          if (performance.now() - lastMetricUpdate.current > 200) {
+            lastMetricUpdate.current = performance.now();
+            dispatch({ type: "setMetrics", metrics });
+          }
+        },
+        failed,
+        (layout) => {
+          if (!cancelled) setCaretLayout(layout);
+        },
+      );
+      if (cancelled) {
+        await native.dispose();
+        return;
+      }
+      nativePreviewRef.current = native;
+      beautyPipelineRef.current = new ProductionBeautyFramePipeline(
+        createNativePreviewBeautyBackend(native),
+      );
+      publishDiagnostics(native.diagnostics);
+      resize();
+      setRendererReady(true);
+    })().catch(failed);
     return () => {
       cancelled = true;
       const renderer = rendererRef.current;
@@ -363,7 +344,7 @@ export function Viewport() {
         .catch((error) => logger.error("viewport", "native_preview_close_failed", error));
       disposeRenderer(renderer);
     };
-  }, [dispatch, publishDiagnostics, resize]);
+  }, [dispatch, publishDiagnostics, resize, t]);
 
   useEffect(() => {
     if (!rendererReady) return;
@@ -427,9 +408,11 @@ export function Viewport() {
     void viewCount;
     if (!rendererReady) return;
     if (renderSessionGuardRef.current.active) return;
-    if (!projectFontsReady(previewProject)) {
+    const fonts = rendererRef.current?.fonts;
+    if (fonts && !fonts.projectFontsReady(previewProject)) {
       let cancelled = false;
-      void prepareProjectFonts(previewProject)
+      void fonts
+        .prepareProjectFonts(previewProject)
         .then(() => {
           if (!cancelled) setRendererRevision((revision) => revision + 1);
         })
@@ -440,7 +423,7 @@ export function Viewport() {
         cancelled = true;
       };
     }
-    activateProjectFonts(previewProject);
+    fonts?.activateProjectFonts(previewProject);
     // Hidden editors render only on explicit readback. A viewport present would also
     // start speculative playback work on the same GPU as the requested export.
     if (window.asterDesktop?.backgroundAutomation) return;

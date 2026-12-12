@@ -71,7 +71,6 @@ contextBridge.exposeInMainWorld(
   "asterDesktop",
   Object.freeze({
     backgroundAutomation: process.argv.includes("--aster-background-automation"),
-    referenceRenderer: process.argv.includes("--aster-reference-renderer"),
     source: Object.freeze({
       request: (request: unknown) => ipcRenderer.invoke("aster:source-request", request),
       isSource: (root: string) => ipcRenderer.invoke("aster:source-detect", root),

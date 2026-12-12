@@ -82,6 +82,12 @@ struct FontInventoryArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectFontArgs {
+    fonts: Vec<aster_types::editor::ProjectFont>,
+}
+
+#[derive(Deserialize)]
 struct PathArgs {
     path: String,
 }
@@ -267,6 +273,13 @@ impl BridgeRuntime {
         match command.as_str() {
             "renderer_capabilities" => serde_json::to_value(RendererCapabilities::default())
                 .map_err(|error| error.to_string()),
+            "validate_project_fonts" => {
+                let args: ProjectFontArgs = serde_json::from_value(args)
+                    .map_err(|error| format!("invalid project font arguments: {error}"))?;
+                aster_text::ProjectFontSet::shared(&args.fonts)
+                    .map_err(|error| error.to_string())?;
+                Ok(serde_json::Value::Null)
+            }
             "list_system_fonts" => {
                 let args: FontInventoryArgs = serde_json::from_value(args)
                     .map_err(|error| format!("invalid font inventory request: {error}"))?;

@@ -25,8 +25,8 @@ import {
   svgTransformedRasterSize,
 } from "../importers/svg-raster-cache";
 import { isTiffSource } from "../importers/tiff-source";
-import { MISSING_MEDIA_CSS } from "./media/missing-media";
-import { drawTextLayer } from "./text/text-rasterizer";
+import * as projectFonts from "./project-fonts";
+import { drawTextLayer } from "./text";
 
 interface CanvasMediaResource {
   source: string;
@@ -47,12 +47,13 @@ interface CanvasRenderRequest {
   selectedLayerId?: string;
 }
 
-export class CanvasFallbackRenderer {
+export class BrowserPreview {
+  readonly fonts = projectFonts;
   readonly diagnostics: GpuDiagnostics = {
     available: false,
-    adapter: "Canvas 2D fallback",
+    adapter: "Browser preview",
     architecture: "cpu",
-    description: "WebGPU unavailable — compatibility rendering active",
+    description: "Standalone web editor",
     maxTextureSize: 0,
     timestampQueries: false,
   };
@@ -210,7 +211,7 @@ export class CanvasFallbackRenderer {
       context.rotate((transform.rotation[2] * Math.PI) / 180);
       context.globalAlpha = transform.opacity * resolvedColor[3];
       context.fillStyle = mediaMissing
-        ? MISSING_MEDIA_CSS
+        ? "#ff00ff"
         : `rgb(${resolvedColor
             .slice(0, 3)
             .map((channel) => Math.round(channel * 255))

@@ -18,7 +18,6 @@ import {
 } from "./native-preview-snapshot.js";
 
 interface HostOptions {
-  enabled: boolean;
   temporaryRoot: string;
   binary: string;
   compiler?: string;
@@ -112,7 +111,6 @@ export class NativePreviewHost {
   #available(event: IpcMainInvokeEvent): boolean {
     return (
       !this.#disposed &&
-      this.options.enabled &&
       (process.platform === "win32" ||
         process.platform === "darwin" ||
         process.platform === "linux") &&

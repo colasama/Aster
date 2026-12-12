@@ -3,94 +3,21 @@ import {
   evaluateTextAnimatorStack,
   segmentTextLayoutUnits,
   type TextLayoutUnit,
-} from "../../core/animation/text-animator-stack";
-import { safeEvaluateTextSelectorExpression } from "../../core/animation/text-selector-expression";
-import { cssFontFamily, resolveTextStyle } from "../../core/layers/text-style";
+} from "../core/animation/text-animator-stack";
+import { safeEvaluateTextSelectorExpression } from "../core/animation/text-selector-expression";
+import { cssFontFamily, resolveTextStyle } from "../core/layers/text-style";
 
-export { resolveTextStyle } from "../../core/layers/text-style";
+import type { Layer, TextStyle } from "../core/types";
 
-import type { Layer, TextStyle } from "../../core/types";
-import { paintText, type TextRasterBounds } from "./text-raster-bounds";
-
-export interface RasterizedText {
-  width: number;
-  height: number;
-  canvas: HTMLCanvasElement;
-  bounds?: TextRasterBounds;
-}
-
-/** Shared preview/export bucket used by ordinary and temporal text raster generations. */
-export function textRasterResolutionScale(value: number): number {
-  const bounded = Number.isFinite(value) ? Math.max(1, Math.min(8, value)) : 1;
-  return Math.min(8, 1.25 ** Math.ceil(Math.log(bounded) / Math.log(1.25)));
-}
-
-export function rasterizeTextLayer(
-  layer: Layer,
-  maximumDimension: number,
-  localTime = 0,
-  resolutionScale = 1,
-  bounds = measureTextLayerBounds(layer, localTime),
-): RasterizedText {
-  const { width, height } = textRasterSize(
-    { size: [bounds.width, bounds.height] },
-    maximumDimension,
-    resolutionScale,
-  );
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  // The raster uploads through copyExternalImageToTexture, so a GPU-backed canvas keeps the
-  // glyph pixels on the GPU instead of forcing a Canvas2D readback round trip.
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Text rasterization canvas is unavailable");
-  const scale = width / bounds.width;
-  context.scale(1, height / bounds.height / scale);
-  context.translate(-bounds.x * scale, -bounds.y * scale);
-  drawTextLayer(context, layer, layer.size[0] * scale, layer.size[1] * scale, localTime);
-  return { width, height, bounds, canvas };
-}
-
-let measureContext: CanvasRenderingContext2D | undefined;
-
-function textMeasureContext(): CanvasRenderingContext2D {
-  if (measureContext) return measureContext;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Text measurement canvas is unavailable");
-  measureContext = context;
-  return context;
-}
-
-export function measureTextLayerBounds(layer: Layer, localTime = 0): TextRasterBounds {
-  const context = textMeasureContext();
-  const bounds = {
-    x: 0,
-    y: 0,
-    width: Math.max(1, layer.size[0]),
-    height: Math.max(1, layer.size[1]),
-  };
-  drawTextLayer(context, layer, layer.size[0], layer.size[1], localTime, bounds);
-  return bounds;
-}
-
-export function textRasterSize(
-  layer: Pick<Layer, "size">,
-  maximumDimension: number,
-  resolutionScale = 1,
-): { width: number; height: number } {
-  const sourceWidth = Math.max(1, layer.size[0]);
-  const sourceHeight = Math.max(1, layer.size[1]);
-  const requestedScale = Number.isFinite(resolutionScale) ? Math.max(1, resolutionScale) : 1;
-  const scale = Math.min(
-    requestedScale,
-    Math.max(1, maximumDimension) / Math.max(sourceWidth, sourceHeight),
-  );
-  return {
-    width: Math.max(1, Math.ceil(sourceWidth * scale)),
-    height: Math.max(1, Math.ceil(sourceHeight * scale)),
-  };
+function paintText(
+  context: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  stroke: boolean,
+) {
+  if (stroke) context.strokeText(text, x, y);
+  context.fillText(text, x, y);
 }
 
 export function drawTextLayer(
@@ -99,7 +26,6 @@ export function drawTextLayer(
   width: number,
   height: number,
   localTime = 0,
-  bounds?: TextRasterBounds,
 ): void {
   const sourceScale = width / Math.max(1, layer.size[0]);
   const style = resolveTextStyle(layer);
@@ -142,7 +68,6 @@ export function drawTextLayer(
       strokeWidth > 0,
       animation,
       index,
-      bounds,
     );
   }
 }
@@ -189,7 +114,6 @@ function drawTrackedLine(
   stroke: boolean,
   animation: TextAnimationCursor | undefined,
   visualLineIndex: number,
-  bounds?: TextRasterBounds,
 ): void {
   const glyphs = graphemes(text);
   const widths = glyphs.map((glyph) => context.measureText(glyph).width);
@@ -208,7 +132,7 @@ function drawTrackedLine(
   context.save();
   context.translate(alignedLeft, baseline);
   if (!animation && Math.abs(tracking) < 0.000_01) {
-    paintText(context, text, 0, 0, stroke, bounds);
+    paintText(context, text, 0, 0, stroke);
     context.restore();
     return;
   }
@@ -268,10 +192,9 @@ function drawTrackedLine(
         animation.sourceScale,
         stroke,
         visualLineIndex,
-        bounds,
       );
     } else {
-      paintText(context, glyph, cursor, 0, stroke, bounds);
+      paintText(context, glyph, cursor, 0, stroke);
     }
     cursor += glyphWidth + tracking + (state?.tracking ?? 0) * (animation?.sourceScale ?? 1);
   }
@@ -311,56 +234,6 @@ function evaluateGlyph(
   );
 }
 
-/**
- * Stable fingerprint of the glyph states a raster would draw at this time. Textures may be
- * retained whenever the signature matches, even while the sampled animation time keeps moving.
- */
-export function textRasterSignature(layer: Layer, localTime: number): number {
-  const style = resolveTextStyle(layer);
-  const context = textMeasureContext();
-  context.font = `${style.fontStyle ?? "normal"} ${style.fontWeight} ${style.fontSize}px ${cssFontFamily(style.fontFamily)}`;
-  const lines = breakTextLines(
-    layer.text ?? layer.name,
-    layer.size[0] * 0.94,
-    (text) => context.measureText(text).width,
-    style.tracking,
-  );
-  const animation = animationCursor(layer, style, lines, localTime, 1);
-  let hash = 0x811c9dc5;
-  const fold = (value: number) => {
-    hash ^= Math.round((Number.isFinite(value) ? value : 0) * 4096);
-    hash = Math.imul(hash, 0x01000193);
-  };
-  const foldVector = (values: readonly number[] | undefined) => {
-    fold(values ? values.length : -1);
-    for (const value of values ?? []) fold(value);
-  };
-  fold(lines.length);
-  fold(animation ? 1 : -1);
-  for (const line of lines)
-    for (const glyph of graphemes(line)) {
-      fold(glyph.codePointAt(0) ?? 0);
-      if (!animation) continue;
-      const state = evaluateGlyph(animation, glyph);
-      foldVector(state.anchorPoint);
-      foldVector(state.position);
-      foldVector(state.scale);
-      foldVector(state.rotation);
-      fold(state.skew);
-      fold(state.skewAxis);
-      fold(state.opacity);
-      foldVector(state.fillColor);
-      foldVector(state.strokeColor);
-      fold(state.strokeWidth);
-      fold(state.tracking);
-      fold(state.lineAnchor);
-      foldVector(state.lineSpacing);
-      fold(state.codePoint);
-      foldVector(state.blur);
-    }
-  return hash >>> 0;
-}
-
 function replacementGlyph(
   state: EvaluatedTextAnimatorCharacter,
   original: string | undefined,
@@ -380,7 +253,6 @@ function drawAnimatedGlyph(
   sourceScale: number,
   stroke: boolean,
   visualLineIndex: number,
-  bounds?: TextRasterBounds,
 ): void {
   const radians = Math.PI / 180;
   const projectedZ = state.position[2] + state.anchorPoint[2] * (1 - state.scale[2]);
@@ -417,12 +289,11 @@ function drawAnimatedGlyph(
     -glyphWidth / 2,
     0,
     (stroke || state.strokeWidth > 0) && state.strokeWidth > 0,
-    bounds,
   );
   context.restore();
 }
 
-export function breakTextLines(
+function breakTextLines(
   text: string,
   maximumWidth: number,
   measure: (text: string) => number,

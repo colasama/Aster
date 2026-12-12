@@ -1,14 +1,11 @@
-import { activateProjectFonts, prepareProjectFonts } from "../../core/media/project-font-runtime";
-import type { CanvasFallbackRenderer } from "../canvas-fallback";
-import { validateReadbackDestination } from "../gpu/frame-readback";
-import type { BeautyFrameBackend } from "./beauty-frame";
+import { validateReadbackDestination } from "../renderer/gpu/frame-readback";
+import type { BeautyFrameBackend } from "../renderer/presentation/beauty-frame";
+import { BrowserPreview } from "./browser-preview";
+import { activateProjectFonts, prepareProjectFonts } from "./project-fonts";
 
-/** Compatibility presentation retains its existing Canvas behavior without a TS GPU dependency. */
-export function createCanvasBeautyBackend(
-  renderer: CanvasFallbackRenderer,
-  canvas: HTMLCanvasElement,
-): BeautyFrameBackend {
-  return {
+export function createBrowserPreview(canvas: HTMLCanvasElement, invalidate: () => void) {
+  const renderer = new BrowserPreview(canvas, invalidate);
+  const backend: BeautyFrameBackend = {
     pixelFormat: "rgba",
     maxConcurrentReadbacks: 1,
     currentTarget: () => ({ width: renderer.outputWidth, height: renderer.outputHeight }),
@@ -52,4 +49,5 @@ export function createCanvasBeautyBackend(
       return { pixels: new Uint8Array(source).slice().buffer, pixelFormat: "rgba" };
     },
   };
+  return { renderer, backend };
 }
