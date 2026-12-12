@@ -1,47 +1,45 @@
 
       case 263u: {
-        let crop_feather = effect.p0.y / resolution;
-        let crop_horizontal = smoothstep(effect.header.y - crop_feather.x, effect.header.y + crop_feather.x, uv.x)
-          * (1.0 - smoothstep(1.0 - effect.header.z - crop_feather.x, 1.0 - effect.header.z + crop_feather.x, uv.x));
-        let crop_vertical = smoothstep(effect.header.w - crop_feather.y, effect.header.w + crop_feather.y, uv.y)
-          * (1.0 - smoothstep(1.0 - effect.p0.x - crop_feather.y, 1.0 - effect.p0.x + crop_feather.y, uv.y));
-        var crop_alpha = crop_horizontal * crop_vertical;
-        crop_alpha = select(crop_alpha, 1.0 - crop_alpha, effect.p0.z > 0.5);
-        alpha *= crop_alpha;
+        let distance = vec4f(uv.x - effect.header.y, 1.0 - effect.header.z - uv.x,
+          uv.y - effect.header.w, 1.0 - effect.p0.x - uv.y) * resolution.xxyy;
+        var coverage = select(0.0, 1.0, all(distance >= vec4f(0.0)));
+        if effect.p0.y > 0.0 {
+          let feather = vec4f(effect.p0.y);
+          let edge = smoothstep(-feather, feather, distance);
+          coverage = edge.x * edge.y * edge.z * edge.w;
+        }
+        alpha *= select(coverage, 1.0 - coverage, effect.p0.z > 0.5);
       }
       case 264u: {
-        var letterbox_ratio = 2.39;
-        if effect.header.y > 0.5 && effect.header.y < 1.5 {
-          letterbox_ratio = 1.85;
-        } else if effect.header.y > 1.5 && effect.header.y < 2.5 {
-          letterbox_ratio = 1.0;
-        } else if effect.header.y > 2.5 {
-          letterbox_ratio = effect.header.z;
+        var ratio = 2.39;
+        if effect.header.y > 2.5 {
+          ratio = max(effect.header.z, 0.01);
+        } else if effect.header.y > 1.5 {
+          ratio = 1.0;
+        } else if effect.header.y > 0.5 {
+          ratio = 1.85;
         }
-        let composition_ratio = resolution.x / resolution.y;
-        let visible_height = min(1.0, composition_ratio / max(letterbox_ratio, 0.01));
-        let visible_width = min(1.0, letterbox_ratio / max(composition_ratio, 0.01));
-        let letterbox_distance = max(
-          abs(uv.x - 0.5) - visible_width * 0.5,
-          abs(uv.y - 0.5) - visible_height * 0.5,
-        );
-        let letterbox_matte = smoothstep(
-          -effect.p0.w / max(resolution.x, resolution.y),
-          effect.p0.w / max(resolution.x, resolution.y) + 0.0001,
-          letterbox_distance,
-        );
-        let letterbox_color = vec3f(effect.header.w, effect.p0.x, effect.p0.y);
-        color = mix(color, letterbox_color, letterbox_matte * effect.p0.z * effect.p1.x);
+        let width = min(resolution.x, resolution.y * ratio);
+        let distance = abs((uv - vec2f(0.5)) * resolution) - vec2f(width, width / ratio) * 0.5;
+        let edge = select(distance.x, distance.y, resolution.x <= resolution.y * ratio);
+        var matte = step(0.0, edge);
+        if effect.p0.w > 0.0 { matte = smoothstep(-effect.p0.w, effect.p0.w, edge); }
+        let coverage = matte * effect.p0.z * effect.p1.x;
+        let matte_color = vec3f(effect.header.w, effect.p0.xy);
+        let result = mix(vec4f(color * alpha, alpha), vec4f(matte_color, 1.0), coverage);
+        color = straight_rgb(result);
+        alpha = result.a;
       }
       case 265u: {
-        let feather_width = effect.header.y / resolution;
-        let rectangle_edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-        let ellipse_edge = 1.0 - length((uv - vec2f(0.5)) * 2.0);
-        let feather_edge = select(rectangle_edge, ellipse_edge, effect.header.z > 0.5);
-        let feather_scale = select(feather_width.x, min(feather_width.x, feather_width.y), effect.header.z > 0.5);
-        let feather_alpha = pow(
-          smoothstep(0.0, max(feather_scale, 0.0001), feather_edge),
-          effect.header.w,
-        );
-        alpha *= mix(1.0, feather_alpha, effect.p0.x);
+        let offset = abs(uv - vec2f(0.5));
+        let rectangle = (vec2f(0.5) - offset) * resolution;
+        var distance = min(rectangle.x, rectangle.y);
+        if effect.header.z > 0.5 {
+          let radial = length(offset);
+          let normal = offset / resolution;
+          distance = (0.5 - radial) * radial / max(length(normal), 1e-9);
+          if radial == 0.0 { distance = min(resolution.x, resolution.y) * 0.5; }
+        }
+        let fade = pow(smoothstep(0.0, max(effect.header.y, 0.0001), distance), effect.header.w);
+        alpha *= mix(1.0, fade, effect.p0.x);
       }

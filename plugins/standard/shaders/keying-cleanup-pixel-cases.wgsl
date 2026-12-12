@@ -1,109 +1,97 @@
-
       case 235u: {
-        let cleaner_range = sample_alpha_cross(uv, effect.header.y);
-        let cleaner_average = (cleaner_range.x + cleaner_range.y) * 0.5;
-        let cleaner_edge = clamp(cleaner_range.y - cleaner_range.x, 0.0, 1.0);
-        let cleaner_stable = mix(alpha, cleaner_average, cleaner_edge * effect.p0.x);
-        let cleaner_contrast = clamp((cleaner_stable - 0.5) * effect.header.w + 0.5, 0.0, 1.0);
-        let cleaner_result = mix(cleaner_stable, cleaner_contrast, effect.header.z);
-        alpha = mix(alpha, cleaner_result, effect.p0.y);
+        let neighbors = matte_neighbors(uv, effect.header.y);
+        let edge = max(alpha, neighbors.maximum) - min(alpha, neighbors.minimum);
+        let stable = mix(alpha, neighbors.mean, edge * effect.p0.x * 0.8);
+        let contrasted = clamp((stable - 0.5) * effect.header.w + 0.5, 0.0, 1.0);
+        alpha = mix(alpha, contrasted, effect.header.z * effect.p0.y);
       }
       case 236u: {
-        let screen_range = sample_alpha_cross(uv, abs(effect.p0.x) + effect.p0.y);
-        let screen_morph = select(screen_range.x, screen_range.y, effect.p0.x >= 0.0);
-        let screen_source = mix(alpha, screen_morph, clamp(abs(effect.p0.x), 0.0, 1.0));
-        var screen_alpha = clamp(
-          (screen_source - effect.header.y) / max(effect.header.z - effect.header.y, 0.0001),
-          0.0,
-          1.0,
-        );
-        screen_alpha = pow(screen_alpha, 1.0 / max(effect.header.w, 0.01));
-        screen_alpha = select(screen_alpha, 1.0 - screen_alpha, effect.p0.z > 0.5);
-        alpha = mix(alpha, screen_alpha, effect.p0.w);
+        let radius = abs(effect.p0.x) + effect.p0.y;
+        var source = alpha;
+        if radius > 0.0 {
+          let neighbors = matte_neighbors(uv, radius);
+          let smooth_alpha = mix(alpha, neighbors.mean, 0.5 * effect.p0.y / radius);
+          source = matte_shift(smooth_alpha, neighbors, abs(effect.p0.x) / radius * sign(effect.p0.x));
+        }
+        var clipped = clamp((source - effect.header.y) / max(effect.header.z - effect.header.y, 0.0001), 0.0, 1.0);
+        clipped = matte_gamma(clipped, effect.header.w);
+        alpha = mix(alpha, select(clipped, 1.0 - clipped, effect.p0.z > 0.5), effect.p0.w);
       }
       case 237u: {
-        let core_range = sample_alpha_cross(uv, effect.header.y);
-        let core_selection = smoothstep(
-          effect.header.z - effect.header.w,
-          effect.header.z + effect.header.w + 0.0001,
-          core_range.y,
-        );
-        let core_alpha = max(alpha, core_selection * effect.p0.x);
-        alpha = mix(alpha, core_alpha, effect.p0.y);
+        if alpha < effect.p0.x {
+          let neighbors = matte_neighbors(uv, effect.header.y);
+          let core = smoothstep(
+            effect.header.z - effect.header.w,
+            effect.header.z + effect.header.w + 0.0001,
+            neighbors.minimum,
+          );
+          let filled = mix(alpha, max(alpha, core * effect.p0.x), effect.p0.y);
+          color = mix(color, neighbors.foreground, (filled - alpha) / max(filled, 0.00001));
+          alpha = filled;
+        }
       }
       case 238u: {
-        let despot_range = sample_alpha_cross(uv, effect.header.y);
-        var despot_result = alpha;
-        if effect.header.w < 0.5 {
-          let hole = (1.0 - step(effect.header.z, alpha)) * step(effect.header.z, despot_range.y);
-          despot_result = mix(alpha, despot_range.y, hole * effect.p0.x);
-        } else {
-          let dot_mask = step(effect.header.z, alpha) * (1.0 - step(effect.header.z, despot_range.x));
-          despot_result = mix(alpha, despot_range.x, dot_mask * effect.p0.x);
+        let filling = effect.header.w < 0.5;
+        if (alpha < effect.header.z) == filling {
+          let neighbors = matte_neighbors(uv, effect.header.y);
+          let isolated = select((neighbors.maximum < effect.header.z), (neighbors.minimum >= effect.header.z), filling);
+          if isolated {
+            let result = mix(alpha, neighbors.mean, effect.p0.x * effect.p0.y);
+            if filling {
+              color = mix(color, neighbors.foreground, (result - alpha) / max(result, 0.00001));
+            }
+            alpha = result;
+          }
         }
-        alpha = mix(alpha, despot_result, effect.p0.y);
       }
       case 239u: {
-        let extend_offset = vec2f(effect.header.y) / resolution;
-        let extend_a = textureSample(hdr_scene, linear_sampler, uv + vec2f(extend_offset.x, 0.0));
-        let extend_b = textureSample(hdr_scene, linear_sampler, uv - vec2f(extend_offset.x, 0.0));
-        let extend_c = textureSample(hdr_scene, linear_sampler, uv + vec2f(0.0, extend_offset.y));
-        let extend_d = textureSample(hdr_scene, linear_sampler, uv - vec2f(0.0, extend_offset.y));
-        let extend_weight = extend_a.a + extend_b.a + extend_c.a + extend_d.a;
-        let extended_color = (
-          extend_a.rgb * extend_a.a + extend_b.rgb * extend_b.a
-            + extend_c.rgb * extend_c.a + extend_d.rgb * extend_d.a
-        ) / max(extend_weight, 0.0001);
-        let extend_edge = 1.0 - smoothstep(effect.header.w, effect.header.w + 0.08, alpha);
-        color = mix(color, extended_color, extend_edge * effect.header.z * effect.p0.x);
+        if alpha < effect.header.w + 0.08 {
+          let neighbors = matte_neighbors(uv, effect.header.y);
+          if neighbors.mean > 0.00001 {
+            let edge = 1.0 - smoothstep(effect.header.w, effect.header.w + 0.08, alpha);
+            color = mix(color, neighbors.foreground, edge * effect.header.z * effect.p0.x);
+          }
+        }
       }
       case 240u: {
-        let edge_blend_range = sample_alpha_cross(uv, effect.header.y);
-        let edge_blend_mask = clamp(edge_blend_range.y - edge_blend_range.x, 0.0, 1.0);
-        let edge_blur_color = sample_blur(uv, effect.header.y);
-        var edge_blend_color = mix(color, edge_blur_color, effect.header.z);
-        if effect.header.w > 0.5 {
-          edge_blend_color *= luminance(color) / max(luminance(edge_blend_color), 0.0001);
+        let neighbors = matte_neighbors(uv, effect.header.y);
+        let edge = max(alpha, neighbors.maximum) - min(alpha, neighbors.minimum);
+        if edge > 0.0 && neighbors.mean > 0.00001 {
+          var blended = mix(color, neighbors.foreground, effect.header.z);
+          if effect.header.w > 0.5 {
+            blended *= luminance(color) / max(luminance(blended), 0.0001);
+          }
+          color = mix(color, blended, edge * effect.p0.x);
         }
-        color = mix(color, edge_blend_color, edge_blend_mask * effect.p0.x);
       }
       case 241u: {
-        let spill_original = color;
-        let spill_screen = normalize(max(effect.header.yzw, vec3f(0.0001)));
-        let spill_level = luminance(color);
-        let spill_projection = max(dot(color, spill_screen) - spill_level * effect.p0.y, 0.0);
-        let spill_selection = smoothstep(effect.p0.z, effect.p0.z + 0.08, spill_projection);
-        let spill_opposite = normalize(max(vec3f(1.0) - spill_screen, vec3f(0.0001)));
-        var spill_result = color - spill_screen * spill_projection * effect.p0.x
-          + spill_opposite * spill_projection * effect.p0.x * 0.35;
+        let level = luminance(color);
+        let chroma = effect.header.yzw - luminance(effect.header.yzw);
+        let direction = chroma * inverseSqrt(max(dot(chroma, chroma), 0.00001));
+        let projection = max(dot(color - level, direction), 0.0);
+        let selection = smoothstep(effect.p0.z, effect.p0.z + 0.08, projection);
+        let suppression = projection * effect.p0.x * mix(0.5, 1.5, effect.p0.y);
+        let correction = mix(max(direction, vec3f(0.0)), direction, effect.p0.w);
+        var result = max(color - correction * suppression, vec3f(0.0));
         if effect.p0.w > 0.5 {
-          spill_result *= spill_level / max(luminance(spill_result), 0.0001);
+          result *= level / max(luminance(result), 0.0001);
         }
-        color = mix(spill_original, max(spill_result, vec3f(0.0)), spill_selection * effect.p1.x);
+        color = mix(color, result, selection * effect.p1.x);
       }
       case 242u: {
-        let wire_start = effect.header.yz * resolution;
-        let wire_end = vec2f(effect.header.w, effect.p0.x) * resolution;
-        let wire_segment = wire_end - wire_start;
-        let wire_length_squared = max(dot(wire_segment, wire_segment), 0.0001);
-        let wire_progress = clamp(
-          dot(input.position.xy - wire_start, wire_segment) / wire_length_squared,
-          0.0,
-          1.0,
-        );
-        let wire_nearest = wire_start + wire_segment * wire_progress;
-        let wire_distance = length(input.position.xy - wire_nearest);
-        let wire_direction = normalize(wire_segment + vec2f(0.0001));
-        let wire_normal = vec2f(-wire_direction.y, wire_direction.x);
-        let wire_sample_offset = wire_normal * effect.p0.w / resolution;
-        let wire_replacement = (
-          textureSample(hdr_scene, linear_sampler, uv + wire_sample_offset).rgb
-            + textureSample(hdr_scene, linear_sampler, uv - wire_sample_offset).rgb
-        ) * 0.5;
-        let wire_mask = 1.0 - smoothstep(
-          effect.p0.y * 0.5,
-          effect.p0.y * 0.5 + effect.p0.z + 0.0001,
-          wire_distance,
-        );
-        color = mix(color, wire_replacement, wire_mask * effect.p1.x);
+        let start = effect.header.yz * resolution;
+        let end = vec2f(effect.header.w, effect.p0.x) * resolution;
+        let segment = end - start;
+        let squared = max(dot(segment, segment), 0.0001);
+        let progress = clamp(dot(input.position.xy - start, segment) / squared, 0.0, 1.0);
+        let delta = input.position.xy - (start + segment * progress);
+        let outer = effect.p0.y * 0.5 + max(effect.p0.z, 0.0001);
+        if dot(delta, delta) < outer * outer {
+          let normal = select(vec2f(-segment.y, segment.x) * inverseSqrt(squared), vec2f(1.0, 0.0), squared <= 0.0001);
+          let offset = normal * effect.p0.w / resolution;
+          let a = textureSampleLevel(hdr_scene, linear_sampler, uv + offset, 0.0);
+          let b = textureSampleLevel(hdr_scene, linear_sampler, uv - offset, 0.0);
+          let mask = 1.0 - smoothstep(effect.p0.y * 0.5, outer, length(delta));
+          color = mix(color, straight_rgb(a + b), mask * effect.p1.x);
+        }
       }

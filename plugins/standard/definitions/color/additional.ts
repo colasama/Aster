@@ -6,7 +6,8 @@ export const ADDITIONAL_EFFECTS: EffectDefinition[] = [
     type: "box-blur",
     name: "Fast Box Blur",
     category: "Blur & Sharpen",
-    description: "Constant-cost cross-kernel blur for responsive previews.",
+    description:
+      "Four bilinear quadrant samples approximate a uniform box blur at multiple resolutions.",
     execution: "fused-pixel",
     parameters: [number("radius", "Blur Radius", 12, 0, 500, 0.5, "px")],
   },

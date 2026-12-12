@@ -25,8 +25,8 @@ fn pyramid_bounds_cover_fractional_lods_and_independent_chains() {
     let mut blur = [0.0; 16];
     blur[0] = 101.0;
     for (radius, expected) in [
-        (0.0, 2),
-        (3.0, 2),
+        (0.0, 0),
+        (3.0, 0),
         (6.0, 3),
         (6.001, 4),
         (48.0, 6),
@@ -76,6 +76,7 @@ fn pyramid_bounds_use_all_channels_and_conservative_dynamic_radii() {
     };
     for (code, lane, value, expected) in [
         (116.0, 3, 48.0, 6),
+        (116.0, 4, 48.0, 6),
         (104.0, 14, 1.0, 5),
         (105.0, 4, 1.0, 6),
         (123.0, 1, 48.0, 6),
@@ -84,6 +85,9 @@ fn pyramid_bounds_use_all_channels_and_conservative_dynamic_radii() {
     ] {
         let mut op = [0.0; 16];
         op[0] = code;
+        if code == 105.0 {
+            op[2] = 1.0;
+        }
         op[lane] = value;
         assert_eq!(Program::levels(&[op], size, true, false).blur, expected);
     }
@@ -130,6 +134,10 @@ fn shared_shader_pyramid_consumers_remain_in_the_radius_audit()
         }
         let body = &case[start..end];
         if body.contains("sample_blur(")
+            || body.contains("sample_blur_rgba(")
+            || body.contains("style_alpha_field(")
+            || body.contains("style_field(")
+            || body.contains("satin_contour(")
             || body.contains("sample_masked_blur(")
             || body.contains("textureSampleLevel(blur_scene")
         {
@@ -143,10 +151,12 @@ fn shared_shader_pyramid_consumers_remain_in_the_radius_audit()
     }
     assert_eq!(
         consumers,
-        BTreeSet::from([
-            17, 101, 102, 104, 105, 116, 118, 121, 123, 141, 146, 171, 219, 221, 222, 223, 224,
-            225, 226, 240, 248, 268
-        ])
+        (1..=268)
+            .filter(|&code| {
+                let code = code as f32;
+                aster_effects::Opcode::uses_blur(code) || code == aster_effects::Opcode::GLOW
+            })
+            .collect::<BTreeSet<_>>()
     );
     Ok(())
 }

@@ -36,6 +36,7 @@ impl Effects {
             1.0,
             frame.value("blocksX", 64.0),
             frame.value("blocksY", 36.0),
+            frame.value("sharp", 1.0),
         ])
     }
 
@@ -241,7 +242,7 @@ impl Effects {
             frame.value("reds", 0.3),
             frame.value("greens", 0.59),
             frame.value("blues", 0.11),
-            frame.value("tint", 0.0),
+            frame.value("tint", 1.0),
             vector_0[0],
             vector_0[1],
             vector_0[2],
@@ -352,7 +353,7 @@ impl Effects {
             vector_0[0],
             vector_0[1],
             vector_0[2],
-            (frame.value("opacity", 100.0) / 100.0),
+            (frame.value("opacity", 75.0) / 100.0),
             (frame.value("blend", 100.0) / 100.0),
         ])
     }
@@ -367,7 +368,7 @@ impl Effects {
             vector_0[0],
             vector_0[1],
             vector_0[2],
-            (frame.value("opacity", 100.0) / 100.0),
+            (frame.value("opacity", 80.0) / 100.0),
             (frame.value("blend", 100.0) / 100.0),
         ])
     }
@@ -381,7 +382,7 @@ impl Effects {
             vector_0[0],
             vector_0[1],
             vector_0[2],
-            (frame.value("opacity", 100.0) / 100.0),
+            (frame.value("opacity", 90.0) / 100.0),
             (frame.value("blend", 100.0) / 100.0),
         ])
     }
@@ -395,7 +396,7 @@ impl Effects {
             vector_0[0],
             vector_0[1],
             vector_0[2],
-            (frame.value("opacity", 100.0) / 100.0),
+            (frame.value("opacity", 90.0) / 100.0),
             (frame.value("blend", 100.0) / 100.0),
         ])
     }

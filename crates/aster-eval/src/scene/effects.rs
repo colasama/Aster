@@ -30,7 +30,41 @@ impl SceneProject {
                 .ok_or_else(|| EvaluationError::InvalidScene("effect layer is absent".into()))?;
             let layer = &self.project.compositions[source].layers[layer_index];
             let tracks = &self.compositions[source].layers[layer_index].effects;
-            let prepared = PreparedEffect::prepare(
+            let rate = &self.project.compositions[source].frame_rate;
+            let frame_duration = Self::number(&rate.denominator)? / Self::number(&rate.numerator)?;
+            if !frame_duration.is_finite() || frame_duration <= 0.0 {
+                return Err(EvaluationError::InvalidScene(
+                    "invalid source frame duration".into(),
+                ));
+            }
+            let origin = std::cell::Cell::new(None);
+            let displacement = |seconds| {
+                if seconds == 0.0 {
+                    return Ok([0.0; 2]);
+                }
+                let pose = |offset| {
+                    self.world_transform(
+                        &entry.source_composition_id,
+                        &entry.layer_id,
+                        entry.local_time + offset,
+                    )
+                };
+                let current = if let Some(position) = origin.get() {
+                    position
+                } else {
+                    let position = pose(0.0)?.position;
+                    origin.set(Some(position));
+                    position
+                };
+                let other = pose(seconds)?.position;
+                let dx = other[0] - current[0];
+                let dy = other[1] - current[1];
+                Ok(match entry.motion_axes {
+                    Some([x, y]) => [dx * x[0] + dy * y[0], dx * x[1] + dy * y[1]],
+                    None => [dx, dy],
+                })
+            };
+            let prepared = PreparedEffect::prepare_sampled(
                 layer,
                 tracks,
                 EffectPreparation {
@@ -41,6 +75,10 @@ impl SceneProject {
                     pixel_scale,
                     mip_level_count,
                 },
+                Some(&crate::effects::EffectSampling {
+                    frame_duration,
+                    displacement: &displacement,
+                }),
             )?;
             let effect = BundleEffect {
                 instance_id: CompositionIdentity::Unicode(entry.instance_id.clone()),

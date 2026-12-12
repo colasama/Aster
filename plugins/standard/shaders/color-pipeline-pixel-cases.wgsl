@@ -8,10 +8,7 @@
       case 228u: {
         let hue_original = color;
         let hue_angle = rgb_hue(color);
-        let hue_distance = abs(atan2(
-          sin(hue_angle - effect.header.y),
-          cos(hue_angle - effect.header.y),
-        ));
+        let hue_distance = hue_distance(hue_angle, effect.header.y);
         let hue_selection = 1.0 - smoothstep(
           effect.header.z,
           effect.header.z + effect.p0.x + 0.0001,
@@ -23,10 +20,7 @@
       case 229u: {
         let saturation_original = color;
         let saturation_hue = rgb_hue(color);
-        let saturation_distance = abs(atan2(
-          sin(saturation_hue - effect.header.y),
-          cos(saturation_hue - effect.header.y),
-        ));
+        let saturation_distance = hue_distance(saturation_hue, effect.header.y);
         let saturation_selection = 1.0 - smoothstep(
           effect.header.z,
           effect.header.z + effect.p0.x + 0.0001,
@@ -76,7 +70,7 @@
       case 233u: {
         let tone_original = color;
         let tone_exposed = max(color * exp2(effect.header.z), vec3f(0.0));
-        var tone_mapped = aces_tonemap(tone_exposed / max(effect.header.w, 0.1));
+        var tone_mapped: vec3f;
         if effect.header.y > 0.5 && effect.header.y < 1.5 {
           let hable_a = 0.15;
           let hable_b = 0.50;
@@ -97,6 +91,8 @@
           tone_mapped = hable_color / max(hable_white, 0.0001);
         } else if effect.header.y > 1.5 {
           tone_mapped = tone_exposed / (tone_exposed + vec3f(effect.header.w));
+        } else {
+          tone_mapped = aces_tonemap(tone_exposed / max(effect.header.w, 0.1));
         }
         tone_mapped = pow(clamp(tone_mapped, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / (1.0 + effect.p0.x)));
         tone_mapped = vec3f(1.0) - pow(vec3f(1.0) - tone_mapped, vec3f(1.0 + effect.p0.y));
@@ -107,15 +103,13 @@
       case 234u: {
         let skin_original = color;
         let skin_hue = rgb_hue(color);
-        let skin_distance = abs(atan2(
-          sin(skin_hue - effect.header.y),
-          cos(skin_hue - effect.header.y),
-        ));
-        let skin_selection = 1.0 - smoothstep(
+        let skin_distance = hue_distance(skin_hue, effect.header.y);
+        let chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
+        let skin_selection = smoothstep(0.0, 0.06, chroma) * (1.0 - smoothstep(
           effect.header.z,
           effect.header.z + effect.header.w + 0.0001,
           skin_distance,
-        );
+        ));
         let skin_level = luminance(color);
         var skin_result = mix(vec3f(skin_level), color, effect.p0.x);
         skin_result += vec3f(effect.p0.z, effect.p0.z * 0.35, -effect.p0.z * 0.45);

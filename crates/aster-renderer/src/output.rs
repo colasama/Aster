@@ -7,11 +7,12 @@ use wgpu::util::DeviceExt;
 use crate::{RenderError, SuppliedFrame};
 
 #[path = "effect_variants.rs"]
-mod effect_variants;
+pub(crate) mod effect_variants;
 
 pub(crate) struct OutputPipelines {
     pub(crate) prepared_motion: Option<PreparedPost>,
     pub(crate) luts: crate::lut_cache::LutCache,
+    post_shader: aster_shaders::PostShader,
     post: wgpu::RenderPipeline,
     linear_post: wgpu::RenderPipeline,
     effects: Option<wgpu::RenderPipeline>,
@@ -80,34 +81,46 @@ impl OutputPipelines {
             .iter()
             .map(|(key, value)| (key.as_str(), *value))
             .collect::<Vec<_>>();
-        let post = Self::pipeline(
+        let mut post_shader =
+            aster_shaders::PostShader::new(&post_program.source).map_err(RenderError::Invalid)?;
+        let root = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Root display without layer operations"),
+            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(
+                post_shader.variant(&[]).map_err(RenderError::Invalid)?,
+            )),
+        });
+        let post = Self::shader_pipeline(
             device,
-            &post_program.source,
+            &root,
             Some(&layout),
             "fragment_main",
             &constants,
             wgpu::TextureFormat::Bgra8Unorm,
-        )?;
-        let linear_post = Self::pipeline(
+        );
+        let linear_post = Self::shader_pipeline(
             device,
-            &post_program.source,
+            &root,
             Some(&layout),
             "fragment_main",
             &constants,
             wgpu::TextureFormat::Rgba16Float,
-        )?;
+        );
         let aa_program = catalog.program("output-anti-aliasing")?;
+        let aa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Output anti-aliasing"),
+            source: wgpu::ShaderSource::Wgsl(aa_program.source.as_str().into()),
+        });
         let mut aa = BTreeMap::new();
         aa.insert(
             1,
-            Self::pipeline(
+            Self::shader_pipeline(
                 device,
-                &aa_program.source,
+                &aa_shader,
                 None,
                 "fxaa",
                 &[],
                 wgpu::TextureFormat::Bgra8Unorm,
-            )?,
+            ),
         );
         for scale in [2, 4] {
             let constants = aa_program
@@ -118,14 +131,14 @@ impl OutputPipelines {
                 .collect::<Vec<_>>();
             aa.insert(
                 scale,
-                Self::pipeline(
+                Self::shader_pipeline(
                     device,
-                    &aa_program.source,
+                    &aa_shader,
                     None,
                     "supersample",
                     &constants,
                     wgpu::TextureFormat::Bgra8Unorm,
-                )?,
+                ),
             );
         }
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -174,6 +187,7 @@ impl OutputPipelines {
         Ok(Self {
             prepared_motion: None,
             luts: Default::default(),
+            post_shader,
             post,
             linear_post,
             effects: None,
@@ -188,55 +202,43 @@ impl OutputPipelines {
 
     pub(crate) fn prepare_effects(&mut self, device: &wgpu::Device) -> Result<(), RenderError> {
         if self.effects.is_none() {
-            let catalog = ShaderCatalog::embedded()?;
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("Supplied layer program layout"),
-                bind_group_layouts: &[Some(&self.post_layout)],
-                immediate_size: 0,
-            });
-            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let pipeline = Self::pipeline(
-                device,
-                &catalog.program("post-process")?.source,
-                Some(&layout),
-                "fragment_main",
-                &[],
-                wgpu::TextureFormat::Rgba16Float,
-            )?;
-            let validation_error = pollster::block_on(validation.pop());
-            let internal_error = pollster::block_on(internal.pop());
-            let memory_error = pollster::block_on(memory.pop());
-            if let Some(error) = validation_error.or(internal_error).or(memory_error) {
-                return Err(RenderError::Gpu(error.to_string()));
-            }
-            self.effects = Some(pipeline);
+            self.effects = Some(self.build_effect_pipeline(device, self.post_shader.complete())?);
         }
         Ok(())
     }
 
-    fn pipeline(
+    fn build_effect_pipeline(
+        &self,
         device: &wgpu::Device,
-        source: &str,
-        layout: Option<&wgpu::PipelineLayout>,
-        entry: &str,
-        constants: &[(&str, f64)],
-        format: wgpu::TextureFormat,
+        module: wgpu::naga::Module,
     ) -> Result<wgpu::RenderPipeline, RenderError> {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(entry),
-            source: if entry == "fragment_main" {
-                wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(
-                    aster_shaders::PostShader::parse(source).map_err(RenderError::Invalid)?,
-                ))
-            } else {
-                wgpu::ShaderSource::Wgsl(source.into())
-            },
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Layer effects"),
+            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
         });
-        Ok(Self::shader_pipeline(
-            device, &module, layout, entry, constants, format,
-        ))
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Layer effects layout"),
+            bind_group_layouts: &[Some(&self.post_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = Self::shader_pipeline(
+            device,
+            &shader,
+            Some(&layout),
+            "fragment_main",
+            &[],
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let validation_error = pollster::block_on(validation.pop());
+        let internal_error = pollster::block_on(internal.pop());
+        let memory_error = pollster::block_on(memory.pop());
+        if let Some(error) = validation_error.or(internal_error).or(memory_error) {
+            return Err(RenderError::Gpu(error.to_string()));
+        }
+        Ok(pipeline)
     }
 
     fn shader_pipeline(
@@ -356,26 +358,31 @@ impl OutputPipelines {
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        plan: &crate::layer_plan::LayerPlan,
+        program: (
+            &crate::layer_plan::LayerPlan,
+            &crate::layer_stage::LayerStage,
+        ),
         targets: (&wgpu::TextureView, &wgpu::TextureView),
         pyramids: (&wgpu::TextureView, &wgpu::TextureView),
         region: Option<crate::effect_region::PixelRegion>,
     ) -> Result<(), RenderError> {
         let (source, output) = targets;
+        let (plan, stage) = program;
         let operations = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Supplied layer operations"),
             contents: if plan.operations.is_empty() {
                 &[0; 64]
             } else {
-                &plan.operations
+                &plan.operations[stage.bytes.clone()]
             },
             usage: wgpu::BufferUsages::STORAGE,
         });
         let pipeline = if plan.operations.is_empty() {
             &self.linear_post
         } else {
-            effect_variants::EffectProgram::codes(&plan.operations)
-                .and_then(|codes| self.variants.get(&codes))
+            plan.codes
+                .as_ref()
+                .and_then(|codes| self.variants.get(codes))
                 .or(self.effects.as_ref())
                 .ok_or_else(|| RenderError::Invalid("effect pipeline absent".into()))?
         };
@@ -384,8 +391,13 @@ impl OutputPipelines {
             Some(hash) => self.luts.view(hash)?,
             None => &identity,
         };
-        let (bindings, _) =
-            self.post_bindings(device, &plan.uniforms, &operations, (source, lut), pyramids);
+        let (bindings, _) = self.post_bindings(
+            device,
+            &stage.uniforms,
+            &operations,
+            (source, lut),
+            pyramids,
+        );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Supplied linear layer pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -32,28 +32,14 @@
         color += grain * effect.header.y * tonal_amount;
       }
       case 141u: {
-        let original = color;
-        let repaired = sample_blur(uv, effect.header.y);
-        let difference = abs(luminance(original) - luminance(repaired));
-        let defect = smoothstep(
-          effect.header.z,
-          effect.header.z + effect.header.w + 0.0001,
-          difference,
-        );
-        color = mix(original, mix(original, repaired, defect), effect.p0.x);
+        let repaired = median_cross(uv, effect.header.y, color);
+        let delta = abs(color - repaired);
+        let difference = max(delta.r, max(delta.g, delta.b));
+        let defect = smoothstep(effect.header.z, effect.header.z + max(effect.header.w, 0.0001), difference);
+        color = mix(color, repaired, defect * effect.p0.x);
       }
       case 142u: {
-        let offset = vec2f(effect.header.y) / resolution;
-        let sample_a = textureSample(hdr_scene, linear_sampler, uv + vec2f(offset.x, 0.0)).rgb;
-        let sample_b = textureSample(hdr_scene, linear_sampler, uv - vec2f(offset.x, 0.0)).rgb;
-        let sample_c = textureSample(hdr_scene, linear_sampler, uv + vec2f(0.0, offset.y)).rgb;
-        let sample_d = textureSample(hdr_scene, linear_sampler, uv - vec2f(0.0, offset.y)).rgb;
-        let median_color = vec3f(
-          median5(color.r, sample_a.r, sample_b.r, sample_c.r, sample_d.r),
-          median5(color.g, sample_a.g, sample_b.g, sample_c.g, sample_d.g),
-          median5(color.b, sample_a.b, sample_b.b, sample_c.b, sample_d.b),
-        );
-        color = mix(color, median_color, effect.header.z);
+        color = mix(color, median_cross(uv, effect.header.y, color), effect.header.z);
       }
       case 143u: {
         let noise_position = floor(input.position.xy / max(effect.header.w, 0.25));
@@ -70,31 +56,17 @@
         }
       }
       case 144u: {
-        let noise_position = floor(input.position.xy / max(effect.header.w, 0.25));
-        let seed = vec2f(effect.p0.x);
-        let hue_noise = (hash(noise_position + seed) - 0.5) * effect.header.y;
-        let lightness_noise = (hash(noise_position + seed + vec2f(31.7)) - 0.5) * effect.header.z;
-        let saturation_noise = (hash(noise_position + seed + vec2f(83.1)) - 0.5) * effect.header.w;
-        let hue_amount = clamp(abs(hue_noise) / 3.14159265, 0.0, 1.0);
-        let hue_shifted = select(
-          mix(color, color.brg, hue_amount),
-          mix(color, color.gbr, hue_amount),
-          hue_noise >= 0.0,
-        );
-        let level = luminance(hue_shifted);
-        color = mix(vec3f(level), hue_shifted, max(0.0, 1.0 + saturation_noise));
-        color += lightness_noise;
+        let cell = floor(input.position.xy / max(effect.p0.x, 0.25)) + effect.p0.y;
+        let noise = vec3f(hash(cell), hash(cell + 83.1), hash(cell + 31.7)) - 0.5;
+        let offset = noise * effect.header.ywz;
+        color = hsl_rgb(rgb_hsl(color) + offset) + max(color - vec3f(1.0), vec3f(0.0));
       }
       case 145u: {
-        let noise_position = floor(input.position.xy / max(effect.header.w, 0.25));
-        let temporal_seed = floor(effect.p0.x * effect_time * 24.0) + effect.p0.y;
-        let mono_noise = hash(noise_position + vec2f(temporal_seed)) - 0.5;
-        let chroma_noise = vec3f(
-          mono_noise,
-          hash(noise_position + vec2f(temporal_seed + 37.0)) - 0.5,
-          hash(noise_position + vec2f(temporal_seed + 91.0)) - 0.5,
-        );
-        color += mix(vec3f(mono_noise), chroma_noise, effect.header.z) * effect.header.y;
+        let seed = floor(effect.p0.x * effect_time * 24.0) + effect.p0.y;
+        let cell = floor(input.position.xy / max(effect.header.w, 0.25)) + seed;
+        let noise = vec3f(hash(cell + 37.0), hash(cell + 91.0), hash(cell)) - 0.5;
+        let offset = noise * effect.header.y * vec3f(6.2831853 * effect.header.z, effect.header.z, 1.0);
+        color = hsl_rgb(rgb_hsl(color) + offset) + max(color - vec3f(1.0), vec3f(0.0));
       }
       case 146u: {
         let original = color;
@@ -108,8 +80,8 @@
         color = mix(original, low_frequency, grain_weight * effect.p0.x);
       }
       case 147u: {
-        let noise_position = input.position.xy / max(effect.header.w, 1.0)
-          + vec2f(effect.p0.x + effect_time * 0.08);
+        let noise_position = input.position.xy / max(effect.p0.x, 1.0)
+          + vec2f(effect.p0.y + effect_time * 0.08);
         var turbulence = fractal_noise(noise_position);
         if effect.header.y > 0.5 && effect.header.y < 1.5 {
           turbulence = abs(turbulence * 2.0 - 1.0);
@@ -119,16 +91,16 @@
         turbulence = clamp((turbulence - 0.5) * effect.header.z + 0.5 + effect.header.w, 0.0, 1.0);
         let generated = vec3f(turbulence);
         var blended = generated;
-        if effect.p0.z > 0.5 && effect.p0.z < 1.5 {
+        if effect.p0.w > 0.5 && effect.p0.w < 1.5 {
           blended = select(
             2.0 * color * generated,
             vec3f(1.0) - 2.0 * (vec3f(1.0) - color) * (vec3f(1.0) - generated),
             color >= vec3f(0.5),
           );
-        } else if effect.p0.z > 1.5 && effect.p0.z < 2.5 {
+        } else if effect.p0.w > 1.5 && effect.p0.w < 2.5 {
           blended = color + generated;
-        } else if effect.p0.z > 2.5 {
+        } else if effect.p0.w > 2.5 {
           blended = color * generated;
         }
-        color = mix(color, blended, effect.p0.y);
+        color = mix(color, blended, effect.p0.z);
       }

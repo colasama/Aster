@@ -1,13 +1,10 @@
 
       case 188u: {
-        let cdl_original = color;
-        let cdl_slope = effect.header.yzw;
-        let cdl_offset = effect.p0.xyz;
-        let cdl_power = vec3f(effect.p0.w, effect.p1.x, effect.p1.y);
-        var cdl_graded = pow(max(color * cdl_slope + cdl_offset, vec3f(0.0)), vec3f(1.0) / max(cdl_power, vec3f(0.01)));
-        let cdl_level = luminance(cdl_graded);
-        cdl_graded = mix(vec3f(cdl_level), cdl_graded, effect.p1.z);
-        color = mix(cdl_original, cdl_graded, 1.0);
+        let slope_offset = max(color * effect.header.yzw + effect.p0.xyz, vec3f(0.0));
+        let power = max(vec3f(effect.p0.w, effect.p1.xy), vec3f(0.01));
+        color = slope_offset;
+        if any(power != vec3f(1.0)) { color = pow(color, power); }
+        color = mix(vec3f(luminance(color)), color, effect.p1.z);
       }
       case 189u: {
         let lgg_lift = effect.header.yzw;
@@ -30,16 +27,13 @@
       }
       case 191u: {
         let secondary_level = luminance(color);
-        let secondary_chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
-        let secondary_direction = normalize(max(color, vec3f(0.0)) + vec3f(0.0001));
-        let secondary_reference = normalize(hue_color(effect.header.y) + vec3f(0.0001));
-        let secondary_distance = length(secondary_direction - secondary_reference);
-        let secondary_limit = max(effect.header.z / 3.14159265, 0.001);
+        let hsl = rgb_hsl(color);
+        let secondary_chroma = hsl.y;
+        let secondary_distance = hue_distance(hsl.x, effect.header.y);
+        let secondary_limit = abs(effect.header.z);
         let secondary_softness = max(effect.p0.w, 0.0001);
         let hue_key = 1.0 - smoothstep(
-          secondary_limit,
-          secondary_limit + secondary_softness,
-          secondary_distance,
+          secondary_limit, secondary_limit + secondary_softness, secondary_distance,
         );
         let saturation_key = smoothstep(
           effect.header.w - secondary_softness,
@@ -61,43 +55,38 @@
         ));
         var qualification = hue_key * saturation_key * luminance_key;
         qualification = select(qualification, 1.0 - qualification, effect.p1.w > 0.5);
-        let hue_axis = vec3f(0.57735027);
-        let hue_cosine = cos(effect.p1.x);
-        let hue_sine = sin(effect.p1.x);
-        let hue_rotated = color * hue_cosine
-          + cross(hue_axis, color) * hue_sine
-          + hue_axis * dot(hue_axis, color) * (1.0 - hue_cosine);
-        let rotated_level = luminance(hue_rotated);
-        let secondary_corrected = mix(vec3f(rotated_level), hue_rotated, effect.p1.y)
-          + vec3f(effect.p1.z);
+        let adjusted = vec3f(hsl.x + effect.p1.x, hsl.y * effect.p1.y, hsl.z + effect.p1.z);
+        let secondary_corrected = hsl_rgb(adjusted) + max(color - vec3f(1.0), vec3f(0.0));
         color = mix(color, secondary_corrected, qualification);
       }
       case 192u: {
-        let recovery_original = color;
-        let recovery_peak = max(color.r, max(color.g, color.b));
-        let recovery_excess = max(recovery_peak - effect.header.y, 0.0);
-        let recovery_level = effect.header.y
-          + recovery_excess / (1.0 + recovery_excess * effect.header.w);
-        var recovery_color = color * recovery_level / max(recovery_peak, 0.0001);
-        let recovery_luminance = luminance(recovery_color);
-        recovery_color = mix(vec3f(recovery_luminance), recovery_color, effect.p0.x);
-        color = mix(recovery_original, recovery_color, effect.header.z * effect.p0.y);
+        let peak = max(color.r, max(color.g, color.b));
+        if peak > effect.header.y {
+          let excess = peak - effect.header.y;
+          let rolloff = excess / (1.0 + excess * effect.header.w);
+          let mapped = color * ((effect.header.y + rolloff) / max(peak, 0.000001));
+          let saturation = mix(1.0, effect.p0.x, 1.0 - rolloff / excess);
+          let recovered = mix(vec3f(luminance(mapped)), mapped, saturation);
+          color = mix(color, recovered, effect.header.z * effect.p0.y);
+        }
       }
       case 193u: {
-        let gamut_original = color;
-        let gamut_level = luminance(color);
-        let gamut_chroma = color - vec3f(gamut_level);
-        let gamut_magnitude = max(abs(gamut_chroma.r), max(abs(gamut_chroma.g), abs(gamut_chroma.b)));
-        let gamut_excess = max(gamut_magnitude - effect.header.y, 0.0);
-        let gamut_compressed = effect.header.y + gamut_excess / (
-          1.0 + pow(gamut_excess / max(effect.header.z, 0.0001), effect.header.w)
-        );
-        let gamut_scale = select(1.0, gamut_compressed / max(gamut_magnitude, 0.0001), gamut_excess > 0.0);
-        var gamut_color = max(vec3f(gamut_level) + gamut_chroma * gamut_scale, vec3f(0.0));
-        if effect.p0.x > 0.5 {
-          gamut_color += vec3f(gamut_level - luminance(gamut_color));
+        let level = luminance(color);
+        let chroma = color - vec3f(level);
+        let peak = max(abs(chroma.r), max(abs(chroma.g), abs(chroma.b)));
+        let knee = min(effect.header.y, effect.header.z);
+        if peak > knee {
+          let span = max(effect.header.z - knee, 0.00001);
+          let excess = peak - knee;
+          let power = max(effect.header.w, 0.1);
+          // Reciprocal branches avoid overflow while preserving a monotone shoulder.
+          let ratio = min(span, excess) / max(span, excess);
+          let compressed = knee + min(span, excess) / pow(1.0 + pow(ratio, power), 1.0 / power);
+          let scale = compressed / peak;
+          let anchor = select(0.0, level, effect.p0.x > 0.5);
+          let result = vec3f(anchor) + (color - anchor) * scale;
+          color = mix(color, max(result, vec3f(0.0)), effect.p0.y);
         }
-        color = mix(gamut_original, max(gamut_color, vec3f(0.0)), effect.p0.y);
       }
       case 194u: {
         let false_luminance = max(luminance(color), 0.000001);

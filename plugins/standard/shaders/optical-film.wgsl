@@ -1,36 +1,79 @@
       case 101u: {
-        let blur_radius = effect.header.y * select(1.0, 0.72, effect.header.z > 0.5);
-        color = sample_blur(uv, blur_radius);
+        let radius = effect.header.y;
+        if radius > 0.0 {
+          var blurred: vec4f;
+          if effect.header.z > 0.5 {
+            // Approximate repeated diagonal passes by adding their variances.
+            // The pyramid provides the low-frequency input for the last four taps.
+            let passes = clamp(round(effect.header.w), 1.0, 12.0);
+            let spread = radius * 0.72 * sqrt(passes * 0.25);
+            let offset = vec2f(spread * 0.5) / resolution;
+            let diagonal = vec2f(offset.x, -offset.y);
+            if spread <= 2.0 {
+              blurred = (textureSampleLevel(hdr_scene, linear_sampler, uv + offset, 0.0)
+                + textureSampleLevel(hdr_scene, linear_sampler, uv - offset, 0.0)
+                + textureSampleLevel(hdr_scene, linear_sampler, uv + diagonal, 0.0)
+                + textureSampleLevel(hdr_scene, linear_sampler, uv - diagonal, 0.0)) * 0.25;
+            } else {
+              let lod = clamp(log2(min(spread, radius * 0.72) / 3.0), 0.0, settings.program.z);
+              blurred = (textureSampleLevel(blur_scene, linear_sampler, uv + offset, lod)
+                + textureSampleLevel(blur_scene, linear_sampler, uv - offset, lod)
+                + textureSampleLevel(blur_scene, linear_sampler, uv + diagonal, lod)
+                + textureSampleLevel(blur_scene, linear_sampler, uv - diagonal, lod)) * 0.25;
+            }
+          } else {
+            blurred = sample_blur_rgba(uv, radius);
+            if effect.header.w < 0.5 {
+              // Approximate the Gaussian integral over the finite frame for a transparent border.
+              let distance = vec4f(uv, vec2f(1.0) - uv) * resolution.xyxy;
+              let coverage = 1.0 / (1.0 + exp(distance * (-2.65 / radius)));
+              let extent = max(coverage.xy + coverage.zw - vec2f(1.0), vec2f(0.0));
+              blurred *= extent.x * extent.y;
+            }
+          }
+          color = straight_rgb(blurred);
+          alpha = blurred.a;
+        }
       }
       case 102u: {
-        var generated: vec3f;
-        if settings.program.w > 0.5 {
-          // The masked chain already holds blur(bright-pass), so the halo
-          // placement and falloff are exact rather than reconstructed.
-          generated = sample_masked_blur(uv, effect.header.z) * effect.header.w;
+        let radius = max(effect.header.z, 0.0);
+        var halo: vec3f;
+        if settings.program.w > 0.5 && radius > 0.0 {
+          halo = sample_masked_blur(uv, radius);
+          if effect.p0.y != 0.0 {
+            let direction = vec2f(max(effect.p0.y, 0.0), max(-effect.p0.y, 0.0));
+            let step_uv = direction * radius / resolution;
+            let near = sample_masked_blur(uv - step_uv, radius) + sample_masked_blur(uv + step_uv, radius);
+            let far = sample_masked_blur(uv - 2.0 * step_uv, radius) + sample_masked_blur(uv + 2.0 * step_uv, radius);
+            halo = (halo * 6.0 + near * 4.0 + far) * 0.0625;
+          }
         } else {
-          let blurred_glow = sample_blur(uv, effect.header.z);
-          let glow_level = luminance(blurred_glow);
-          let highlight = max(glow_level - effect.header.y, 0.0) / max(glow_level, 0.0001);
-          generated = blurred_glow * highlight * effect.header.w;
+          let source = sample_blur_rgba(uv, radius);
+          let level = luminance(source.rgb);
+          halo = source.rgb * max(level - effect.header.y, 0.0) / max(level, 0.0001);
         }
-        if effect.p0.x < 0.5 {
-          color += generated;
-        } else if effect.p0.x < 1.5 {
-          color = generated + color * (1.0 - clamp(luminance(generated), 0.0, 1.0));
+        halo *= effect.header.w;
+        let coverage = clamp(max(halo.r, max(halo.g, halo.b)), 0.0, 1.0);
+        var result = color * alpha;
+        if effect.p0.x < 1.5 {
+          result += halo * select(1.0, 1.0 - alpha, effect.p0.x > 0.5);
+          alpha += coverage * (1.0 - alpha);
         } else {
-          color = generated;
+          result = halo;
+          alpha = coverage;
         }
+        color = straight_rgb(vec4f(result, alpha));
       }
       case 103u: {
-        let radial = pow(clamp(length(uv - vec2f(0.5)) * 1.414214, 0.0, 1.0), max(effect.header.w, 0.01));
-        let direction = vec2f(cos(effect.header.z), sin(effect.header.z));
-        let offset = direction * effect.header.y * radial / resolution;
-        color = vec3f(
-          textureSample(hdr_scene, linear_sampler, uv + offset).r,
-          color.g,
-          textureSample(hdr_scene, linear_sampler, uv - offset).b,
-        );
+        if effect.header.y != 0.0 {
+          let radial = length((uv - vec2f(0.5)) * resolution) * 2.0 / length(resolution);
+          var falloff = 1.0;
+          if effect.header.w > 0.0 { falloff = pow(min(radial, 1.0), effect.header.w); }
+          let direction = vec2f(cos(effect.header.z), sin(effect.header.z));
+          let offset = direction * effect.header.y * falloff / resolution;
+          color.r = straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, uv + offset, 0.0)).r;
+          color.b = straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, uv - offset, 0.0)).b;
+        }
       }
       case 104u: {
         color *= exp2(effect.header.w);
@@ -48,36 +91,49 @@
         color = mix(vec3f(level), color, saturation);
         color = pow(max(color, vec3f(0.0)), vec3f(1.0 / max(effect.p1.y, 0.01)));
         color = mix(color, vec3f(level * 0.75 + 0.08), effect.p1.w);
-        let centered = uv * 2.0 - vec2f(1.0);
-        let vignette = smoothstep(1.2, 0.18, dot(centered, centered));
-        color *= mix(1.0 - effect.p2.x, 1.0, vignette);
-        color += (hash(input.position.xy + vec2f(effect_time * 91.7)) - 0.5) * effect.p2.y;
-        let bloom_sample = sample_blur(uv, max(effect.p2.z * 18.0, 0.5));
-        let bloom_level = luminance(bloom_sample);
-        color += bloom_sample * max(bloom_level - 0.68, 0.0) * effect.p2.z;
+        if effect.p2.x != 0.0 {
+          let centered = uv * 2.0 - vec2f(1.0);
+          color *= 1.0 - effect.p2.x * smoothstep(0.18, 1.2, dot(centered, centered));
+        }
+        if effect.p2.y != 0.0 {
+          color += (hash(input.position.xy + vec2f(effect_time * 91.7)) - 0.5) * effect.p2.y;
+        }
+        if effect.p2.z > 0.0 {
+          let bloom_sample = sample_blur_rgba(uv, max(effect.p2.z * 18.0, 0.5)).rgb;
+          let bloom_level = luminance(bloom_sample);
+          color += bloom_sample * max(bloom_level - 0.68, 0.0) * effect.p2.z;
+        }
       }
       case 105u: {
         let strength = effect.header.z;
-        let weave = vec2f(
-          sin(effect_time * 17.0),
-          cos(effect_time * 13.0),
-        ) * effect.p0.y / resolution;
-        let woven = textureSample(hdr_scene, linear_sampler, uv + weave).rgb;
-        color = mix(color, woven, smoothstep(0.0, 0.25, effect.p0.y));
-        if effect.header.y > 0.5 && effect.header.y < 1.5 {
-          color *= vec3f(1.18, 1.03, 0.86);
-          color = mix(vec3f(luminance(color)), color, 1.0 + 0.05 * strength);
-        } else if effect.header.y > 1.5 && effect.header.y < 2.5 {
-          color = (color - vec3f(0.45)) * (1.0 + 0.18 * strength) + vec3f(0.45);
-          color = mix(vec3f(luminance(color)), color, 1.0 + 0.18 * strength);
-        } else if effect.header.y > 2.5 {
-          color = (color - vec3f(0.38)) * (1.0 + 0.24 * strength) + vec3f(0.38);
-          color = mix(vec3f(luminance(color)), color, max(0.0, 1.0 - 0.35 * strength));
-        } else {
-          color = color / (color + vec3f(0.28 / max(strength, 0.05)));
+        if strength > 0.0 {
+          var stock = color;
+          if effect.p0.y > 0.0 {
+            let weave = vec2f(sin(effect_time * 17.0), cos(effect_time * 13.0)) * effect.p0.y / resolution;
+            let woven = textureSampleLevel(hdr_scene, linear_sampler, uv + weave, 0.0);
+            stock = straight_rgb(woven);
+            alpha = mix(alpha, woven.a, min(strength, 1.0));
+          }
+          if effect.header.y < 0.5 {
+            stock = stock / (stock + vec3f(0.28));
+          } else if effect.header.y < 1.5 {
+            stock *= vec3f(1.18, 1.03, 0.86);
+            stock = mix(vec3f(luminance(stock)), stock, 1.05);
+          } else if effect.header.y < 2.5 {
+            stock = (stock - vec3f(0.45)) * 1.18 + vec3f(0.45);
+            stock = mix(vec3f(luminance(stock)), stock, 1.18);
+          } else {
+            stock = (stock - vec3f(0.38)) * 1.24 + vec3f(0.38);
+            stock = mix(vec3f(luminance(stock)), stock, 0.65);
+          }
+          if effect.header.w != 0.0 {
+            stock += (hash(input.position.yx + vec2f(effect_time * 127.0)) - 0.5) * effect.header.w;
+          }
+          if effect.p0.x > 0.0 {
+            let halation = sample_blur_rgba(uv, max(effect.p0.x * 28.0, 0.5)).rgb;
+            stock += vec3f(halation.r, halation.g * 0.25, 0.0)
+              * max(luminance(halation) - 0.72, 0.0) * effect.p0.x;
+          }
+          color = mix(color, stock, strength);
         }
-        color += (hash(input.position.yx + vec2f(effect_time * 127.0)) - 0.5) * effect.header.w * strength;
-        let halation = sample_blur(uv, max(effect.p0.x * 28.0, 0.5));
-        color += vec3f(halation.r, halation.g * 0.25, 0.0)
-          * max(luminance(halation) - 0.72, 0.0) * effect.p0.x * strength;
       }

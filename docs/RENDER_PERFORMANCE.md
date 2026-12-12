@@ -4,6 +4,24 @@
 VideoToolbox input for export. The prototype accelerated 1080p cache replay by 5.48–6.17×
 across the three scene medians. No measured path demonstrated 100× end-to-end speedup.
 
+## Isolating a bundled effect
+
+Use identical input pixels, parameters, time, target format and resolution for each revision.
+Record a single layer through the production pipeline, including its required pyramid draws.
+Measure preparation separately from steady-state work. A fresh variant slot per effect measures
+an isolated kernel. Repeat with the full shader and compare linear RGBA readbacks to test the
+fallback. A mixed project can exhaust its variant budget and can require additional draws for
+dependent effects. Measure those projects separately using the end-to-end commands below.
+
+When both timestamp features are unavailable, warm up three frames, then time submission through
+device completion for four encoded draws of the whole layer and divide by four. Collect 17 batches
+per round in four shuffled rounds, reversing the revision order in alternate rounds. Report the
+median and 95th percentile of the 68 batch means and the old median divided by the new median.
+This interval includes queue and wait overhead. It excludes CPU encoding, compilation, uploads,
+readback and export. Keep the order and individual samples with the results. Check the activation
+of neutral defaults and disclose any non-default inputs. Compare alpha boundaries, fine detail,
+HDR highlights and colored regions as well as elapsed time.
+
 ## Reproduce
 
 Run from the repository root with the packaged FFmpeg and FFprobe under `build/ffmpeg`.

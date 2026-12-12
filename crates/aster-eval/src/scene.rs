@@ -101,6 +101,9 @@ pub struct EvaluatedSceneLayer {
     pub source_composition_id: String,
     pub transform: EvaluatedTransform,
     pub local_time: f64,
+    // A flattened child still samples its motion in the source composition's axes.
+    #[serde(skip)]
+    motion_axes: Option<[[f64; 2]; 2]>,
     pub instance_id: String,
     pub resource_instance_id: String,
     pub selection_id: String,

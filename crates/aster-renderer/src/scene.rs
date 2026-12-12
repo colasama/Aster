@@ -215,6 +215,7 @@ impl ScenePipelines {
             (
                 targets.input.create_view(&Default::default()),
                 targets.depth.create_view(&Default::default()),
+                targets.output.create_view(&Default::default()),
             )
         });
         let mut index = 0;
@@ -299,8 +300,16 @@ impl ScenePipelines {
                     let views = layer_views
                         .as_ref()
                         .ok_or_else(|| RenderError::Invalid("layer targets absent".into()))?;
+                    let plan = frame
+                        .layers
+                        .get(effect_blob_index)
+                        .ok_or_else(|| RenderError::Invalid("layer program absent".into()))?;
                     (
-                        &views.0,
+                        if plan.stages.len().is_multiple_of(2) {
+                            &views.2
+                        } else {
+                            &views.0
+                        },
                         &views.1,
                         [0.0, 0.0, 0.0, 0.0, 1.0],
                         RootLoadOp::Clear,

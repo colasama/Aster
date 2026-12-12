@@ -29,6 +29,7 @@ impl PyramidLevels {
         }
         let mut blur_radius = 0.0_f32;
         let mut glow_radius = 0.0_f32;
+        let mut samples_blur = false;
         for operation in operations.chunks_exact(64) {
             let mut lanes = [0.0_f32; 16];
             for (value, bytes) in lanes.iter_mut().zip(operation.chunks_exact(4)) {
@@ -44,8 +45,11 @@ impl PyramidLevels {
                 };
             }
             let (radius, glow) = aster_effects::Opcode::radii(&lanes);
+            if aster_effects::Opcode::samples_pyramid(&lanes, radius) {
+                samples_blur = true;
+                blur_radius = blur_radius.max(radius);
+            }
             glow_radius = glow_radius.max(glow);
-            blur_radius = blur_radius.max(radius);
         }
         let count = |enabled: bool, radius: f32| {
             if !enabled {
@@ -60,7 +64,7 @@ impl PyramidLevels {
             }
         };
         Self {
-            blur: count(uses_blur, blur_radius),
+            blur: count(uses_blur && samples_blur, blur_radius),
             glow: count(uses_glow, glow_radius),
         }
     }

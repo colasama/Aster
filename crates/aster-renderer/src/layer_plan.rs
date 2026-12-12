@@ -12,6 +12,8 @@ pub(crate) struct LayerPlan {
     pub lut: Option<aster_render_ir::ResourceHash>,
     pub uniforms: Vec<u8>,
     pub operations: Vec<u8>,
+    pub stages: Vec<crate::layer_stage::LayerStage>,
+    pub codes: Option<Vec<u32>>,
     pub composite: EffectComposite,
     pub pyramids: crate::pyramid_levels::PyramidLevels,
     pub glow_threshold: f32,
@@ -141,6 +143,11 @@ impl LayerPlan {
                 EffectBlendMode::Difference => 11,
                 EffectBlendMode::Exclusion => 12,
             };
+            let stages = crate::layer_stage::LayerStage::split(
+                root.metadata.header.render_target,
+                &operations,
+                &uniforms,
+            )?;
             if layers
                 .insert(
                     original.blob_index,
@@ -148,13 +155,13 @@ impl LayerPlan {
                         blend,
                         lut: uses_lut.then(|| lut_hash.clone()),
                         uniforms,
-                        pyramids: crate::pyramid_levels::PyramidLevels::for_program(
-                            root.metadata.header.render_target,
-                            &operations,
-                            effect.uses_blur,
-                            effect.uses_glow,
+                        pyramids: stages.iter().fold(
+                            crate::pyramid_levels::PyramidLevels::default(),
+                            |levels, stage| levels.union(stage.pyramids),
                         ),
+                        codes: crate::output::effect_variants::EffectProgram::codes(&operations),
                         operations,
+                        stages,
                         composite: route.composite.clone(),
                         glow_threshold: f64::from_le_bytes(
                             bytes[4192..4200]

@@ -40,7 +40,7 @@ export const STYLIZE_BASIC_EFFECTS: EffectDefinition[] = [
     type: "mosaic",
     name: "Mosaic",
     category: "Stylize",
-    description: "GPU pixelation with sharp colors.",
+    description: "Use the center color or average four quadrants of each block.",
     execution: "fused-pixel",
     parameters: [
       number("blocksX", "Horizontal Blocks", 64, 1, 2000, 1),

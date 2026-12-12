@@ -90,27 +90,35 @@
         color = mix(color, phosphor_color, effect.p0.y);
       }
       case 258u: {
-        let sort_direction = vec2f(cos(effect.header.w), sin(effect.header.w));
-        let sort_step = sort_direction * effect.header.z / 4.0 / resolution;
-        var sort_samples = array<vec3f, 5>(
-          textureSample(hdr_scene, linear_sampler, uv - sort_step * 2.0).rgb,
-          textureSample(hdr_scene, linear_sampler, uv - sort_step).rgb,
-          color,
-          textureSample(hdr_scene, linear_sampler, uv + sort_step).rgb,
-          textureSample(hdr_scene, linear_sampler, uv + sort_step * 2.0).rgb,
-        );
-        for (var sort_pass = 0u; sort_pass < 4u; sort_pass += 1u) {
-          for (var sort_index = 0u; sort_index < (4u - sort_pass); sort_index += 1u) {
-            let sort_a = luminance(sort_samples[sort_index]);
-            let sort_b = luminance(sort_samples[sort_index + 1u]);
-            let sort_swap = select((sort_a > sort_b), (sort_a < sort_b), effect.p0.x > 0.5);
-            if sort_swap {
-              let sort_temporary = sort_samples[sort_index];
-              sort_samples[sort_index] = sort_samples[sort_index + 1u];
-              sort_samples[sort_index + 1u] = sort_temporary;
-            }
-          }
+        let threshold = effect.header.y;
+        if luminance(color) >= threshold && effect.p0.y > 0.0 {
+          let direction = vec2f(cos(effect.header.w), sin(effect.header.w));
+          let span = max(effect.header.z, 1.0);
+          let index = floor(fract(dot(input.position.xy, direction) / span) * 5.0);
+          let stride = direction * span * 0.2 / resolution;
+          let start = uv - index * stride;
+          let reverse = effect.p0.x > 0.5;
+          var a = sort_sample(straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, start, 0.0)), threshold, reverse);
+          var b = sort_sample(straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, start + stride, 0.0)), threshold, reverse);
+          var c = sort_sample(straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, start + 2.0 * stride, 0.0)), threshold, reverse);
+          var d = sort_sample(straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, start + 3.0 * stride, 0.0)), threshold, reverse);
+          var e = sort_sample(straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, start + 4.0 * stride, 0.0)), threshold, reverse);
+          let preceding = vec4f(index) > vec4f(0.0, 1.0, 2.0, 3.0);
+          let valid = vec4f(a.w, b.w, c.w, d.w) < vec4f(1e10);
+          let rank = dot(select(vec4f(0.0), vec4f(1.0), preceding & valid), vec4f(1.0));
+          // Fixed five-element sorting network. Unqualified pixels stay in place.
+          order_samples(&a, &b);
+          order_samples(&d, &e);
+          order_samples(&c, &e);
+          order_samples(&c, &d);
+          order_samples(&b, &e);
+          order_samples(&a, &d);
+          order_samples(&a, &c);
+          order_samples(&b, &d);
+          order_samples(&b, &c);
+          let low = select(a, b, rank > 0.0);
+          let high = select(d, e, rank > 3.0);
+          let result = select(select(low, c, rank > 1.0), high, rank > 2.0);
+          if result.w < 1e10 { color = mix(color, result.rgb, effect.p0.y); }
         }
-        let sort_selection = step(effect.header.y, luminance(color));
-        color = mix(color, sort_samples[2], sort_selection * effect.p0.y);
       }

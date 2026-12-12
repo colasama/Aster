@@ -21,6 +21,21 @@ The pack owns opcode validation, sampling bounds, specialization and clock depen
 Its WGSL manifest imports the shared display helper and passes through the same Naga validation
 as host shaders. The browser loads only the host shader manifest.
 
+The bundled `Frame` can sample an animated value at an offset in seconds, provide the composition
+frame duration, report a held local time and evaluate a relative displacement in render pixels.
+Hosts without a scene default to current values, 1/60 second, no held time and zero displacement.
+These callbacks do not extend the installable WGSL ABI. The scene evaluator samples keyframes
+and expressions at the requested time, including for out-of-order seeks. A held clock is packed
+with opcode 30 so a fractional frame rate is never quantized twice. Echo and Motion Trails
+reproject the current image along three segments of sampled translation. They cannot reconstruct
+historical video frames, occluded pixels, rotation or deformation.
+
+Keep `Opcode::reads_source`, `uses_blur`, `radii`, `samples_pyramid` and `depends_on_time` in sync
+with shader changes. The renderer uses these declarations to separate dependent passes, bound
+temporary textures and decide whether a layer may be reused across times. A mask and its operation
+stay in the same draw. Layer samplers read linear premultiplied RGBA. Unpremultiply after filtering
+when a kernel needs straight RGB.
+
 This pack ships with the binary. The plugin manager and safe mode govern separately installed
 packages. Project files cannot supply Rust code or replace the bundled opcode table.
 

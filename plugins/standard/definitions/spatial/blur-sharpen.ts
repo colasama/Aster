@@ -19,7 +19,7 @@ export const BLUR_SHARPEN_EFFECTS: EffectDefinition[] = [
     type: "cross-blur",
     name: "Cross Blur",
     category: "Blur & Sharpen",
-    description: "Fast separable cross-kernel blur with independent horizontal and vertical radii.",
+    description: "Fast cross-kernel blur with independent horizontal and vertical radii.",
     execution: "fused-pixel",
     parameters: [
       number("horizontal", "Horizontal Radius", 18, 0, 1000, 0.5, "px"),
@@ -44,7 +44,8 @@ export const BLUR_SHARPEN_EFFECTS: EffectDefinition[] = [
     type: "vector-blur",
     name: "CC Vector Blur",
     category: "Blur & Sharpen",
-    description: "Blur along the local gradient field derived from a selected source channel.",
+    description:
+      "Blur along contours of the local gradient field derived from a selected source channel.",
     execution: "multi-pass",
     parameters: [
       number("amount", "Amount", 24, -500, 500, 0.5, "px"),

@@ -1,21 +1,11 @@
 
       case 204u: {
-        let shift_original_alpha = alpha;
-        let shift_channels = array<f32, 7>(
-          color.r,
-          color.g,
-          color.b,
-          luminance(color),
-          alpha,
-          1.0,
-          0.0,
-        );
-        var shift_alpha = shift_channels[u32(clamp(effect.header.y, 0.0, 6.0))];
-        shift_alpha = select(shift_alpha, 1.0 - shift_alpha, effect.header.z > 0.5);
-        alpha = mix(alpha, shift_alpha, effect.p0.x);
+        let source = matte_channel(color, alpha, effect.header.y);
+        let shifted = clamp(select(source, 1.0 - source, effect.header.z > 0.5), 0.0, 1.0);
         if effect.header.w < 0.5 {
-          color *= alpha / max(shift_original_alpha, 0.0001);
+          color *= mix(1.0, shifted / max(alpha, 0.0001), effect.p0.x);
         }
+        alpha = mix(alpha, shifted, effect.p0.x);
       }
       case 205u: {
         let combine_original = color;
@@ -23,8 +13,8 @@
           let combine_luminance = luminance(color);
           color = vec3f(
             combine_luminance,
-            (color.b - combine_luminance) * 0.5389 + 0.5,
-            (color.r - combine_luminance) * 0.6350 + 0.5,
+            (color.b - combine_luminance) / 1.8556 + 0.5,
+            (color.r - combine_luminance) / 1.5748 + 0.5,
           );
         } else if effect.header.y < 1.5 {
           let combine_y = color.r;
@@ -32,7 +22,7 @@
           let combine_cr = color.b - 0.5;
           color = vec3f(
             combine_y + 1.5748 * combine_cr,
-            combine_y - 0.1873 * combine_cb - 0.4681 * combine_cr,
+            combine_y - 0.18732427 * combine_cb - 0.46812427 * combine_cr,
             combine_y + 1.8556 * combine_cb,
           );
         } else {
@@ -42,24 +32,23 @@
         color = mix(combine_original, color, effect.header.z);
       }
       case 206u: {
-        let composite_background_alpha = effect.p0.x;
-        let composite_output_alpha = alpha + composite_background_alpha * (1.0 - alpha);
-        let composite_premultiplied = color * alpha
-          + effect.header.yzw * composite_background_alpha * (1.0 - alpha);
-        color = composite_premultiplied / max(composite_output_alpha, 0.0001);
-        alpha = composite_output_alpha;
+        if effect.p0.x > 0.0 && alpha < 1.0 {
+          let result = style_under(color, alpha, effect.header.yzw, effect.p0.x);
+          color = result.rgb;
+          alpha = result.a;
+        }
       }
       case 207u: {
-        color = mix(color, color * alpha, effect.header.y);
+        color *= mix(1.0, alpha, effect.header.y);
       }
       case 208u: {
-        let unpremultiplied = color / max(alpha, effect.header.y);
-        color = mix(color, unpremultiplied, effect.header.z);
+        let divisor = max(alpha, max(effect.header.y, 0.0001));
+        color *= mix(1.0, 1.0 / divisor, effect.header.z);
       }
       case 209u: {
         let luminance_range = max(effect.header.z - effect.header.y, 0.0001);
         var luminance_matte = clamp((luminance(color) - effect.header.y) / luminance_range, 0.0, 1.0);
-        luminance_matte = pow(luminance_matte, 1.0 / max(effect.header.w, 0.01));
+        luminance_matte = matte_gamma(luminance_matte, effect.header.w);
         luminance_matte = select(luminance_matte, 1.0 - luminance_matte, effect.p0.x > 0.5);
         var combined_matte = luminance_matte;
         if effect.p0.y > 0.5 && effect.p0.y < 1.5 {
@@ -70,49 +59,31 @@
         alpha = mix(alpha, combined_matte, effect.p0.z);
       }
       case 210u: {
-        let matte_channels = array<f32, 7>(
-          color.r,
-          color.g,
-          color.b,
-          luminance(color),
-          alpha,
-          1.0,
-          0.0,
-        );
-        let matte_value = matte_channels[u32(clamp(effect.header.y, 0.0, 6.0))];
-        var selected_matte = smoothstep(
-          effect.header.z - effect.header.w,
-          effect.header.z + effect.header.w + 0.0001,
-          matte_value,
-        );
-        selected_matte = select(selected_matte, 1.0 - selected_matte, effect.p0.x > 0.5);
-        alpha = mix(alpha, selected_matte, effect.p0.y);
+        let value = matte_channel(color, alpha, effect.header.y);
+        let feather = max(0.00001, effect.header.w);
+        let matte = smoothstep(effect.header.z - feather, effect.header.z + feather, value);
+        alpha = mix(alpha, select(matte, 1.0 - matte, effect.p0.x > 0.5), effect.p0.y);
       }
       case 211u: {
-        let clamp_original = color;
-        let clamp_minimum = min(effect.header.y, effect.header.z);
-        let clamp_maximum = max(effect.header.y, effect.header.z);
-        let clamp_knee = max(effect.header.w, 0.0001);
-        if effect.p0.x > 0.5 {
-          let clamp_level = luminance(color);
-          let hard_level = clamp(clamp_level, clamp_minimum, clamp_maximum);
-          let interior = smoothstep(clamp_minimum - clamp_knee, clamp_minimum + clamp_knee, clamp_level)
-            * (1.0 - smoothstep(clamp_maximum - clamp_knee, clamp_maximum + clamp_knee, clamp_level));
-          let limited_level = mix(hard_level, clamp_level, interior);
-          color *= limited_level / max(clamp_level, 0.0001);
-        } else {
-          let hard_color = clamp(color, vec3f(clamp_minimum), vec3f(clamp_maximum));
-          let lower_interior = smoothstep(
-            vec3f(clamp_minimum - clamp_knee),
-            vec3f(clamp_minimum + clamp_knee),
-            color,
-          );
-          let upper_interior = vec3f(1.0) - smoothstep(
-            vec3f(clamp_maximum - clamp_knee),
-            vec3f(clamp_maximum + clamp_knee),
-            color,
-          );
-          color = mix(hard_color, color, lower_interior * upper_interior);
+        let minimum = min(effect.header.y, effect.header.z);
+        let maximum = max(effect.header.y, effect.header.z);
+        let knee = min(effect.header.w, 0.5 * (maximum - minimum));
+        let level = luminance(color);
+        let value = select(color, vec3f(level), effect.p0.x > 0.5);
+        var limited = clamp(value, vec3f(minimum), vec3f(maximum));
+        if knee > 0.0 {
+          // Match the slope of the linear interval at both shoulders.
+          let low = clamp(value - minimum + knee, vec3f(0.0), vec3f(2.0 * knee));
+          let high = clamp(maximum + knee - value, vec3f(0.0), vec3f(2.0 * knee));
+          limited = select(limited, minimum + low * low / (4.0 * knee), value < vec3f(minimum + knee));
+          limited = select(limited, maximum - high * high / (4.0 * knee), value > vec3f(maximum - knee));
         }
-        color = mix(clamp_original, color, effect.p0.y);
+        if effect.p0.x > 0.5 {
+          if level > 0.0001 {
+            limited = color * (limited.x / level);
+          } else {
+            limited = color + (limited.x - level);
+          }
+        }
+        color = mix(color, limited, effect.p0.y);
       }

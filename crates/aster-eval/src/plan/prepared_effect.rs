@@ -42,6 +42,15 @@ impl PreparedEffect {
         tracks: &[EffectTrack],
         input: EffectPreparation,
     ) -> Result<Self, EvaluationError> {
+        Self::prepare_sampled(layer, tracks, input, None)
+    }
+
+    pub(crate) fn prepare_sampled(
+        layer: &Layer,
+        tracks: &[EffectTrack],
+        input: EffectPreparation,
+        sampling: Option<&crate::effects::EffectSampling<'_>>,
+    ) -> Result<Self, EvaluationError> {
         let execution =
             EffectExecutionPlan::build(input.header, layer, &input.instance_id, input.context)?;
         match execution.route {
@@ -51,7 +60,8 @@ impl PreparedEffect {
         }
         let build = || {
             // Adjustment programs may skip without touching an invalid, unused LUT.
-            let program = EffectProgram::compile_slices(&[tracks], input.time, input.pixel_scale)?;
+            let program =
+                EffectProgram::compile_sampled(&[tracks], input.time, input.pixel_scale, sampling)?;
             if matches!(execution.route, EffectExecutionRoute::Adjustment) && program.count == 0 {
                 return Ok(None);
             }

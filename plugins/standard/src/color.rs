@@ -140,6 +140,15 @@ impl Effects {
             frame.value("shadows", 0.0),
             frame.value("midtones", 0.0),
             frame.value("highlights", 0.0),
+            frame.value("redShadows", 0.0),
+            frame.value("greenShadows", 0.0),
+            frame.value("blueShadows", 0.0),
+            frame.value("redMidtones", 0.0),
+            frame.value("greenMidtones", 0.0),
+            frame.value("blueMidtones", 0.0),
+            frame.value("redHighlights", 0.0),
+            frame.value("greenHighlights", 0.0),
+            frame.value("blueHighlights", 0.0),
         ])
     }
 
@@ -182,6 +191,18 @@ impl Effects {
             frame.value("contrast", 1.0),
             frame.value("saturation", 1.0),
             frame.value("gain", 1.0),
+            frame.value("matrix00", 1.0),
+            frame.value("matrix01", 0.0),
+            frame.value("matrix02", 0.0),
+            frame.value("offset0", 0.0),
+            frame.value("matrix10", 0.0),
+            frame.value("matrix11", 1.0),
+            frame.value("matrix12", 0.0),
+            frame.value("offset1", 0.0),
+            frame.value("matrix20", 0.0),
+            frame.value("matrix21", 0.0),
+            frame.value("matrix22", 1.0),
+            frame.value("offset2", 0.0),
         ])
     }
 
@@ -192,6 +213,12 @@ impl Effects {
             frame.value("green", 1.0),
             frame.value("blue", 1.0),
             frame.value("monochrome", 0.0),
+            frame.value("greenToRed", 0.0),
+            frame.value("blueToRed", 0.0),
+            frame.value("redToGreen", 0.0),
+            frame.value("blueToGreen", 0.0),
+            frame.value("redToBlue", 0.0),
+            frame.value("greenToBlue", 0.0),
         ])
     }
 

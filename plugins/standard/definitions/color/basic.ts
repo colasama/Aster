@@ -61,6 +61,11 @@ export const COLOR_BASIC_EFFECTS: EffectDefinition[] = [
       number("shadows", "Shadows", 0, -1, 1, 0.01),
       number("midtones", "Midtones", 0, -1, 1, 0.01),
       number("highlights", "Highlights", 0, -1, 1, 0.01),
+      ...["Red", "Green", "Blue"].flatMap((channel) =>
+        ["Shadows", "Midtones", "Highlights"].map((point) =>
+          number(`${channel.toLowerCase()}${point}`, `${channel} ${point}`, 0, -1, 1, 0.01),
+        ),
+      ),
     ],
   },
   {
@@ -103,12 +108,18 @@ export const COLOR_BASIC_EFFECTS: EffectDefinition[] = [
     type: "color-matrix",
     name: "Color Matrix",
     category: "Channel",
-    description: "Fusible 4×5 color transform.",
+    description: "Apply a three-row RGB matrix with offsets, contrast, saturation, and gain.",
     execution: "fused-pixel",
     parameters: [
       number("contrast", "Contrast", 1, 0, 3, 0.01),
       number("saturation", "Saturation", 1, 0, 3, 0.01),
       number("gain", "Gain", 1, 0, 8, 0.01),
+      ...["Red", "Green", "Blue"].flatMap((out, row) => [
+        ...["Red", "Green", "Blue"].map((input, column) =>
+          number(`matrix${row}${column}`, `${input} → ${out}`, row === column ? 1 : 0, -4, 4, 0.01),
+        ),
+        number(`offset${row}`, `${out} Offset`, 0, -2, 2, 0.01),
+      ]),
     ],
   },
   {
@@ -121,6 +132,12 @@ export const COLOR_BASIC_EFFECTS: EffectDefinition[] = [
       number("red", "Red Gain", 1, -2, 2, 0.01),
       number("green", "Green Gain", 1, -2, 2, 0.01),
       number("blue", "Blue Gain", 1, -2, 2, 0.01),
+      number("greenToRed", "Green → Red", 0, -2, 2, 0.01),
+      number("blueToRed", "Blue → Red", 0, -2, 2, 0.01),
+      number("redToGreen", "Red → Green", 0, -2, 2, 0.01),
+      number("blueToGreen", "Blue → Green", 0, -2, 2, 0.01),
+      number("redToBlue", "Red → Blue", 0, -2, 2, 0.01),
+      number("greenToBlue", "Green → Blue", 0, -2, 2, 0.01),
       toggle("monochrome", "Monochrome", 0),
     ],
   },

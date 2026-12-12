@@ -1,6 +1,9 @@
 mod color;
 mod mask;
 mod program;
+mod sampling;
+pub(crate) use sampling::EffectSampling;
+use sampling::SampledFrame;
 
 use crate::{
     EvaluationError, EvaluationLimits, ExpressionBinding, ExpressionContext, ExpressionLimits,

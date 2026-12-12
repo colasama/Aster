@@ -9,17 +9,13 @@ struct AsterEffectUniforms {
 @group(0) @binding(1) var aster_sampler: sampler;
 @group(0) @binding(2) var<uniform> aster: AsterEffectUniforms;
 
-fn hash(point: vec2f) -> f32 {
-    var state = bitcast<vec2u>(point);
-    state = state ^ (state >> vec2u(15u));
-    state = state * 1664525u + 1013904223u;
-    state.x += state.y * 1664525u;
-    state.y += state.x * 1664525u;
-    state = state ^ (state >> vec2u(16u));
-    state.x += state.y * 1664525u;
-    state.y += state.x * 1664525u;
-    state = state ^ (state >> vec2u(16u));
-    return f32(state.x >> 8u) * (1.0 / 16777216.0);
+// One PCG permutation per display pixel, with a seekable time seed.
+fn grain_value(pixel: vec2f) -> f32 {
+    let index = u32(pixel.y) * u32(aster.resolution.x) + u32(pixel.x);
+    let seed = index ^ bitcast<u32>(aster.time);
+    var state = seed * 747796405u + 2891336453u;
+    state = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return f32(((state >> 22u) ^ state) >> 8u) * (1.0 / 16777216.0);
 }
 
 @fragment
@@ -34,6 +30,10 @@ fn aster_effect(@location(0) uv: vec2f) -> @location(0) vec4f {
     let source = textureSample(aster_source, aster_sampler, sample_uv);
     let scanline = sin(sample_uv.y * aster.resolution.y * 3.14159265);
     let scan = 1.0 - aster.parameters[1].x * (0.5 + 0.5 * scanline);
-    let grain = (hash(sample_uv * aster.resolution + aster.time) - 0.5) * aster.parameters[2].x;
+    var grain = 0.0;
+    if aster.parameters[2].x > 0.0 {
+        grain = (grain_value(uv * aster.resolution) - 0.5)
+            * aster.parameters[2].x * source.a;
+    }
     return vec4f(max(source.rgb * scan + grain, vec3f(0.0)), source.a);
 }

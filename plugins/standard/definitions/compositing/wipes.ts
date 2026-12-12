@@ -1,5 +1,5 @@
 import type { EffectDefinition } from "../../../api";
-import { angle, number, percent } from "../../parameter-builders";
+import { angle, number, percent, toggle } from "../../parameter-builders";
 
 export const COMPOSITING_WIPES_EFFECTS: EffectDefinition[] = [
   {
@@ -28,6 +28,7 @@ export const COMPOSITING_WIPES_EFFECTS: EffectDefinition[] = [
       percent("completion", "Transition Completion", 50),
       angle("startAngle", "Start Angle", 0),
       number("feather", "Feather", 0, 0, 180, 0.1, "°"),
+      toggle("counterClockwise", "Counter Clockwise", 0),
     ],
   },
 ];

@@ -21,5 +21,5 @@ fn paired_fragment_main(input: VertexOutput) -> NativePyramidSeed {
     let weight = max(level - pyramid_parameters.threshold, 0.0) / max(level, 0.0001);
     sum += taps[i].rgb * weight * select(1.0, 4.0, i == 0);
   }
-  return NativePyramidSeed(vec4f(downsample_rgb(taps), 1.0), vec4f(sum / 8.0, 1.0));
+  return NativePyramidSeed(downsample_rgba(taps), vec4f(sum / 8.0, 1.0));
 }

@@ -6,7 +6,7 @@ export const SPATIAL_DISTORT_EFFECTS: EffectDefinition[] = [
     type: "displacement-map",
     name: "Displacement Map",
     category: "Distort",
-    description: "Texture-driven UV displacement.",
+    description: "Displace pixels using a selected channel of the source texture.",
     execution: "fused-pixel",
     parameters: [
       number("horizontal", "Horizontal", 25, -1000, 1000, 0.5, "px"),
@@ -31,7 +31,7 @@ export const SPATIAL_DISTORT_EFFECTS: EffectDefinition[] = [
     type: "wave-warp",
     name: "Wave Warp",
     category: "Distort",
-    description: "Analytic sine, square, and triangle deformation.",
+    description: "Analytic sine, square, triangle, and sawtooth deformation.",
     execution: "fused-pixel",
     parameters: [
       choice("waveType", "Wave Type", ["Sine", "Square", "Triangle", "Sawtooth"]),

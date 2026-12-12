@@ -31,28 +31,36 @@ fn sample_lut_tetrahedral(coordinate: vec3f) -> vec3f {
   let low = vec3u(floor(scaled));
   let high = min(low + vec3u(1u), dimensions - vec3u(1u));
   let fraction = fract(scaled);
-  let c000 = textureLoad(lut_texture, vec3i(low), 0).rgb;
-  let c100 = textureLoad(lut_texture, vec3i(vec3u(high.x, low.y, low.z)), 0).rgb;
-  let c010 = textureLoad(lut_texture, vec3i(vec3u(low.x, high.y, low.z)), 0).rgb;
-  let c001 = textureLoad(lut_texture, vec3i(vec3u(low.x, low.y, high.z)), 0).rgb;
-  let c110 = textureLoad(lut_texture, vec3i(vec3u(high.x, high.y, low.z)), 0).rgb;
-  let c101 = textureLoad(lut_texture, vec3i(vec3u(high.x, low.y, high.z)), 0).rgb;
-  let c011 = textureLoad(lut_texture, vec3i(vec3u(low.x, high.y, high.z)), 0).rgb;
-  let c111 = textureLoad(lut_texture, vec3i(high), 0).rgb;
-  if fraction.x >= fraction.y {
-    if fraction.y >= fraction.z {
-      return c000 + fraction.x * (c100 - c000) + fraction.y * (c110 - c100) + fraction.z * (c111 - c110);
-    }
-    if fraction.x >= fraction.z {
-      return c000 + fraction.x * (c100 - c000) + fraction.z * (c101 - c100) + fraction.y * (c111 - c101);
-    }
-    return c000 + fraction.z * (c001 - c000) + fraction.x * (c101 - c001) + fraction.y * (c111 - c101);
-  }
-  if fraction.x >= fraction.z {
-    return c000 + fraction.y * (c010 - c000) + fraction.x * (c110 - c010) + fraction.z * (c111 - c110);
-  }
-  if fraction.y >= fraction.z {
-    return c000 + fraction.y * (c010 - c000) + fraction.z * (c011 - c010) + fraction.x * (c111 - c011);
-  }
-  return c000 + fraction.z * (c001 - c000) + fraction.y * (c011 - c001) + fraction.x * (c111 - c011);
+  // Choose the two intermediate corners of the enclosing tetrahedron.
+  let largest = max(max(fraction.x, fraction.y), fraction.z);
+  let smallest = min(min(fraction.x, fraction.y), fraction.z);
+  let middle = max(min(fraction.x, fraction.y), min(max(fraction.x, fraction.y), fraction.z));
+  let first = select(low, high, fraction >= vec3f(largest));
+  let second = select(low, high, fraction >= vec3f(middle));
+  let a = textureLoad(lut_texture, vec3i(low), 0).rgb;
+  let b = textureLoad(lut_texture, vec3i(first), 0).rgb;
+  let c = textureLoad(lut_texture, vec3i(second), 0).rgb;
+  let d = textureLoad(lut_texture, vec3i(high), 0).rgb;
+  return a + largest * (b - a) + middle * (c - b) + smallest * (d - c);
+}
+
+fn hue_distance(angle: f32, center: f32) -> f32 {
+  return abs(fract((angle - center) / 6.2831853 + 0.5) - 0.5) * 6.2831853;
+}
+
+fn rgb_hsl(color: vec3f) -> vec3f {
+  let rgb = clamp(color, vec3f(0.0), vec3f(1.0));
+  let high = max(rgb.r, max(rgb.g, rgb.b));
+  let low = min(rgb.r, min(rgb.g, rgb.b));
+  let lightness = (high + low) * 0.5;
+  let saturation = (high - low) / max(1.0 - abs(2.0 * lightness - 1.0), 0.000001);
+  return vec3f(rgb_hue(rgb), saturation, lightness);
+}
+
+fn hsl_rgb(hsl: vec3f) -> vec3f {
+  let phase = fract(vec3f(hsl.x / 6.2831853) + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0));
+  let primary = clamp(abs(phase * 6.0 - vec3f(3.0)) - vec3f(1.0), vec3f(0.0), vec3f(1.0));
+  let lightness = clamp(hsl.z, 0.0, 1.0);
+  let chroma = (1.0 - abs(2.0 * lightness - 1.0)) * clamp(hsl.y, 0.0, 1.0);
+  return lightness + (primary - vec3f(0.5)) * chroma;
 }

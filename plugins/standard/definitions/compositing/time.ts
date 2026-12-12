@@ -6,7 +6,8 @@ export const COMPOSITING_TIME_EFFECTS: EffectDefinition[] = [
     type: "echo",
     name: "Echo",
     category: "Time",
-    description: "Cache-backed temporal echo compositing.",
+    description:
+      "Composite echoes along the sampled layer translation path using the current image.",
     execution: "temporal",
     parameters: [
       number("echoTime", "Echo Time", -0.033, -10, 10, 0.001, "s"),
@@ -27,7 +28,7 @@ export const COMPOSITING_TIME_EFFECTS: EffectDefinition[] = [
     type: "motion-trails",
     name: "Motion Trails",
     category: "Time",
-    description: "Motion-vector-aware temporal trails.",
+    description: "Accumulate a weighted trail along the sampled layer translation path.",
     execution: "temporal",
     parameters: [
       number("samples", "Samples", 12, 2, 64, 1),

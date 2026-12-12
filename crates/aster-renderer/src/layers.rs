@@ -147,67 +147,83 @@ impl LayerPipelines {
         scene: &wgpu::Texture,
     ) -> Result<(), RenderError> {
         let (targets, region) = target;
-        let source = targets.input.create_view(&Default::default());
-        let effected = targets.output.create_view(&Default::default());
+        // Choose the starting attachment by parity so the last pass always writes
+        // targets.output, which the composite and static-layer cache both consume.
+        let (first, second) = if plan.stages.len().is_multiple_of(2) {
+            (&targets.output, &targets.input)
+        } else {
+            (&targets.input, &targets.output)
+        };
         if plan.composite == aster_render_ir::EffectComposite::Replace {
             if plan.operations.is_empty() {
                 return Ok(());
             }
             encoder.copy_texture_to_texture(
                 scene.as_image_copy(),
-                targets.input.raw().as_image_copy(),
+                first.raw().as_image_copy(),
                 scene.size(),
             );
         }
-        let first_level = if plan.pyramids.blur > 0 && plan.pyramids.glow > 0 {
-            let (Some(blur), Some(glow)) = (&targets.blur, &targets.glow) else {
-                return Err(RenderError::Invalid("paired pyramids absent".into()));
+        let mut source = first.create_view(&Default::default());
+        let mut effected = second.create_view(&Default::default());
+        for stage in &plan.stages {
+            let first_level = if stage.pyramids.blur > 0 && stage.pyramids.glow > 0 {
+                let (Some(blur), Some(glow)) = (&targets.blur, &targets.glow) else {
+                    return Err(RenderError::Invalid("paired pyramids absent".into()));
+                };
+                self.pyramids.record_pair(
+                    device,
+                    encoder,
+                    &source,
+                    blur,
+                    glow,
+                    stage.glow_threshold,
+                );
+                1
+            } else {
+                0
             };
-            self.pyramids
-                .record_pair(device, encoder, &source, blur, glow, plan.glow_threshold);
-            1
-        } else {
-            0
-        };
-        if plan.pyramids.blur > 0 {
-            let pyramid = targets
-                .blur
-                .as_ref()
-                .ok_or_else(|| RenderError::Invalid("blur pyramid absent".into()))?;
-            self.pyramids.record(
+            if stage.pyramids.blur > 0 {
+                let pyramid = targets
+                    .blur
+                    .as_ref()
+                    .ok_or_else(|| RenderError::Invalid("blur pyramid absent".into()))?;
+                self.pyramids.record(
+                    device,
+                    encoder,
+                    &source,
+                    pyramid,
+                    first_level..stage.pyramids.blur,
+                    None,
+                );
+            }
+            if stage.pyramids.glow > 0 {
+                let pyramid = targets
+                    .glow
+                    .as_ref()
+                    .ok_or_else(|| RenderError::Invalid("glow pyramid absent".into()))?;
+                self.pyramids.record(
+                    device,
+                    encoder,
+                    &source,
+                    pyramid,
+                    first_level..stage.pyramids.glow,
+                    Some(stage.glow_threshold),
+                );
+            }
+            output.record_layer(
                 device,
                 encoder,
-                &source,
-                pyramid,
-                first_level..plan.pyramids.blur,
-                None,
-            );
+                (plan, stage),
+                (&source, &effected),
+                (
+                    targets.blur.as_ref().map_or(&source, |p| &p.view),
+                    targets.glow.as_ref().map_or(&source, |p| &p.view),
+                ),
+                region,
+            )?;
+            std::mem::swap(&mut source, &mut effected);
         }
-        if plan.pyramids.glow > 0 {
-            let pyramid = targets
-                .glow
-                .as_ref()
-                .ok_or_else(|| RenderError::Invalid("glow pyramid absent".into()))?;
-            self.pyramids.record(
-                device,
-                encoder,
-                &source,
-                pyramid,
-                first_level..plan.pyramids.glow,
-                Some(plan.glow_threshold),
-            );
-        }
-        output.record_layer(
-            device,
-            encoder,
-            plan,
-            (&source, &effected),
-            (
-                targets.blur.as_ref().map_or(&source, |p| &p.view),
-                targets.glow.as_ref().map_or(&source, |p| &p.view),
-            ),
-            region,
-        )?;
         self.composite(device, encoder, plan, targets, scene)
     }
 

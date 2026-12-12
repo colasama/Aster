@@ -8,14 +8,24 @@
         color = mix(color, effect.p0.xyz, zebra_amount);
       }
       case 260u: {
-        let gamut_level = luminance(color);
-        let gamut_chroma = max(abs(color.r - gamut_level), max(abs(color.g - gamut_level), abs(color.b - gamut_level)));
-        let gamut_scale = select(0.92, select(1.12, 2.0, effect.header.y > 1.5), effect.header.y > 0.5);
-        let gamut_channel_violation = step(effect.header.z * gamut_scale, max(color.r, max(color.g, color.b)))
-          + step(min(color.r, min(color.g, color.b)), -0.0001);
-        let gamut_chroma_violation = step(effect.header.w * gamut_scale, gamut_chroma);
-        let gamut_warning = clamp(gamut_channel_violation + gamut_chroma_violation, 0.0, 1.0);
-        color = mix(color, effect.p0.xyz, gamut_warning * effect.p0.w * effect.p1.x);
+        var target_rgb = color;
+        var luma = luminance(color);
+        var headroom = 1.0;
+        if effect.header.y > 1.5 {
+          headroom = 2.0;
+        } else if effect.header.y > 0.5 {
+          // D65 linear sRGB to Display P3.
+          target_rgb = vec3f(
+            dot(color, vec3f(0.822462, 0.177538, 0.0)),
+            dot(color, vec3f(0.033194, 0.966806, 0.0)),
+            dot(color, vec3f(0.017083, 0.072397, 0.910520))
+          );
+          luma = dot(target_rgb, vec3f(0.228975, 0.691739, 0.079286));
+        }
+        let outside = any(target_rgb < vec3f(-0.0001)) || any(target_rgb > vec3f(effect.header.z * headroom));
+        let saturated = any(abs(target_rgb - luma) > vec3f(effect.header.w * headroom));
+        let amount = select(0.0, effect.p0.w * effect.p1.x, outside || saturated);
+        color = mix(color, effect.p0.xyz, amount);
       }
       case 261u: {
         let focus_offset = vec2f(effect.header.y) / resolution;

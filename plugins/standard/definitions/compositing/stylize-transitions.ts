@@ -86,7 +86,7 @@ export const STYLIZE_TRANSITION_EFFECTS: EffectDefinition[] = [
       "Apply a time-addressable color strobe using replace, add, or multiply compositing.",
     execution: "fused-pixel",
     parameters: [
-      number("frequency", "Strobe Period", 8, 0.1, 120, 0.1, "Hz"),
+      number("frequency", "Strobe Frequency", 8, 0.1, 120, 0.1, "Hz"),
       percent("dutyCycle", "Strobe Duration", 35),
       number("phase", "Phase", 0, -1000, 1000, 0.01),
       choice("operator", "Strobe Operator", ["Replace", "Add", "Multiply"]),

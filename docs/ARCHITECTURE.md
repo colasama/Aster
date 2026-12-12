@@ -102,8 +102,15 @@ Tests stay beside the code they exercise; see the test policy in `AGENTS.md`.
   pass, or Filmic tone mapping when selected.
 - Precompositions render child-first into shared surfaces keyed by revision, composition and source
   time; cycles are rejected during evaluation.
-- Effects compile to a fixed operation ABI and run in fused post passes; blur/glow use mip pyramids
-  sized to the requested radius. Isolated layer results are cached on the GPU by content key.
+- Effects keep the fixed operation ABI. Point operations share a draw. A warp or neighborhood
+  filter that needs an earlier result starts a new draw. Consecutive layer styles share the
+  unstyled silhouette. Each draw rebuilds only the required premultiplied blur and bright-pass
+  mip levels. Draws alternate between the two existing GPU attachments, starting on the side
+  that leaves the final image in the layer cache's output attachment.
+- One lowered post-process module supplies both display targets and the layer pipeline variants.
+  Each layer selects a variant by its complete set of opcodes. Both warp and pixel dispatch are
+  pruned together. Parameter changes reuse the variant. New sets use the full shader once the
+  configured variant budget is exhausted. A zero budget selects the full shader immediately.
 - Depth of field, motion blur, shadows and auxiliary buffers (depth, normals, IDs, motion vectors)
   share the primary scene attachments. Debug views select a buffer but never change export requests.
 - Output AA is FXAA or SSAA 2×/4× ([Anti-aliasing](ANTI_ALIASING.md)).

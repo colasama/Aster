@@ -58,7 +58,7 @@ export const COLOR_LOOKS_EFFECTS: EffectDefinition[] = [
     resource: "lut3d",
     name: "3D LUT",
     category: "Looks",
-    description: "Trilinear GPU 3D LUT application.",
+    description: "Sample a 3D color table using trilinear or tetrahedral interpolation.",
     execution: "fused-pixel",
     parameters: [
       percent("intensity", "Intensity", 100),

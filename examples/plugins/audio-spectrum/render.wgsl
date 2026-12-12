@@ -92,6 +92,11 @@ fn vertex_main(
   let pad = element.shape.w + 2.0;
   var along_min = -pad;
   var along_max = element.size.y + parameter(22) + pad;
+  // A hidden track needs no fragments above the highest visible feature.
+  if parameter(23) == 0.0 && (kind == KIND_BAR || kind == KIND_MIRROR) {
+    let peak = select(0.0, element.size.w + 1.0 + parameter(22), parameter(21) > 0.0);
+    along_max = max(element.size.z, peak) + pad;
+  }
   if kind == KIND_MIRROR { along_min = -along_max; }
   if kind == KIND_SEGMENT {
     along_min = -element.size.x - pad;
@@ -162,16 +167,21 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
   } else {
     if kind == KIND_MIRROR { point.y = abs(point.y); }
     fill = span(point, 0.0, level, half_width, roundness);
-    track_distance = span(point, 0.0, track, half_width, roundness);
-    cap_distance = span(point, peak + 1.0, peak + 1.0 + cap, half_width, roundness * 0.5);
+    if parameter(23) > 0.0 {
+      track_distance = span(point, 0.0, track, half_width, roundness);
+    }
+    if peak > 0.0 && parameter(21) > 0.0 {
+      cap_distance = span(point, peak + 1.0, peak + 1.0 + cap, half_width, roundness * 0.5);
+    }
   }
 
   let body = coverage(fill, filter_width);
   let caps = coverage(cap_distance, filter_width) * parameter(21);
   let core = max(body, caps);
   var glow = 0.0;
-  if glow_radius > 0.0 && level > 0.5 {
-    let glow_source = select(fill, span(point, 0.0, level, half_width, roundness), kind == KIND_DOTS);
+  if glow_radius > 0.0 && level > 0.5 && parameter(20) > 0.0 {
+    var glow_source = fill;
+    if kind == KIND_DOTS { glow_source = span(point, 0.0, level, half_width, roundness); }
     let falloff = 1.0 - clamp(max(glow_source, 0.0) / glow_radius, 0.0, 1.0);
     glow = parameter(20) * falloff * falloff * 0.6;
   }

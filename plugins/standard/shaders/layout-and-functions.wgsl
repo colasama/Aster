@@ -44,37 +44,48 @@ fn vertex_main(@builtin(vertex_index) index: u32) -> VertexOutput {
   return output;
 }
 
+fn straight_rgb(value: vec4f) -> vec3f {
+  return select(vec3f(0.0), value.rgb / max(value.a, 0.00001), value.a > 0.00001);
+}
+
 fn sample_blur(uv: vec2f, radius: f32) -> vec3f {
+  return straight_rgb(sample_blur_rgba(uv, radius));
+}
+
+fn sample_blur_rgba(uv: vec2f, radius: f32) -> vec4f {
+  if radius <= 0.0 {
+    return textureSampleLevel(hdr_scene, linear_sampler, uv, 0.0);
+  }
   let pixel = vec2f(1.0) / settings.resolution_time_exposure.xy;
-  let r = max(radius, 0.35);
+  let r = radius;
   let max_lod = settings.program.z;
   if r <= 3.0 || max_lod <= 0.0 {
     // hdr_scene is single-mip; textureSampleLevel keeps this branch legal when callers
     // pass a per-pixel radius (non-uniform control flow rejects implicit-LOD samples).
     let offset = pixel * r;
-    var color = textureSampleLevel(hdr_scene, linear_sampler, uv, 0.0).rgb * 0.2;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(offset.x, 0.0), 0.0).rgb * 0.12;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv - vec2f(offset.x, 0.0), 0.0).rgb * 0.12;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(0.0, offset.y), 0.0).rgb * 0.12;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv - vec2f(0.0, offset.y), 0.0).rgb * 0.12;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv + offset, 0.0).rgb * 0.08;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv - offset, 0.0).rgb * 0.08;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(offset.x, -offset.y), 0.0).rgb * 0.08;
-    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(-offset.x, offset.y), 0.0).rgb * 0.08;
+    var color = textureSampleLevel(hdr_scene, linear_sampler, uv, 0.0) * 0.2;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(offset.x, 0.0), 0.0) * 0.12;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv - vec2f(offset.x, 0.0), 0.0) * 0.12;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(0.0, offset.y), 0.0) * 0.12;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv - vec2f(0.0, offset.y), 0.0) * 0.12;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv + offset, 0.0) * 0.08;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv - offset, 0.0) * 0.08;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(offset.x, -offset.y), 0.0) * 0.08;
+    color += textureSampleLevel(hdr_scene, linear_sampler, uv + vec2f(-offset.x, offset.y), 0.0) * 0.08;
     return color;
   }
   let lod = clamp(log2(r * (1.0 / 3.0)), 0.0, max_lod);
   let outer = pixel * r;
   let inner = outer * 0.55;
-  var color = textureSampleLevel(blur_scene, linear_sampler, uv, lod).rgb * 0.22;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(outer.x, 0.0), lod).rgb * 0.1;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv - vec2f(outer.x, 0.0), lod).rgb * 0.1;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(0.0, outer.y), lod).rgb * 0.1;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv - vec2f(0.0, outer.y), lod).rgb * 0.1;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv + inner, lod).rgb * 0.095;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv - inner, lod).rgb * 0.095;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(inner.x, -inner.y), lod).rgb * 0.095;
-  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(-inner.x, inner.y), lod).rgb * 0.095;
+  var color = textureSampleLevel(blur_scene, linear_sampler, uv, lod) * 0.22;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(outer.x, 0.0), lod) * 0.1;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv - vec2f(outer.x, 0.0), lod) * 0.1;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(0.0, outer.y), lod) * 0.1;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv - vec2f(0.0, outer.y), lod) * 0.1;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv + inner, lod) * 0.095;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv - inner, lod) * 0.095;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(inner.x, -inner.y), lod) * 0.095;
+  color += textureSampleLevel(blur_scene, linear_sampler, uv + vec2f(-inner.x, inner.y), lod) * 0.095;
   return color;
 }
 
@@ -124,6 +135,26 @@ fn value_noise(position: vec2f) -> f32 {
   );
 }
 
+// Hash the four integer corners of one slice together. Adjacent cells
+// share their corner keys, including across the origin.
+fn noise_slice(key: u32) -> vec4f {
+  var h = key + vec4u(0u, 0x9e3779b9u, 0x85ebca6bu, 0x24234424u);
+  h = (h ^ (h >> vec4u(16u))) * 0x7feb352du;
+  h = (h ^ (h >> vec4u(15u))) * 0x846ca68bu;
+  h ^= h >> vec4u(16u);
+  return vec4f(h >> vec4u(8u)) * (1.0 / 16777216.0);
+}
+
+fn volume_noise(position: vec3f) -> f32 {
+  let cell = bitcast<vec3u>(vec3i(floor(position)));
+  let key = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu + cell.z * 0xc2b2ae35u;
+  let f = fract(position);
+  let blend = f * f * (3.0 - 2.0 * f);
+  let slice = mix(noise_slice(key), noise_slice(key + 0xc2b2ae35u), blend.z);
+  let rows = mix(slice.xz, slice.yw, blend.x);
+  return mix(rows.x, rows.y, blend.y);
+}
+
 fn fractal_noise(position: vec2f) -> f32 {
   var frequency = 1.0;
   var amplitude = 0.5;
@@ -146,18 +177,32 @@ fn luminance(color: vec3f) -> f32 {
   return dot(color, vec3f(0.2126, 0.7152, 0.0722));
 }
 
-fn median5(a: f32, b: f32, c: f32, d: f32, e: f32) -> f32 {
-  var values = array<f32, 5>(a, b, c, d, e);
-  for (var index = 1u; index < 5u; index += 1u) {
-    var cursor = index;
-    while cursor > 0u && values[cursor] < values[cursor - 1u] {
-      let temporary = values[cursor];
-      values[cursor] = values[cursor - 1u];
-      values[cursor - 1u] = temporary;
-      cursor -= 1u;
-    }
-  }
-  return values[2u];
+fn sort_sample(rgb: vec3f, threshold: f32, reverse: bool) -> vec4f {
+  let luma = luminance(rgb);
+  let key = select(luma, -luma, reverse);
+  return vec4f(rgb, select(1e10, key, luma >= threshold));
+}
+
+fn order_samples(a: ptr<function, vec4f>, b: ptr<function, vec4f>) {
+  let first = *a;
+  let second = *b;
+  *a = select(first, second, second.w < first.w);
+  *b = select(second, first, second.w < first.w);
+}
+
+fn median_cross(uv: vec2f, radius: f32, center: vec3f) -> vec3f {
+  let resolution = settings.resolution_time_exposure.xy;
+  let offsets = vec2f(radius) / resolution;
+  let x = vec2f(offsets.x, 0.0);
+  let y = vec2f(0.0, offsets.y);
+  let a = straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, uv + x, 0.0));
+  let b = straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, uv - x, 0.0));
+  let c = straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, uv + y, 0.0));
+  let d = straight_rgb(textureSampleLevel(hdr_scene, linear_sampler, uv - y, 0.0));
+  // The middle pair of the four neighbors bounds the five-point median.
+  let p = max(min(a, b), min(c, d));
+  let q = min(max(a, b), max(c, d));
+  return clamp(center, min(p, q), max(p, q));
 }
 
 fn sample_alpha_cross(uv: vec2f, radius: f32) -> vec2f {

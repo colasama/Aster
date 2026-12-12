@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::{RenderError, SuppliedFrame, output::OutputPipelines};
 
-pub(super) struct EffectProgram;
+pub(crate) struct EffectProgram;
 
 impl EffectProgram {
     pub fn codes(operations: &[u8]) -> Option<Vec<u32>> {
@@ -37,50 +37,23 @@ impl OutputPipelines {
             if plan.operations.is_empty() {
                 continue;
             }
-            let Some(codes) = EffectProgram::codes(&plan.operations) else {
+            let Some(codes) = &plan.codes else {
                 self.prepare_effects(device)?;
                 continue;
             };
-            if self.variants.contains_key(&codes) {
+            if self.variants.contains_key(codes) {
                 continue;
             }
             if self.variants.len() >= limit {
                 self.prepare_effects(device)?;
                 continue;
             }
-            let catalog = aster_shaders::ShaderCatalog::embedded()?;
-            let module = aster_shaders::PostShader::specialized_blur_cache(
-                &catalog.program("post-process")?.source,
-                &codes,
-            )
-            .map_err(RenderError::Invalid)?;
-            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("Reachable shared layer effects"),
-                source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
-            });
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("Reachable layer program layout"),
-                bind_group_layouts: &[Some(&self.post_layout)],
-                immediate_size: 0,
-            });
-            let pipeline = Self::shader_pipeline(
-                device,
-                &shader,
-                Some(&layout),
-                "fragment_main",
-                &[],
-                wgpu::TextureFormat::Rgba16Float,
-            );
-            let validation_error = pollster::block_on(validation.pop());
-            let internal_error = pollster::block_on(internal.pop());
-            let memory_error = pollster::block_on(memory.pop());
-            if let Some(error) = validation_error.or(internal_error).or(memory_error) {
-                return Err(RenderError::Gpu(error.to_string()));
-            }
-            self.variants.insert(codes, pipeline);
+            let module = self
+                .post_shader
+                .variant(codes)
+                .map_err(RenderError::Invalid)?;
+            let pipeline = self.build_effect_pipeline(device, module)?;
+            self.variants.insert(codes.clone(), pipeline);
         }
         Ok(())
     }
@@ -99,7 +72,9 @@ mod tests {
         assert_eq!(EffectProgram::codes(&operations), Some(vec![12, 105]));
         operations[4..8].copy_from_slice(&17_f32.to_le_bytes());
         assert_eq!(EffectProgram::codes(&operations), Some(vec![12, 105]));
-        for unknown in [134.0_f32, 269.0, -1.0, 2.5, f32::NAN, f32::INFINITY] {
+        operations[..4].copy_from_slice(&134_f32.to_le_bytes());
+        assert_eq!(EffectProgram::codes(&operations), Some(vec![12, 105, 134]));
+        for unknown in [0.0_f32, 269.0, -1.0, 2.5, f32::NAN, f32::INFINITY] {
             operations[..4].copy_from_slice(&unknown.to_le_bytes());
             assert!(EffectProgram::codes(&operations).is_none());
         }

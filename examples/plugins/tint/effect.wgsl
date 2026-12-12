@@ -12,8 +12,8 @@ struct AsterEffectUniforms {
 @fragment
 fn aster_effect(@location(0) uv: vec2f) -> @location(0) vec4f {
     let source = textureSample(aster_source, aster_sampler, uv);
-    let amount = clamp(aster.parameters[0].x, 0.0, 1.0);
-    let tint = aster.parameters[1].rgb;
+    let tint = aster.parameters[1];
+    let amount = clamp(aster.parameters[0].x * tint.a, 0.0, 1.0);
     let luminance = dot(source.rgb, vec3f(0.2126, 0.7152, 0.0722));
-    return vec4f(mix(source.rgb, luminance * tint, amount), source.a);
+    return vec4f(mix(source.rgb, luminance * tint.rgb, amount), source.a);
 }

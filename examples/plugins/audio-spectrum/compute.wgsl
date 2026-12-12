@@ -68,34 +68,37 @@ fn smoothed_band(frame: u32, position: f32, spread: f32) -> f32 {
     + (band(frame, position - spread * 2.0) + band(frame, position + spread * 2.0)) * 0.06;
 }
 
-fn shape_value(raw: f32, frequency: f32) -> f32 {
-  // Band values are dBFS mapped from -90..0 to 0..1, so one dB is 1/90.
-  let tilted = raw + parameter(10) * log2(frequency / 1000.0) / 90.0;
-  let span = max(parameter(9) - parameter(8), 0.001);
-  return pow(clamp((tilted - parameter(8)) / span, 0.0, 1.0), parameter(11));
-}
-
 // Level and falling peak for a normalized spectrum position; history keeps it seek-safe.
 fn spectrum_level(t: f32, count: f32) -> vec2f {
   if !audio_present() { return vec2f(0.0); }
   let low = clamp(min(parameter(13), parameter(14)), ANALYSIS_MIN_HZ, ANALYSIS_MAX_HZ);
   let high = clamp(max(parameter(13), parameter(14)), ANALYSIS_MIN_HZ, ANALYSIS_MAX_HZ * 0.999);
   let octaves = log2(ANALYSIS_MAX_HZ / ANALYSIS_MIN_HZ);
-  let frequency = low * pow(high / max(low, 1.0), t);
-  let position = log2(frequency / ANALYSIS_MIN_HZ) / octaves * f32(BANDS) - 0.5;
-  let element_bands = log2(high / max(low, 1.0)) / octaves * f32(BANDS) / max(count, 1.0);
+  let range = log2(high / low);
+  let log_frequency = log2(low / ANALYSIS_MIN_HZ) + t * range;
+  let position = log_frequency / octaves * f32(BANDS) - 0.5;
+  let element_bands = range / octaves * f32(BANDS) / max(count, 1.0);
+  // The dB window and spectral tilt are constant across the history of a band.
+  let tilt = parameter(10) * (log_frequency + log2(ANALYSIS_MIN_HZ / 1000.0)) / 90.0;
+  let span = max(parameter(9) - parameter(8), 0.001);
   // A continuous curve exposes band noise that separate bars hide, so lines smooth harder.
   let curve_smoothing = select(1.0, 3.0, u32(parameter(0) + 0.5) == STYLE_LINE);
   let spread = max(element_bands, 1.0) * parameter(15) * curve_smoothing;
   let hop = aster_audio.timing.y;
-  let release = max(parameter(12), 0.0001);
+  let decay = exp(-hop / max(parameter(12), 0.0001));
+  var attenuation = 1.0;
   var level = 0.0;
   var peak = 0.0;
   for (var frame = 0u; frame < HISTORY; frame += 1u) {
-    let value = shape_value(smoothed_band(frame, position, spread), frequency);
     let age = f32(frame) * hop;
-    level = max(level, value * exp(-age / release));
-    peak = max(peak, value - CAP_GRAVITY * age * age);
+    let drop = CAP_GRAVITY * age * age;
+    // Older samples cannot raise either envelope once both upper bounds fall below it.
+    if attenuation <= level && 1.0 - drop <= peak { break; }
+    let raw = smoothed_band(frame, position, spread);
+    let value = pow(clamp((raw + tilt - parameter(8)) / span, 0.0, 1.0), parameter(11));
+    level = max(level, value * attenuation);
+    peak = max(peak, value - drop);
+    attenuation *= decay;
   }
   return vec2f(level, max(peak, level));
 }
@@ -135,7 +138,10 @@ fn compute_main(@builtin(global_invocation_id) id: vec3u) {
   let glow = parameter(19);
   var element: Element;
 
-  if style == STYLE_LINE || style == STYLE_SCOPE {
+  let curve = style == STYLE_LINE || style == STYLE_SCOPE;
+  // The number of elements is known. Stable indices preserve layer blending order.
+  if index == 0u { atomicStore(&aster_draw.instance_count, select(count, count - 1u, curve)); }
+  if curve {
     // N points make N - 1 capsule segments.
     if index + 1u >= count { return; }
     let t0 = f32(index) / (n - 1.0);
@@ -144,11 +150,13 @@ fn compute_main(@builtin(global_invocation_id) id: vec3u) {
     let b = curve_point(style, t1, n);
     let delta = b - a;
     let length_px = length(delta);
-    let level = select(
-      spectrum_level((t0 + t1) * 0.5, n).x,
-      min(1.0, abs(scope_sample((t0 + t1) * 0.5)) * parameter(27)),
-      style == STYLE_SCOPE,
-    );
+    let midpoint = (t0 + t1) * 0.5;
+    var level: f32;
+    if style == STYLE_SCOPE {
+      level = min(1.0, abs(scope_sample(midpoint)) * parameter(27));
+    } else {
+      level = spectrum_level(midpoint, n).x;
+    }
     element.base = a;
     element.axis = select(vec2f(0.0, -1.0), delta / max(length_px, 0.0001), length_px > 0.0001);
     element.size = vec4f(parameter(6) * 0.5, length_px, length_px, length_px);
@@ -184,6 +192,5 @@ fn compute_main(@builtin(global_invocation_id) id: vec3u) {
     element.color = tint(t, level.x, bass);
     element.shape = vec4f(kind, parameter(24), parameter(7), glow);
   }
-  let output = atomicAdd(&aster_draw.instance_count, 1u);
-  aster_instances[output] = element;
+  aster_instances[index] = element;
 }

@@ -105,7 +105,7 @@ impl Effects {
             } else {
                 1.0
             },
-            frame.value("focus", 0.5),
+            frame.value("focus", 0.25),
             frame.value("focusRange", 0.12).max(0.001),
             frame.value("focusCenterX", 50.0) / 100.0,
             frame.value("focusCenterY", 50.0) / 100.0,
@@ -301,18 +301,36 @@ impl Effects {
     }
 
     pub(crate) fn power_pin(frame: &dyn Frame) -> [f64; 16] {
+        let x = frame.value("upperLeftX", 0.0) / 100.0;
+        let y = frame.value("upperLeftY", 0.0) / 100.0;
+        let r = frame.value("upperRightX", 100.0) / 100.0 - x;
+        let s = frame.value("upperRightY", 0.0) / 100.0 - y;
+        let u = frame.value("lowerLeftX", 0.0) / 100.0 - x;
+        let v = frame.value("lowerLeftY", 100.0) / 100.0 - y;
+        let w = frame.value("lowerRightX", 100.0) / 100.0 - x;
+        let h = frame.value("lowerRightY", 100.0) / 100.0 - y;
+        // Inverse homography in coordinates relative to the top-left pin.
+        // Express the opposite pin in the basis of the two adjacent edges.
+        let det = r * v - u * s;
+        let a = w * v - u * h;
+        let b = r * h - w * s;
+        let k = a + b - det;
+        if det.abs().min(a.abs()).min(b.abs()).min(k.abs()) < 1e-9 {
+            // A collapsed edge or three collinear pins cannot define a projection.
+            return Self::pack([199.0]);
+        }
         Self::pack([
             199.0,
-            (frame.value("upperLeftX", 0.0) / 100.0),
-            (frame.value("upperLeftY", 0.0) / 100.0),
-            (frame.value("upperRightX", 100.0) / 100.0),
-            (frame.value("upperRightY", 0.0) / 100.0),
-            (frame.value("lowerLeftX", 0.0) / 100.0),
-            (frame.value("lowerLeftY", 100.0) / 100.0),
-            (frame.value("lowerRightX", 100.0) / 100.0),
-            (frame.value("lowerRightY", 100.0) / 100.0),
+            x,
+            y,
             frame.value("perspective", 1.0),
-            (frame.value("blend", 100.0) / 100.0),
+            v / det,
+            -u / det,
+            -s / det,
+            r / det,
+            k / a,
+            k / b,
+            frame.value("blend", 100.0) / 100.0,
         ])
     }
 
@@ -372,6 +390,7 @@ impl Effects {
             26.0,
             frame.value("horizontal", 25.0),
             frame.value("vertical", 25.0),
+            frame.value("channel", 0.0),
         ])
     }
 
@@ -392,6 +411,7 @@ impl Effects {
             frame.value("width", 320.0),
             ((frame.value("direction", 90.0) * std::f64::consts::PI) / 180.0),
             frame.value("speed", 1.0),
+            frame.value("waveType", 0.0),
         ])
     }
 
@@ -422,13 +442,37 @@ impl Effects {
     }
 
     pub(crate) fn transform(frame: &dyn Frame) -> [f64; 16] {
-        Self::pack([
+        let mut op = Self::pack([
             24.0,
             frame.value("positionX", 0.0),
             frame.value("positionY", 0.0),
-            (frame.value("scale", 100.0) / 100.0),
-            ((frame.value("rotation", 0.0) * std::f64::consts::PI) / 180.0),
-        ])
+            frame.value("scale", 100.0) / 100.0,
+            frame.value("rotation", 0.0).to_radians(),
+        ]);
+        let half_span =
+            frame.value("shutter", 0.0).clamp(0.0, 720.0) * frame.frame_duration() / 720.0;
+        if half_span > 0.0 {
+            let pose = |seconds| {
+                let sample = |key, default| frame.value_at_offset(key, default, seconds);
+                let (sin, cos) = (-sample("rotation", 0.0)).to_radians().sin_cos();
+                let scale = (sample("scale", 100.0) / 100.0).max(0.001);
+                let x = sample("positionX", 0.0);
+                let y = sample("positionY", 0.0);
+                [
+                    cos / scale,
+                    sin / scale,
+                    (y * sin - x * cos) / scale,
+                    -(x * sin + y * cos) / scale,
+                ]
+            };
+            let start = pose(-half_span);
+            let end = pose(half_span);
+            // Half the displacement between inverse affine maps in source pixels.
+            for i in 0..4 {
+                op[8 + i] = (end[i] - start[i]) * 0.5;
+            }
+        }
+        op
     }
 
     pub(crate) fn crop(frame: &dyn Frame) -> [f64; 16] {

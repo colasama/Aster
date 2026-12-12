@@ -113,7 +113,7 @@ impl SceneProject {
             .layer_indices
             .get(layer_id)
             .ok_or_else(|| EvaluationError::InvalidScene("unknown layer".into()))?;
-        self.resolve_transform(composition, *index, time, &mut Evaluation::default())
+        self.resolve_transform(composition, *index, time, None)
     }
 
     fn resolve_transform(
@@ -121,19 +121,22 @@ impl SceneProject {
         composition: usize,
         layer: usize,
         time: f64,
-        evaluation: &mut Evaluation,
+        evaluation: Option<&mut Evaluation>,
     ) -> Result<EvaluatedTransform, EvaluationError> {
         let layers = &self.compositions[composition].layers;
-        let cache = evaluation
-            .transforms
-            .entry((composition, if time == 0. { 0 } else { time.to_bits() }))
-            .or_insert_with(|| vec![None; layers.len()]);
+        // A one-off motion sample must not allocate a full scene cache for every time.
+        let mut cache = evaluation.map(|evaluation| {
+            evaluation
+                .transforms
+                .entry((composition, if time == 0. { 0 } else { time.to_bits() }))
+                .or_insert_with(|| vec![None; layers.len()])
+        });
         let mut path = Vec::new();
         let mut visited = BTreeSet::new();
         let mut current = layer;
         let mut cycle = false;
         let mut world = loop {
-            if let Some(cached) = &cache[current] {
+            if let Some(cached) = cache.as_ref().and_then(|values| values[current].as_ref()) {
                 break cached.clone();
             }
             let local = layers[current].transform.evaluate(time)?;
@@ -146,15 +149,17 @@ impl SceneProject {
                 Some(parent) => current = parent,
                 None => {
                     path.pop();
-                    cache[current] = Some(local.clone());
+                    if let Some(values) = cache.as_mut() {
+                        values[current] = Some(local.clone());
+                    }
                     break local;
                 }
             }
         };
         for (index, local) in path.into_iter().rev() {
             world = local.compose_parent(&world);
-            if !cycle {
-                cache[index] = Some(world.clone());
+            if !cycle && let Some(values) = cache.as_mut() {
+                values[index] = Some(world.clone());
             }
         }
         Ok(world)
@@ -199,6 +204,12 @@ impl SceneProject {
         let source = &self.project.compositions[input.composition];
         let mut path = input.path.clone();
         path.push(input.composition);
+        let motion_axes = input.parent.as_ref().map(|parent| {
+            let (s, c) = parent.rotation[2].to_radians().sin_cos();
+            let x = parent.scale[0] / 100.0;
+            let y = parent.scale[1] / 100.0;
+            [[x * c, x * s], [-y * s, y * c]]
+        });
         let mut output = Vec::new();
         for index in self.visible_indices(input.composition, input.time) {
             if output.len() >= 65536 {
@@ -211,14 +222,36 @@ impl SceneProject {
                     "nested adjustment requires a texture surface wrapper".into(),
                 ));
             }
-            let local = self.resolve_transform(input.composition, index, input.time, evaluation)?;
+            // Hold the source, transforms and effects at the same timeline address.
+            // Visibility and trimming remain tied to the composition clock.
+            let mut layer_time = input.time;
+            for effect in &compiled.effects {
+                if effect.enabled && effect.effect_type == "posterize-time" {
+                    let rate = effect
+                        .evaluate(layer_time)?
+                        .value("frameRate", 12.0)
+                        .clamp(1.0, 240.0);
+                    let frame = layer_time * rate;
+                    // Preserve exact frame boundaries after division by a fractional rate.
+                    let nearest = frame.round();
+                    let held = if (frame - nearest).abs() <= frame.abs() * f64::EPSILON * 2.0 {
+                        nearest
+                    } else {
+                        frame.floor()
+                    };
+                    layer_time = held / rate;
+                }
+            }
+            let shared_time = (layer_time == input.time).then_some(&mut *evaluation);
+            let local =
+                self.resolve_transform(input.composition, index, layer_time, shared_time)?;
             let clones = if layer.kind == "adjustment" {
                 None
             } else {
                 compiled
                     .cloner
                     .as_ref()
-                    .map(|cloner| cloner.evaluate(input.time, None))
+                    .map(|cloner| cloner.evaluate(layer_time, None))
                     .transpose()?
             };
             let count = clones.as_ref().map_or(1, |frame| frame.instances.len());
@@ -248,7 +281,7 @@ impl SceneProject {
                 let mut surface = None;
                 if let Some(nested_index) = compiled.nested {
                     let nested = &self.compositions[nested_index];
-                    let time = compiled.clock.evaluate(input.time, nested.duration)?;
+                    let time = compiled.clock.evaluate(layer_time, nested.duration)?;
                     if compiled.surface || nested.contains_camera {
                         surface = Some(PrecompositionSurface {
                             composition_id: self.project.compositions[nested_index].id.clone(),
@@ -279,7 +312,8 @@ impl SceneProject {
                     layer_id: layer.id.clone(),
                     source_composition_id: source.id.clone(),
                     transform,
-                    local_time: input.time,
+                    local_time: layer_time,
+                    motion_axes,
                     instance_id,
                     resource_instance_id,
                     selection_id,

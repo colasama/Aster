@@ -7,7 +7,7 @@
       }
       default: {}
     }
-    if code != 106u && code != 107u {
+    if active_warp_mask != 1.0 && code != 106u && code != 107u {
       uv = mix(uv_before_effect, uv, active_warp_mask);
     }
   }
@@ -27,7 +27,16 @@
   let pixel = vec2f(1.0) / resolution;
   let chromatic_offset = pixel * chromatic * (uv - vec2f(0.5));
 
-  let base = textureSample(hdr_scene, linear_sampler, uv);
+  var base: vec4f;
+  if mosaic_offset.x > 0.0 {
+    let diagonal = vec2f(mosaic_offset.x, -mosaic_offset.y);
+    base = (textureSampleLevel(hdr_scene, linear_sampler, uv + mosaic_offset, 0.0)
+      + textureSampleLevel(hdr_scene, linear_sampler, uv - mosaic_offset, 0.0)
+      + textureSampleLevel(hdr_scene, linear_sampler, uv + diagonal, 0.0)
+      + textureSampleLevel(hdr_scene, linear_sampler, uv - diagonal, 0.0)) * 0.25;
+  } else {
+    base = textureSampleLevel(hdr_scene, linear_sampler, uv, 0.0);
+  }
   var alpha = base.a;
   let linear_output = settings.program.y > 0.5;
   var color = base.rgb;
@@ -52,15 +61,18 @@
     color += blurred * highlight * glow;
   }
 
-  color *= exp2(exposure);
-  color *= vec3f(1.0 + temperature * 0.16, 1.0 + tint * 0.08, 1.0 - temperature * 0.16);
-  color += lift;
-  color = (color - vec3f(pivot)) * contrast + vec3f(pivot);
-  color *= gain;
-  let gray = luminance(color);
-  color = mix(vec3f(gray), color, saturation);
-  color = pow(max(color, vec3f(0.0)), vec3f(1.0 / settings.finish.z));
-  color = mix(color, vec3f(gray * 0.75 + 0.08), settings.finish.w);
+  if exposure != 0.0 || any(settings.color != vec4f(1.0, 1.0, 0.0, 0.0))
+    || lift != 0.0 || gain != 1.0 || settings.finish.z != 1.0 || settings.finish.w != 0.0 {
+    color *= exp2(exposure);
+    color *= vec3f(1.0 + temperature * 0.16, 1.0 + tint * 0.08, 1.0 - temperature * 0.16);
+    color += lift;
+    color = (color - vec3f(pivot)) * contrast + vec3f(pivot);
+    color *= gain;
+    let gray = luminance(color);
+    color = mix(vec3f(gray), color, saturation);
+    color = pow(max(color, vec3f(0.0)), vec3f(1.0 / settings.finish.z));
+    color = mix(color, vec3f(gray * 0.75 + 0.08), settings.finish.w);
+  }
 
   var effect_time = time;
   var active_pixel_mask = 1.0;
@@ -80,18 +92,23 @@
         color = mix(color, mapped, effect.p0.x);
       }
       case 4u: {
-        color *= effect.header.yzw;
+        let red = dot(color, vec3f(effect.header.y, effect.p0.yz));
+        let green = dot(color, vec3f(effect.p0.w, effect.header.z, effect.p1.x));
+        let blue = dot(color, vec3f(effect.p1.yz, effect.header.w));
+        color = vec3f(red, green, blue);
         color = mix(color, vec3f(luminance(color)), effect.p0.x);
       }
       case 8u: {
-        let offset = vec2f(1.0) / resolution;
-        let horizontal = luminance(textureSample(hdr_scene, linear_sampler, uv + vec2f(offset.x, 0.0)).rgb)
-          - luminance(textureSample(hdr_scene, linear_sampler, uv - vec2f(offset.x, 0.0)).rgb);
-        let vertical = luminance(textureSample(hdr_scene, linear_sampler, uv + vec2f(0.0, offset.y)).rgb)
-          - luminance(textureSample(hdr_scene, linear_sampler, uv - vec2f(0.0, offset.y)).rgb);
-        var edge = length(vec2f(horizontal, vertical)) * 4.0;
-        edge = mix(edge, 1.0 - edge, effect.header.y);
-        color = mix(vec3f(edge), color, effect.header.z);
+        // Four bilinear samples at the corners of a half-texel square
+        // give the two separable Sobel responses at unit pixel spacing.
+        let d = pixel * 0.5;
+        let e = vec2f(d.x, -d.y);
+        let a = luminance(textureSampleLevel(hdr_scene, linear_sampler, uv + d, 0.0).rgb);
+        let b = luminance(textureSampleLevel(hdr_scene, linear_sampler, uv - d, 0.0).rgb);
+        let c = luminance(textureSampleLevel(hdr_scene, linear_sampler, uv + e, 0.0).rgb);
+        let f = luminance(textureSampleLevel(hdr_scene, linear_sampler, uv - e, 0.0).rgb);
+        let edge = clamp(length(vec2f(a - b + c - f, a - b - c + f)) * 4.0, 0.0, 1.0);
+        color = mix(vec3f(mix(edge, 1.0 - edge, effect.header.y)), color, effect.header.z);
       }
       case 9u: {
         let direction = vec2f(cos(effect.header.y), sin(effect.header.y));
@@ -103,24 +120,20 @@
       }
       case 10u: {
         let direction = vec2f(cos(effect.header.z), sin(effect.header.z));
-        let coordinate = dot(uv - vec2f(0.5), direction);
-        var edge = effect.header.y - 0.5;
+        let span = dot(resolution, abs(direction));
+        let coordinate = dot((uv - vec2f(0.5)) * resolution, direction) / span + 0.5;
+        var edge = effect.header.y;
         if abs(effect.p0.x) > 0.00001 {
           let tangent = vec2f(-direction.y, direction.x);
           let phase = dot(uv * resolution, tangent) / max(effect.p0.y, 1.0) * 6.283185
             + effect.p0.z + effect_time * effect.p0.w;
-          let amplitude = effect.p0.x / max(length(resolution * direction), 1.0);
-          let available = max(0.0, min(effect.header.y, 1.0 - effect.header.y));
-          edge += clamp(amplitude, -available, available) * sin(phase);
+          let available = max(0.0, min(edge, 1.0 - edge));
+          edge += clamp(effect.p0.x / span, -available, available) * sin(phase);
         }
-        let feather = effect.header.w / max(resolution.x, resolution.y);
-        alpha *= 1.0 - smoothstep(edge - feather, edge + feather + 0.00001, coordinate);
+        alpha *= 1.0 - wipe_keep(coordinate, edge, effect.header.w / span);
       }
       case 11u: {
-        var angle = atan2(uv.y - 0.5, uv.x - 0.5) - effect.header.z;
-        angle = fract(angle / 6.283185 + 1.0);
-        let feather = max(effect.header.w / 6.283185, 0.00001);
-        alpha *= 1.0 - smoothstep(effect.header.y - feather, effect.header.y + feather, angle);
+        alpha *= 1.0 - angular_wipe(uv, resolution, effect);
       }
       case 12u: {
         let level = luminance(color);
@@ -130,15 +143,14 @@
         color += mix(shadow, highlight_color, balance);
       }
       case 13u: {
-        let cell = floor(input.position.xy / max(effect.header.y, 1.0));
-        let selector = fract((cell.x + cell.y) * 0.5) * 2.0;
-        let generated = mix(effect.p0.xyz, effect.p1.xyz, step(0.5, selector));
+        let cell = vec2u(floor(input.position.xy / max(effect.header.y, 1.0)));
+        let generated = select(effect.p0.xyz, effect.p1.xyz, ((cell.x ^ cell.y) & 1u) != 0u);
         color = mix(color, generated, effect.header.z);
       }
       case 14u: {
-        let cell = fract(input.position.xy / max(effect.header.yz, vec2f(1.0)));
-        let border = effect.header.w / max(effect.header.y, effect.header.z);
-        let line = max(1.0 - step(border, cell.x), 1.0 - step(border, cell.y));
+        let spacing = max(effect.header.yz, vec2f(1.0));
+        let offset = fract(input.position.xy / spacing) * spacing;
+        let line = clamp(effect.header.w + 0.5 - min(offset.x, offset.y), 0.0, 1.0);
         color = mix(color, effect.p0.xyz, line);
       }
       case 15u: {
@@ -147,10 +159,27 @@
         color = mix(color, mix(top, bottom, uv.y), effect.p0.x);
       }
       case 16u: {
-        let position = input.position.xy / max(effect.header.w, 1.0) + vec2f(effect.p0.y + effect_time * 0.08);
-        var generated = (fractal_noise(position) - 0.5) * effect.header.y + 0.5 + effect.header.z;
-        generated = clamp(generated, 0.0, 1.0);
-        color = vec3f(generated);
+        let phase = effect.p0.y + effect_time * 0.08;
+        var position = input.position.xy / max(effect.header.w, 1.0) + phase;
+        let complexity = clamp(effect.p0.x, 1.0, 12.0);
+        var amplitude = 1.0;
+        var sum = 0.0;
+        var weight = 0.0;
+        for (var octave = 0u; octave < u32(ceil(complexity)); octave += 1u) {
+          let gain = min(1.0, complexity - f32(octave)) * amplitude;
+          var sample_value = value_noise(position);
+          if effect.p0.z > 1.5 {
+            position += vec2f(sample_value, -sample_value) * 0.75;
+          } else if effect.p0.z > 0.5 {
+            sample_value = abs(2.0 * sample_value - 1.0);
+          }
+          sum += sample_value * gain;
+          weight += gain;
+          position *= 2.03;
+          amplitude *= 0.5;
+        }
+        let generated = (sum / weight - 0.5) * effect.header.y + 0.5 + effect.header.z;
+        color = vec3f(clamp(generated, 0.0, 1.0));
       }
       case 17u: {
         let low = sample_blur(uv, effect.header.z);
@@ -159,71 +188,148 @@
         color += detail * effect.header.y * mask;
       }
       case 18u: {
-        let direction = vec2f(cos(effect.header.z), sin(effect.header.z)) * effect.header.y / resolution;
-        color = (
-          textureSample(hdr_scene, linear_sampler, uv - direction).rgb
-          + textureSample(hdr_scene, linear_sampler, uv - direction * 0.5).rgb
-          + textureSample(hdr_scene, linear_sampler, uv).rgb
-          + textureSample(hdr_scene, linear_sampler, uv + direction * 0.5).rgb
-          + textureSample(hdr_scene, linear_sampler, uv + direction).rgb
-        ) * 0.2;
+        if effect.header.y > 0.0 {
+          let direction = vec2f(cos(effect.header.z), sin(effect.header.z)) * effect.header.y / resolution;
+          let total = textureSampleLevel(hdr_scene, linear_sampler, uv - direction, 0.0)
+            + textureSampleLevel(hdr_scene, linear_sampler, uv - direction * 0.5, 0.0)
+            + vec4f(color * alpha, alpha)
+            + textureSampleLevel(hdr_scene, linear_sampler, uv + direction * 0.5, 0.0)
+            + textureSampleLevel(hdr_scene, linear_sampler, uv + direction, 0.0);
+          color = straight_rgb(total);
+          alpha = total.a * 0.2;
+        }
       }
       case 19u: {
-        let delta = uv - vec2f(0.5);
-        var total = textureSample(hdr_scene, linear_sampler, uv).rgb;
-        for (var sample_index = 1u; sample_index < 5u; sample_index += 1u) {
-          let amount = effect.header.y * f32(sample_index) * 0.25;
-          let sample_uv = select(rotate2(delta, amount) + vec2f(0.5), uv - delta * amount, effect.header.z > 0.5);
-          total += textureSample(hdr_scene, linear_sampler, sample_uv).rgb;
+        if effect.header.y != 0.0 {
+          let delta = uv - vec2f(0.5);
+          var total = vec4f(color * alpha, alpha);
+          if effect.header.z > 0.5 {
+            let step_uv = delta * (effect.header.y * 0.25);
+            for (var i = 1u; i <= 4u; i += 1u) {
+              total += textureSampleLevel(hdr_scene, linear_sampler, uv - step_uv * f32(i), 0.0);
+            }
+          } else {
+            let angle = effect.header.y * 0.25;
+            let c = cos(angle);
+            let s = sin(angle);
+            let spin = mat2x2f(c, s, -s, c);
+            var offset = delta * resolution;
+            for (var i = 1u; i <= 4u; i += 1u) {
+              offset = spin * offset;
+              total += textureSampleLevel(hdr_scene, linear_sampler, vec2f(0.5) + offset / resolution, 0.0);
+            }
+          }
+          color = straight_rgb(total);
+          alpha = total.a * 0.2;
         }
-        color = total * 0.2;
       }
       case 20u: {
         let distance = length(color - effect.header.yzw);
-        let keep = smoothstep(effect.p0.x, effect.p0.x + effect.p0.y + 0.0001, distance);
-        color.g *= 1.0 - (1.0 - keep) * effect.p0.z;
+        let keep = smoothstep(effect.p0.x, effect.p0.x + max(effect.p0.y, 0.0001), distance);
+        let key_chroma = effect.header.yzw - luminance(effect.header.yzw);
+        let projection = max(dot(color - luminance(color), key_chroma), 0.0)
+          / max(dot(key_chroma, key_chroma), 0.00001);
+        color = max(color - key_chroma * projection * (1.0 - keep) * effect.p0.z, vec3f(0.0));
         alpha *= keep;
       }
       case 21u: {
         let level = luminance(color);
-        let darker_keep = smoothstep(effect.header.z - effect.header.w, effect.header.z + effect.header.w, level);
+        let softness = max(effect.header.w, 0.00001);
+        let darker_keep = smoothstep(effect.header.z - softness, effect.header.z + softness, level);
         alpha *= select(darker_keep, 1.0 - darker_keep, effect.header.y > 0.5);
       }
       case 22u: {
-        let key_channel = select(color.g, color.b, effect.header.y > 0.5);
-        let other = select(max(color.r, color.b), max(color.r, color.g), effect.header.y > 0.5);
-        let spill = max(key_channel - other * effect.header.w, 0.0) * effect.header.z;
-        color = select(vec3f(color.r, color.g - spill, color.b), vec3f(color.r, color.g, color.b - spill), effect.header.y > 0.5);
+        let blue = effect.header.y > 0.5;
+        let key_channel = select(color.g, color.b, blue);
+        let secondary = select(color.b, color.g, blue);
+        let reference = mix(max(color.r, secondary), 0.5 * (color.r + secondary), effect.header.w);
+        let spill = clamp((key_channel - reference) * effect.header.z, 0.0, max(key_channel, 0.0));
+        color -= select(vec3f(0.0, spill, 0.0), vec3f(0.0, 0.0, spill), blue);
       }
       case 23u: {
         let level = luminance(color);
         let shadow = 1.0 - smoothstep(0.0, 0.5, level);
-        let highlight_weight = smoothstep(0.5, 1.0, level);
-        let midtone = 1.0 - shadow - highlight_weight;
-        let shift = effect.header.y * shadow + effect.header.z * midtone + effect.header.w * highlight_weight;
-        color += vec3f(shift, 0.0, -shift);
+        let highlight = smoothstep(0.5, 1.0, level);
+        let weights = vec3f(shadow, 1.0 - shadow - highlight, highlight);
+        let shift = dot(effect.header.yzw, weights);
+        color = max(color + vec3f(shift, 0.0, -shift), vec3f(0.0));
+        if effect.p0.x > 0.5 {
+          color *= level / max(luminance(color), 0.000001);
+        }
+      }
+      case 24u: {
+        let inside = all(abs(uv - vec2f(0.5)) <= vec2f(0.5)) && effect.header.w > 0.0;
+        alpha = select(0.0, alpha, inside);
+        if any(effect.p1 != vec4f(0.0)) && effect.header.w > 0.0 {
+          let motion = mat2x2f(effect.p1.x, effect.p1.y, -effect.p1.y, effect.p1.x);
+          let span = motion * ((input.uv - vec2f(0.5)) * resolution) + effect.p1.zw;
+          let pairs = u32(clamp(ceil(length(span)), 1.0, 8.0));
+          let increment = span / (resolution * (f32(pairs) + 0.5));
+          var sum = vec4f(color * alpha, alpha);
+          for (var i = 1u; i <= pairs; i += 1u) {
+            let offset = increment * f32(i);
+            let a = uv - offset;
+            let b = uv + offset;
+            if all(abs(a - vec2f(0.5)) <= vec2f(0.5)) {
+              sum += textureSampleLevel(hdr_scene, linear_sampler, a, 0.0);
+            }
+            if all(abs(b - vec2f(0.5)) <= vec2f(0.5)) {
+              sum += textureSampleLevel(hdr_scene, linear_sampler, b, 0.0);
+            }
+          }
+          color = straight_rgb(sum);
+          alpha = sum.a / (2.0 * f32(pairs) + 1.0);
+        }
       }
       case 27u: {
         let normalized = clamp((color - effect.header.y) / max(effect.header.z - effect.header.y, 0.0001), vec3f(0.0), vec3f(1.0));
         color = mix(vec3f(effect.p0.x), vec3f(effect.p0.y), pow(normalized, vec3f(1.0 / effect.header.w)));
       }
       case 28u: {
-        let level = luminance(color);
-        color += effect.header.y * (1.0 - level) + effect.header.w * level;
-        color = (color - vec3f(0.5)) * (1.0 + effect.header.z) + vec3f(0.5);
+        // A smooth three-point correction per channel, with linear HDR continuation.
+        let t = clamp(color, vec3f(0.0), vec3f(1.0));
+        let shadow = effect.header.y + effect.p0.xyz;
+        let middle = effect.header.z + vec3f(effect.p0.w, effect.p1.xy);
+        let highlight = effect.header.w + vec3f(effect.p1.zw, effect.p2.x);
+        let window = t * (1.0 - t);
+        color += window * (mix(shadow, highlight, t) * 2.0 + middle * 4.0 * window);
       }
       case 29u: {
-        let offset = vec2f(effect.header.y) / resolution;
-        let a = textureSample(hdr_scene, linear_sampler, uv + vec2f(offset.x, 0.0)).rgb;
-        let b = textureSample(hdr_scene, linear_sampler, uv - vec2f(offset.x, 0.0)).rgb;
-        let c = textureSample(hdr_scene, linear_sampler, uv + vec2f(0.0, offset.y)).rgb;
-        let d = textureSample(hdr_scene, linear_sampler, uv - vec2f(0.0, offset.y)).rgb;
-        let maximum = max(max(a, b), max(c, d));
-        let minimum = min(min(a, b), min(c, d));
-        color = select(maximum, minimum, effect.header.z > 0.5);
+        if effect.header.y > 0.0 {
+          let offset = vec2f(effect.header.y) / resolution;
+          let upper = effect.header.z < 0.5;
+          let use_alpha = effect.header.w > 0.5;
+          var result = vec4f(color, alpha);
+          // Include the center so dilation never removes isolated highlights.
+          for (var i = 0u; i < 8u; i++) {
+            let d = array<vec2f, 8>(
+              vec2f(-1, 0), vec2f(1, 0), vec2f(0, -1), vec2f(0, 1),
+              vec2f(-1,-1), vec2f(1,-1), vec2f(-1,1), vec2f(1,1),
+            )[i];
+            let tap = textureSampleLevel(hdr_scene, linear_sampler, uv + d * offset, 0.0);
+            let value = vec4f(straight_rgb(tap), tap.a);
+            if use_alpha {
+              if select((value.a < result.a), (value.a > result.a), upper) { result = value; }
+            } else {
+              result = select(min(result, value), max(result, value), upper);
+            }
+          }
+          if use_alpha {
+            if alpha <= 0.00001 { color = result.rgb; }
+            alpha = result.a;
+          } else {
+            color = result.rgb;
+          }
+        }
       }
       case 30u: {
-        effect_time = floor(effect_time * effect.header.y) / max(effect.header.y, 1.0);
+        // Scene evaluation already snapped the local clock in f64.
+        if effect.header.z > 0.5 {
+          effect_time = effect.header.w;
+        } else {
+          let rate = max(effect.header.y, 1.0);
+          effect_time = floor(effect_time * rate) / rate;
+        }
       }
       case 31u: {
         color = hue_rotate(color, effect.header.y);

@@ -1,4 +1,4 @@
-use super::EffectTrack;
+use super::{EffectSampling, EffectTrack, SampledFrame};
 use crate::EvaluationError;
 use aster_effects::{Effects, Opcode};
 use serde::Serialize;
@@ -32,6 +32,15 @@ impl EffectProgram {
         time: f64,
         pixel_scale: f64,
     ) -> Result<Self, EvaluationError> {
+        Self::compile_sampled(layers, time, pixel_scale, None)
+    }
+
+    pub(crate) fn compile_sampled(
+        layers: &[&[EffectTrack]],
+        time: f64,
+        pixel_scale: f64,
+        sampling: Option<&EffectSampling<'_>>,
+    ) -> Result<Self, EvaluationError> {
         if !time.is_finite() || !pixel_scale.is_finite() {
             return Err(EvaluationError::InvalidTime);
         }
@@ -52,7 +61,18 @@ impl EffectProgram {
                 };
                 let mut frame = effect.evaluate(time)?;
                 frame.scale_pixels(definition.pixels, pixel_scale)?;
-                let operation = (definition.encode)(&frame);
+                let sampled = SampledFrame {
+                    track: effect,
+                    current: &frame,
+                    sampling,
+                    pixels: definition.pixels,
+                    pixel_scale,
+                    error: Default::default(),
+                };
+                let operation = (definition.encode)(&sampled);
+                if let Some(error) = sampled.error.into_inner() {
+                    return Err(error);
+                }
                 if let Some(mask) = &effect.mask {
                     let mut operation = [0.0; 16];
                     operation[0] = Opcode::MASK_BEGIN;

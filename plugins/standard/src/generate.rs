@@ -10,14 +10,25 @@ impl Effects {
             frame.value("scale", 180.0),
             frame.value("complexity", 4.0),
             frame.value("evolution", 0.0),
+            frame.value("fractalType", 0.0),
         ])
     }
 
     pub(crate) fn four_color_gradient(frame: &dyn Frame) -> [f64; 16] {
-        let vector_0 = Self::color(frame, frame.value("color1", 1517928.0));
-        let vector_1 = Self::color(frame, frame.value("color2", 7486936.0));
-        let vector_2 = Self::color(frame, frame.value("color3", 1612736.0));
-        let vector_3 = Self::color(frame, frame.value("color4", 725033.0));
+        // Decode the four sRGB swatches once before interpolation in linear light.
+        let swatch = |key: &str, fallback: u32| {
+            Self::color(frame, frame.value(key, f64::from(fallback))).map(|channel| {
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            })
+        };
+        let vector_0 = swatch("color1", 0x172968);
+        let vector_1 = swatch("color2", 0x723dd8);
+        let vector_2 = swatch("color3", 0x189bc0);
+        let vector_3 = swatch("color4", 0x0b1029);
         Self::pack([
             15.0,
             vector_0[0],
@@ -139,7 +150,7 @@ impl Effects {
             vector_0[0],
             vector_0[1],
             vector_0[2],
-            (frame.value("opacity", 100.0) / 100.0),
+            (frame.value("opacity", 80.0) / 100.0),
             (frame.value("blend", 100.0) / 100.0),
         ])
     }
@@ -231,17 +242,35 @@ impl Effects {
     }
 
     pub(crate) fn corner_pin(frame: &dyn Frame) -> [f64; 16] {
+        // The rows of the inverse homography are lines in destination space.
+        // U=0 and V=0 at the left and top edges. Set U(D)=V(D), then construct
+        // W so U=W on the right and V=W along the bottom.
+        let point = |x, y, dx, dy| [frame.value(x, dx) * 0.01, frame.value(y, dy) * 0.01, 1.0];
+        let a = point("upperLeftX", "upperLeftY", 0.0, 0.0);
+        let b = point("upperRightX", "upperRightY", 100.0, 0.0);
+        let c = point("lowerLeftX", "lowerLeftY", 0.0, 100.0);
+        let d = point("lowerRightX", "lowerRightY", 100.0, 100.0);
+        let line = |p: [f64; 3], q: [f64; 3]| [p[1] - q[1], q[0] - p[0], p[0] * q[1] - p[1] * q[0]];
+        let at = |l: [f64; 3], p: [f64; 3]| l[0] * p[0] + l[1] * p[1] + l[2];
+        let left = line(a, c);
+        let top = line(a, b);
+        let right = line(b, d);
+        let u = left.map(|x| x * at(top, d) * at(right, c));
+        let v = top.map(|x| x * at(left, d) * at(right, c));
+        let w: [f64; 3] = std::array::from_fn(|i| u[i] + right[i] * at(top, c) * at(left, d));
         Self::pack([
             76.0,
-            (frame.value("upperLeftX", 0.0) / 100.0),
-            (frame.value("upperLeftY", 0.0) / 100.0),
-            (frame.value("upperRightX", 100.0) / 100.0),
-            (frame.value("upperRightY", 0.0) / 100.0),
-            (frame.value("lowerLeftX", 0.0) / 100.0),
-            (frame.value("lowerLeftY", 100.0) / 100.0),
-            (frame.value("lowerRightX", 100.0) / 100.0),
-            (frame.value("lowerRightY", 100.0) / 100.0),
-            (frame.value("blend", 100.0) / 100.0),
+            u[0],
+            u[1],
+            u[2],
+            v[0],
+            v[1],
+            v[2],
+            0.0,
+            w[0],
+            w[1],
+            w[2],
+            frame.value("blend", 100.0) / 100.0,
         ])
     }
 
@@ -507,14 +536,21 @@ impl Effects {
 
     pub(crate) fn spotlight(frame: &dyn Frame) -> [f64; 16] {
         let vector_0 = Self::color(frame, frame.value("color", 16771260.0));
+        let angle = frame
+            .value("coneAngle", 38.0)
+            .to_radians()
+            .clamp(0.0, std::f64::consts::PI);
+        let feather = frame.value("feather", 12.0).to_radians().abs();
+        let outer = (angle + feather).min(std::f64::consts::PI).cos();
+        let inner = (angle - feather).max(0.0).cos();
         Self::pack([
             181.0,
             (frame.value("sourceX", 50.0) / 100.0),
             (frame.value("sourceY", 15.0) / 100.0),
             (frame.value("targetX", 50.0) / 100.0),
             (frame.value("targetY", 65.0) / 100.0),
-            ((frame.value("coneAngle", 38.0) * std::f64::consts::PI) / 180.0),
-            ((frame.value("feather", 12.0) * std::f64::consts::PI) / 180.0),
+            inner.max(outer + 0.000001),
+            outer,
             frame.value("falloff", 1.5),
             frame.value("intensity", 1.4),
             vector_0[0],
@@ -727,16 +763,30 @@ impl Effects {
     }
 
     pub(crate) fn pixel_polly(frame: &dyn Frame) -> [f64; 16] {
-        Self::pack([
+        let seed = frame.value("seed", 1.0);
+        let mut op = Self::pack([
             161.0,
-            (frame.value("completion", 45.0) / 100.0),
+            frame.value("completion", 45.0) / 100.0,
             frame.value("tileSize", 42.0),
             frame.value("scatter", 360.0),
             frame.value("gravity", 280.0),
             frame.value("randomness", 1.0),
-            frame.value("seed", 1.0),
-            (frame.value("fade", 20.0) / 100.0),
-        ])
+            seed,
+            frame.value("fade", 20.0) / 100.0,
+        ]);
+        // Four seeded velocity axes and their opposite directions describe all
+        // eight trajectories. Store x and y separately for vectorized inversion.
+        let mut state = (seed as f32).to_bits();
+        for i in 0..4 {
+            state = state.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+            let jitter = f64::from(state >> 16) / 65536.0;
+            let speed = 0.35 + 0.65 * f64::from(state & 65535) / 65536.0;
+            let angle = (i as f64 + 0.75 * jitter) * std::f64::consts::FRAC_PI_4;
+            let (sine, cosine) = angle.sin_cos();
+            op[8 + i] = cosine * speed;
+            op[12 + i] = sine * speed;
+        }
+        op
     }
 
     pub(crate) fn scatterize(frame: &dyn Frame) -> [f64; 16] {

@@ -27,20 +27,10 @@ fn vertex_main(
     vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
   );
   let point = aster_instances[instance].position;
-  let center_pixels = aster_context.layer_position_opacity.xy
-    + point.xy * point.w * aster_context.composition.y * 0.5;
-  let center = vec2f(
-    center_pixels.x / aster_context.composition.x * 2.0 - 1.0,
-    1.0 - center_pixels.y / aster_context.composition.y * 2.0,
-  );
   let local = corners[vertex];
   let size = aster_parameters.values[2].x;
   var output: VertexOutput;
-  output.position = vec4f(
-    center + local * size * vec2f(2.0 / aster_context.resolution.x, 2.0 / aster_context.resolution.y),
-    clamp(0.5 - point.z * 0.2, 0.001, 0.999),
-    1.0,
-  );
+  output.position = point + vec4f(local * size * 2.0 / aster_context.resolution.xy, 0.0, 0.0);
   output.local = local;
   return output;
 }
@@ -48,6 +38,8 @@ fn vertex_main(
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
   let coverage = 1.0 - smoothstep(0.65, 1.0, length(input.local));
-  let alpha = coverage * aster_context.layer_position_opacity.w;
+  // Avoid colored subnormals when the render target flushes tiny alpha values to zero.
+  let opacity = coverage * aster_context.layer_position_opacity.w;
+  let alpha = select(0.0, opacity, opacity >= 0.00006103515625);
   return vec4f(aster_parameters.values[3].xyz * alpha, alpha);
 }

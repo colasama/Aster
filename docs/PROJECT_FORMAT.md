@@ -125,6 +125,17 @@ evaluation; coincident stops form a hard transition. Color keyframes interpolate
 independently using their stored easing. Stops interpolate in sRGB, then convert to the linear render
 target; endpoint projection accounts for the target aspect ratio. The effect preserves source alpha
 and needs no new media.
+
+The bundled color controls use optional numeric keys in the existing parameter map.
+`curves` accepts a lower-case channel prefix (`red`, `green`, `blue`) followed by `Shadows`,
+`Midtones` or `Highlights`. They add to the master controls and default to zero.
+`color-matrix` uses `matrix00` through `matrix22` in output-row, input-column order and
+`offset0` through `offset2` for RGB offsets. The default matrix is the identity with no offset.
+`channel-mixer` adds six off-diagonal gains such as `greenToRed`, all zero by default.
+These controls leave alpha intact. Existing projects do not need a schema migration.
+Posterize Time holds the evaluated layer clock, including transforms and nested content.
+Sampled motion and per-draw intermediate images are derived during rendering and never serialized.
+
 Precomposition layers reference another composition by stable ID. Development image/video
 imports may use bounded `data:` URLs for portable single-file projects; the native bundle layer will
 externalize large media into an asset directory without changing layer references. Version 4 stores

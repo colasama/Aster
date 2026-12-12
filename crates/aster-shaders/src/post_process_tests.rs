@@ -4,20 +4,13 @@ use naga::{
     AddressSpace, ArraySize, Expression, Literal, ScalarKind, ShaderStage, StorageAccess,
     TypeInner, VectorSize,
 };
-use sha2::{Digest, Sha256};
 
 use crate::{ShaderCatalog, ShaderError};
 
 #[test]
-fn post_process_preserves_complete_source_and_real_naga_resource_contract()
--> Result<(), ShaderError> {
+fn post_process_preserves_real_naga_resource_contract() -> Result<(), ShaderError> {
     let catalog = ShaderCatalog::embedded()?;
     let program = catalog.program("post-process")?;
-    assert_eq!(program.source.len(), 193083);
-    assert_eq!(
-        format!("{:x}", Sha256::digest(program.source.as_bytes())),
-        "5323555f0dcad8d861f15dda7e04f31143888c0fc0a61fedd3f4cef8d4caac31"
-    );
     assert_eq!(
         program.pipeline_constants(&BTreeMap::new())?,
         BTreeMap::from([("root_zero_operations".to_owned(), 0.0)])

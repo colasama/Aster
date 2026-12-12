@@ -1,10 +1,48 @@
 /// Preserve post-fragment multiplication boundaries before color quantization and FXAA.
-pub struct PostShader;
+pub struct PostShader {
+    source: String,
+    template: naga::Module,
+    blur_template: Option<naga::Module>,
+}
 
 impl PostShader {
+    /// Lower the full program once per renderer. Variants only copy and compact this IR.
+    pub fn new(source: &str) -> Result<Self, String> {
+        Ok(Self {
+            source: source.to_owned(),
+            template: Self::parse(source)?,
+            blur_template: None,
+        })
+    }
+
+    pub fn variant(&mut self, codes: &[u32]) -> Result<naga::Module, String> {
+        // A single blur operation cannot reuse a previous result. Keep the extra
+        // private storage out of shaders without multiple potential consumers.
+        let mut consumers = codes
+            .iter()
+            .filter(|&&code| aster_effects::Opcode::uses_blur(code as f32));
+        if consumers.nth(1).is_some() {
+            if self.blur_template.is_none() {
+                self.blur_template = Some(Self::blur_cache(&self.source)?);
+            }
+            if let Some(template) = &self.blur_template {
+                return Self::restrict(template.clone(), codes);
+            }
+        }
+        Self::restrict(self.template.clone(), codes)
+    }
+
+    pub fn complete(&self) -> naga::Module {
+        self.template.clone()
+    }
+
     /// Reuse two recent blur lookups within one fragment invocation. The original shared
     /// sampler still performs every miss, preserving its tap order and LOD arithmetic.
     pub fn specialized_blur_cache(source: &str, codes: &[u32]) -> Result<naga::Module, String> {
+        Self::restrict(Self::blur_cache(source)?, codes)
+    }
+
+    fn blur_cache(source: &str) -> Result<naga::Module, String> {
         let declaration = "fn sample_blur(";
         if source.matches(declaration).count() != 1 {
             return Err("shared blur sampler declaration changed".into());
@@ -35,13 +73,16 @@ fn sample_blur(uv: vec2f, radius: f32) -> vec3f {
   return color;
 }
 "#);
-        Self::specialized(&source, codes)
+        Self::parse(&source)
     }
 
     /// Remove unreachable opcode cases without changing the shared shader's arithmetic or order.
     /// The caller must select this module only for programs whose opcodes are in `codes`.
     pub fn specialized(source: &str, codes: &[u32]) -> Result<naga::Module, String> {
-        let mut module = Self::parse(source)?;
+        Self::restrict(Self::parse(source)?, codes)
+    }
+
+    fn restrict(mut module: naga::Module, codes: &[u32]) -> Result<naga::Module, String> {
         let fragment = module
             .entry_points
             .iter_mut()

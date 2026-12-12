@@ -67,7 +67,7 @@
         let luminance_safe = color * min(1.0, locale_limit / max(peak, 0.0001));
         let chroma_peak = max(abs(chroma.r), max(abs(chroma.g), abs(chroma.b)));
         let saturation_scale = min(1.0, max(locale_limit - level, 0.0) / max(chroma_peak, 0.0001));
-        let saturation_safe = vec3f(level) + chroma * saturation_scale;
+        let saturation_safe = vec3f(min(level, locale_limit)) + chroma * saturation_scale;
         let safe = select(luminance_safe, saturation_safe, effect.header.w > 0.5);
         let violation = smoothstep(locale_limit - effect.p0.x, locale_limit + effect.p0.x + 0.0001, peak);
         color = mix(color, safe, violation * effect.p0.y);
@@ -91,7 +91,7 @@
         let forward = textureSample(hdr_scene, linear_sampler, uv + offset).rgb;
         let backward = textureSample(hdr_scene, linear_sampler, uv - offset).rgb;
         let detail = (backward - forward) * effect.header.w;
-        let embossed = max(color + detail + vec3f(0.08), vec3f(0.0));
+        let embossed = max(color + detail, vec3f(0.0));
         color = mix(color, embossed, effect.p0.x);
       }
       case 97u: {
@@ -102,14 +102,16 @@
         color = pow(exposed, vec3f(1.0 / max(effect.header.w, 0.01)));
       }
       case 99u: {
-        let gained = color * effect.header.w;
-        let level = luminance(gained);
-        let saturated = mix(vec3f(level), gained, effect.header.z);
+        let source = vec4f(color, 1.0);
+        let gained = vec3f(dot(source, effect.p0), dot(source, effect.p1), dot(source, effect.p2)) * effect.header.w;
+        let saturated = mix(vec3f(luminance(gained)), gained, effect.header.z);
         color = (saturated - vec3f(0.5)) * effect.header.y + vec3f(0.5);
       }
       case 100u: {
         let level = luminance(color);
         let chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
-        let adaptive = 1.0 + effect.header.y * (1.0 - clamp(chroma, 0.0, 1.0));
+        let skin = smoothstep(0.0, 0.09, color.r - color.g) * smoothstep(0.0, 0.06, color.g - color.b);
+        let protection = select(1.0, 1.0 - skin * 0.7, effect.header.y > 0.0);
+        let adaptive = 1.0 + effect.header.y * (1.0 - clamp(chroma, 0.0, 1.0)) * protection;
         color = mix(vec3f(level), color, effect.header.z * adaptive);
       }

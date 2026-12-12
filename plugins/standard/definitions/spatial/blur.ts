@@ -6,7 +6,8 @@ export const SPATIAL_BLUR_EFFECTS: EffectDefinition[] = [
     type: "gaussian-blur",
     name: "Gaussian Blur",
     category: "Blur & Sharpen",
-    description: "Separable high-quality GPU blur.",
+    description:
+      "Approximate a Gaussian blur with a multiresolution kernel and optional edge extension.",
     execution: "multi-pass",
     parameters: [
       number("radius", "Blurriness", 18, 0, 500, 0.5, "px"),

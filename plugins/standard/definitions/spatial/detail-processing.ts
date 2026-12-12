@@ -6,8 +6,7 @@ export const DETAIL_PROCESSING_EFFECTS: EffectDefinition[] = [
     type: "detail-preserving-upscale",
     name: "Detail-preserving Upscale",
     category: "Blur & Sharpen",
-    description:
-      "Recover gated high-frequency detail after scaling without amplifying flat-field noise.",
+    description: "Enlarge around the image center and restore detail above a noise threshold.",
     execution: "fused-pixel",
     parameters: [
       number("scale", "Scale Factor", 2, 1, 8, 0.1),

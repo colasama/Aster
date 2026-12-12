@@ -38,6 +38,7 @@ mod image_input;
 mod layer_cache;
 mod layer_key;
 mod layer_plan;
+mod layer_stage;
 mod layer_targets;
 mod layers;
 mod lut_cache;

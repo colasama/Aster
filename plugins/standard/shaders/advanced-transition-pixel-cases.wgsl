@@ -1,93 +1,73 @@
-
       case 148u: {
-        let direction = select(1.0, -1.0, effect.p0.x > 0.5);
-        let angle = fract(
-          (atan2(uv.y - 0.5, uv.x - 0.5) - effect.header.z) * direction / 6.283185 + 1.0,
-        );
-        let feather = max(effect.header.w / 6.283185, 0.00001);
-        alpha *= smoothstep(effect.header.y - feather, effect.header.y + feather, angle);
+        alpha *= angular_wipe(uv, resolution, effect);
       }
       case 149u: {
         let grid = max(effect.header.zw, vec2f(1.0));
         let cell_position = uv * grid;
-        let cell = floor(cell_position);
-        let random_order = hash(cell + vec2f(effect.p0.z));
-        let cell_edge = min(
-          min(fract(cell_position.x), 1.0 - fract(cell_position.x)),
-          min(fract(cell_position.y), 1.0 - fract(cell_position.y)),
-        );
-        let border_keep = smoothstep(effect.p0.x * 0.5, effect.p0.x * 0.5 + 0.01, cell_edge);
-        let keep = smoothstep(
-          effect.header.y - effect.p0.y,
-          effect.header.y + effect.p0.y + 0.0001,
-          random_order,
-        );
-        alpha *= keep * border_keep;
+        let random_order = hash(floor(cell_position) + vec2f(effect.p0.z));
+        let edge = 0.5 - abs(fract(cell_position) - 0.5);
+        let border = effect.p0.x * 0.5 * smoothstep(0.0, 0.1, effect.header.y);
+        let border_keep = smoothstep(max(0.0, border - 0.01), max(border, 0.00001), min(edge.x, edge.y));
+        alpha *= wipe_keep(random_order, effect.header.y, effect.p0.y)
+          * select(1.0, border_keep, border > 0.0);
       }
       case 150u: {
-        let local = rotate2((uv - vec2f(0.5)) * resolution, -effect.header.z);
-        let tooth_phase = fract((local.x / max(resolution.x, 1.0) + 0.5) * effect.header.w);
-        let tooth = abs(tooth_phase * 2.0 - 1.0);
-        let boundary = effect.header.y * resolution.y * 0.5
-          * (1.0 + tooth * effect.p0.x);
-        var keep = smoothstep(boundary - effect.p0.y, boundary + effect.p0.y + 0.0001, abs(local.y));
-        keep = select(keep, 1.0 - keep, effect.p0.z > 0.5);
-        alpha *= keep;
+        let direction = vec2f(cos(effect.header.z), sin(effect.header.z));
+        let tangent = vec2f(-direction.y, direction.x);
+        let delta = (uv - vec2f(0.5)) * resolution;
+        let across = dot(delta, direction) / dot(resolution, abs(direction)) + 0.5;
+        let height = dot(resolution, abs(tangent));
+        let tooth = abs(fract(across * effect.header.w) * 2.0 - 1.0) - 0.5;
+        let depth = effect.p0.x * min(effect.header.y, 1.0 - effect.header.y);
+        let distance = abs(dot(delta, tangent) * 2.0 / height - tooth * depth);
+        let keep = wipe_keep(distance, effect.header.y, 2.0 * effect.p0.y / height);
+        alpha *= select(keep, 1.0 - keep, effect.p0.z > 0.5);
       }
       case 151u: {
         let direction = vec2f(cos(effect.header.z), sin(effect.header.z));
-        let diagonal = length(resolution);
-        let coordinate = dot((uv - vec2f(0.5)) * resolution, direction);
-        let boundary = (effect.header.y - 0.5) * diagonal;
-        let keep = smoothstep(boundary - effect.p1.x, boundary + effect.p1.x + 0.0001, coordinate);
-        let light = exp(-abs(coordinate - boundary) / max(effect.header.w, 1.0));
-        color += effect.p0.yzw * light * effect.p0.x;
-        alpha = max(alpha * keep, light * 0.35);
+        let span = dot(resolution, abs(direction));
+        let coordinate = dot((uv - vec2f(0.5)) * resolution, direction) / span + 0.5;
+        let keep = wipe_keep(coordinate, effect.header.y, effect.p1.x / span);
+        let width = max(effect.header.w, 1.0);
+        let fade = smoothstep(0.0, min(width / span, 0.5), min(effect.header.y, 1.0 - effect.header.y));
+        let light = exp(-abs(coordinate - effect.header.y) * span / width) * fade * effect.p0.x;
+        color += effect.p0.yzw * light;
+        alpha = max(alpha * keep, min(light * 0.175, 1.0));
       }
       case 152u: {
         let direction = vec2f(cos(effect.header.z), sin(effect.header.z));
-        let diagonal = length(resolution);
-        let coordinate = dot((uv - vec2f(0.5)) * resolution, direction);
-        let boundary = (effect.header.y - 0.5) * diagonal;
-        let transition = smoothstep(
-          boundary - effect.p0.x - effect.header.w,
-          boundary + effect.p0.x + effect.header.w,
-          coordinate,
-        );
-        let keep = select(transition, 1.0 - transition, effect.p0.y > 0.5);
-        alpha *= keep;
+        let span = dot(resolution, abs(direction));
+        let coordinate = dot((uv - vec2f(0.5)) * resolution, direction) / span + 0.5;
+        let half_width = min(effect.header.w * 0.5 / span, 0.9 * min(effect.header.y, 1.0 - effect.header.y));
+        let feather = effect.p0.x / span;
+        let leading = wipe_keep(coordinate, effect.header.y + half_width, feather);
+        let trailing = wipe_keep(coordinate, effect.header.y - half_width, feather);
+        let keep = 0.5 * (leading + trailing);
+        alpha *= select(keep, 1.0 - keep, effect.p0.y > 0.5);
       }
       case 153u: {
-        let center = effect.header.zw;
-        let scale = max(1.0 - effect.header.y, 0.0);
-        let local = abs(rotate2(input.uv - center, -effect.p0.x));
-        let feather = effect.p0.y / max(resolution.x, resolution.y);
-        let boundary = scale * 0.5;
-        let keep_x = 1.0 - smoothstep(boundary - feather, boundary + feather + 0.0001, local.x);
-        let keep_y = 1.0 - smoothstep(boundary - feather, boundary + feather + 0.0001, local.y);
-        alpha *= keep_x * keep_y;
+        let scale = 1.0 - effect.header.y;
+        let edge = min(uv, vec2f(1.0) - uv) * resolution * scale;
+        let feather = max(0.0001, effect.p0.y * smoothstep(0.0, 0.1, effect.header.y));
+        alpha *= smoothstep(0.0, feather, min(edge.x, edge.y));
       }
       case 154u: {
         let center = effect.header.zw;
         let distance = length((input.uv - center) * resolution);
-        let boundary = effect.header.y * effect.p0.y;
-        alpha *= smoothstep(boundary - effect.p0.z, boundary + effect.p0.z + 0.0001, distance);
+        let extent = length(max(center, vec2f(1.0) - center) * resolution);
+        let keep = wipe_keep(distance / extent, effect.header.y, effect.p0.z / extent);
+        alpha *= select(0.0, keep, all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0)));
       }
       case 155u: {
         let grid = max(effect.header.zw, vec2f(1.0));
         let cell_position = input.uv * grid;
-        let cell = floor(cell_position);
-        let random_order = hash(cell + vec2f(effect.p0.y));
-        let delay = random_order * effect.p0.x;
-        let flip = clamp(
-          (effect.header.y - delay) / max(1.0 - effect.p0.x, 0.05),
-          0.0,
-          1.0,
-        );
-        let flip_angle = flip * 3.14159265;
-        let visibility = abs(cos(flip_angle));
-        let back_face = step(1.5707963, flip_angle);
-        let back_color = vec3f(effect.p0.z, effect.p0.w, effect.p1.x);
-        color = mix(color, back_color, back_face * effect.p1.y);
-        alpha *= visibility;
+        let width = card_width(floor(cell_position), effect);
+        let distance = (abs(width) * 0.5 - abs(fract(cell_position.x) - 0.5)) * resolution.x / grid.x;
+        let visibility = clamp(distance + 0.5, 0.0, min(abs(width) * resolution.x / grid.x, 1.0));
+        if width < 0.0 {
+          color = vec3f(effect.p0.zw, effect.p1.x);
+          alpha *= effect.p1.y;
+        }
+        color *= 0.45 + 0.55 * abs(width);
+        alpha *= select(visibility, 1.0, abs(width) >= 1.0);
       }

@@ -31,12 +31,12 @@ fn downsample_taps(uv: vec2f, half_texel: vec2f) -> array<vec4f, 5> {
   );
 }
 
-fn downsample_rgb(taps: array<vec4f, 5>) -> vec3f {
-  return (taps[0] * 4.0 + taps[1] + taps[2] + taps[3] + taps[4]).rgb / 8.0;
+fn downsample_rgba(taps: array<vec4f, 5>) -> vec4f {
+  return (taps[0] * 4.0 + taps[1] + taps[2] + taps[3] + taps[4]) / 8.0;
 }
 
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
   let half_texel = vec2f(0.5) / vec2f(textureDimensions(source_tex));
-  return vec4f(downsample_rgb(downsample_taps(input.uv, half_texel)), 1.0);
+  return downsample_rgba(downsample_taps(input.uv, half_texel));
 }

@@ -631,27 +631,54 @@ impl Effects {
         ])
     }
 
+    fn motion_path(frame: &dyn Frame, parameters: [f64; 5], span: f64) -> [f64; 16] {
+        let mut op = Self::pack(parameters);
+        for (index, pair) in op[5..11].chunks_exact_mut(2).enumerate() {
+            let offset = span * (index + 1) as f64 / 3.0;
+            pair.copy_from_slice(&frame.displacement(offset));
+        }
+        op
+    }
+
     pub(crate) fn echo(frame: &dyn Frame) -> [f64; 16] {
-        Self::pack([
-            34.0,
-            frame.value("echoTime", -0.033),
-            frame.value("echoes", 8.0),
-            frame.value("decay", 0.8),
-            frame.value("operator", 0.0),
-        ])
+        let interval = frame.value("echoTime", -0.033).clamp(-10.0, 10.0);
+        let count = frame.round(frame.value("echoes", 8.0)).clamp(1.0, 128.0);
+        Self::motion_path(
+            frame,
+            [
+                34.0,
+                interval,
+                count,
+                frame.value("decay", 0.8),
+                frame.value("operator", 0.0),
+            ],
+            interval * count,
+        )
     }
 
     pub(crate) fn posterize_time(frame: &dyn Frame) -> [f64; 16] {
-        Self::pack([30.0, frame.value("frameRate", 12.0)])
+        let held = frame.held_time();
+        Self::pack([
+            30.0,
+            frame.value("frameRate", 12.0).clamp(1.0, 240.0),
+            f64::from(held.is_some()),
+            held.unwrap_or_default(),
+        ])
     }
 
     pub(crate) fn motion_trails(frame: &dyn Frame) -> [f64; 16] {
-        Self::pack([
-            35.0,
-            frame.value("samples", 12.0),
-            frame.value("duration", 0.35),
-            frame.value("decay", 0.82),
-        ])
+        let duration = frame.value("duration", 0.35).clamp(0.0, 5.0);
+        Self::motion_path(
+            frame,
+            [
+                35.0,
+                frame.value("samples", 12.0),
+                duration,
+                frame.value("decay", 0.82),
+                0.0,
+            ],
+            -duration,
+        )
     }
 
     pub(crate) fn clock_wipe(frame: &dyn Frame) -> [f64; 16] {
@@ -772,6 +799,7 @@ impl Effects {
             (frame.value("completion", 50.0) / 100.0),
             ((frame.value("startAngle", 0.0) * std::f64::consts::PI) / 180.0),
             ((frame.value("feather", 0.0) * std::f64::consts::PI) / 180.0),
+            frame.value("counterClockwise", 0.0),
         ])
     }
 }

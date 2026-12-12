@@ -261,12 +261,17 @@ impl Effects {
             }
             "rainfall" => Definition::new(
                 FusedPixel,
-                &[("length", 48.0), ("width", 1.5)],
+                &[("speed", 900.0), ("length", 48.0), ("width", 1.5)],
                 Self::rainfall,
             ),
             "snowfall" => Definition::new(
                 FusedPixel,
-                &[("size", 5.0), ("turbulence", 24.0)],
+                &[
+                    ("speed", 140.0),
+                    ("wind", 55.0),
+                    ("size", 5.0),
+                    ("turbulence", 24.0),
+                ],
                 Self::snowfall,
             ),
             "multi-stop-gradient" => Definition {
@@ -284,7 +289,11 @@ impl Effects {
                 &[("thickness", 12.0), ("softness", 8.0)],
                 Self::beam,
             ),
-            "radio-waves" => Definition::new(FusedPixel, &[("width", 4.0)], Self::radio_waves),
+            "radio-waves" => Definition::new(
+                FusedPixel,
+                &[("speed", 120.0), ("width", 4.0)],
+                Self::radio_waves,
+            ),
             "advanced-lightning" => Definition::new(
                 FusedPixel,
                 &[("amplitude", 48.0), ("thickness", 2.5), ("glow", 22.0)],
@@ -305,26 +314,40 @@ impl Effects {
                 &[("length", 640.0), ("width", 6.0)],
                 Self::anamorphic_flare,
             ),
-            "volumetric-fog" => Definition::new(Compute, &[("scale", 280.0)], Self::volumetric_fog),
+            "volumetric-fog" => Definition::new(
+                Compute,
+                &[("speedX", 18.0), ("speedY", -4.0), ("scale", 280.0)],
+                Self::volumetric_fog,
+            ),
             "caustics" => Definition::new(Compute, &[("scale", 90.0)], Self::caustics),
             "god-rays" => Definition::new(MultiPass, &[], Self::god_rays),
             "laser" => Definition::new(FusedPixel, &[("core", 2.0), ("glow", 18.0)], Self::laser),
             "particle-world" => Definition::new(Compute, &[], Self::particle_world),
-            "bubbles" => {
-                Definition::new(Compute, &[("size", 14.0), ("wobble", 18.0)], Self::bubbles)
-            }
-            "drizzle" => {
-                Definition::new(Compute, &[("radius", 42.0), ("width", 3.0)], Self::drizzle)
-            }
+            "bubbles" => Definition::new(
+                Compute,
+                &[("speed", 85.0), ("size", 14.0), ("wobble", 18.0)],
+                Self::bubbles,
+            ),
+            "drizzle" => Definition::new(
+                Compute,
+                &[("speed", 120.0), ("radius", 42.0), ("width", 3.0)],
+                Self::drizzle,
+            ),
             "hair" => Definition::new(
                 Compute,
                 &[("length", 48.0), ("thickness", 1.5), ("wave", 18.0)],
                 Self::hair,
             ),
-            "mr-mercury" => Definition::new(Compute, &[("blobSize", 54.0)], Self::mr_mercury),
-            "particle-systems-ii" => {
-                Definition::new(Compute, &[("size", 5.0)], Self::particle_systems_ii)
-            }
+            "mr-mercury" => Definition::new(
+                Compute,
+                &[("velocity", 120.0), ("gravity", 80.0), ("blobSize", 54.0)],
+                Self::mr_mercury,
+            ),
+            "particle-systems-ii" => Definition::new(
+                Compute,
+                &[("velocity", 180.0), ("gravity", 120.0), ("size", 5.0)],
+                Self::particle_systems_ii,
+            ),
             "pixel-polly" => Definition::new(
                 Compute,
                 &[("tileSize", 42.0), ("scatter", 360.0), ("gravity", 280.0)],

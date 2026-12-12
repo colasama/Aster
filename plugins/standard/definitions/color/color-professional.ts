@@ -83,7 +83,7 @@ export const PROFESSIONAL_COLOR_EFFECTS: EffectDefinition[] = [
     type: "highlight-recovery",
     name: "Highlight Recovery",
     category: "Color Correction",
-    description: "Reconstruct clipped highlights with chroma-preserving soft rolloff.",
+    description: "Roll off bright values while controlling highlight saturation.",
     execution: "fused-pixel",
     parameters: [
       number("threshold", "Recovery Threshold", 0.82, 0.01, 8, 0.01),
