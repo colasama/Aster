@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 
 use aster_text::{
@@ -15,7 +16,7 @@ pub(crate) struct TextFontChain {
 pub(crate) struct ProjectTextFonts {
     embedded: Arc<ProjectFontSet>,
     platform: FontCatalog,
-    requests: BTreeMap<String, usize>,
+    requests: BTreeMap<[u8; 32], usize>,
     request_limit: usize,
     chains: Vec<TextFontChain>,
     frozen: bool,
@@ -66,24 +67,26 @@ impl ProjectTextFonts {
         style: &ProjectTextStyle,
         locale: &str,
     ) -> Result<&TextFontChain, ProjectRenderError> {
-        let key = serde_json::to_string(&(
-            &style.families,
-            style.weight,
-            &style.italic,
-            &style.text,
-            locale,
-        ))?;
+        // Coverage depends on every grapheme. Hash the whole request without keeping
+        // a copy of each intermediate text draft for the lifetime of the session.
+        let mut digest = Sha256::new();
+        serde_json::to_writer(
+            &mut digest,
+            &(
+                &style.families,
+                style.weight,
+                &style.italic,
+                &style.text,
+                locale,
+            ),
+        )?;
+        let key: [u8; 32] = digest.finalize().into();
         let index = if let Some(index) = self.requests.get(&key) {
             *index
         } else {
             if self.frozen {
                 return Err(ProjectRenderError::Invalid(
                     "font request differs from frozen export".into(),
-                ));
-            }
-            if self.requests.len() >= self.request_limit {
-                return Err(ProjectRenderError::Invalid(
-                    "text font requests exceed layer budget".into(),
                 ));
             }
             let request = FontRequest {
@@ -125,6 +128,11 @@ impl ProjectTextFonts {
                 self.chains.push(TextFontChain { fonts, selections });
                 self.chains.len() - 1
             };
+            // Evict one draft without flushing unrelated layers. Export admission
+            // resolves at most one request per layer and rejects misses once frozen.
+            if self.requests.len() >= self.request_limit {
+                self.requests.pop_first();
+            }
             self.requests.insert(key, index);
             index
         };

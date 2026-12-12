@@ -1,5 +1,12 @@
 import type { Layer, TextStyle } from "../types";
 
+/** Editor limits count UTF-16 units. Never leave half a supplementary character at the cut. */
+export function truncateText(value: string, limit = 20_000): string {
+  if (value.length <= limit) return value;
+  const last = value.charCodeAt(limit - 1);
+  return value.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
+}
+
 export function resolveTextStyle(layer: Pick<Layer, "name" | "size" | "textStyle">): TextStyle {
   const hero = layer.name === "ASTER";
   return (

@@ -1,4 +1,5 @@
 import { applyOperations, type Operation } from "../core/editing/operations";
+import { truncateText } from "../core/layers/text-style";
 import {
   copyRenderSnapshotIdentity,
   type RenderSnapshotIdentity,
@@ -45,7 +46,7 @@ export function updateViewportTextEdit(
   session: ViewportTextEditSession,
   value: string,
 ): ViewportTextEditSession {
-  const next = value.slice(0, 20_000);
+  const next = truncateText(value);
   if (next === session.value) return session;
   if (!Number.isSafeInteger(session.draftRevision + 1))
     throw new Error("Text draft revision exceeds the safe integer range");

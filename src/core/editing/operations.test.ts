@@ -5,6 +5,20 @@ import { activeComposition } from "../project/project";
 import { applyOperations, type Operation } from "./operations";
 
 describe("operations", () => {
+  it("keeps complete supplementary characters at the native text limit", () => {
+    const source = createDemoProject();
+    const composition = activeComposition(source);
+    const layer = createLayerForComposition("text", composition);
+    composition.layers = [layer];
+    const edit = (text: string) =>
+      activeComposition(
+        applyOperations(source, [{ type: "setTextContent", layerId: layer.id, text }]),
+      ).layers[0].text;
+    const prefix = "漢".repeat(19_998);
+    expect(edit(`${prefix}🌏終`)).toBe(`${prefix}🌏`);
+    expect(edit(`${prefix}字🌏`)).toBe(`${prefix}字`);
+  });
+
   it("rejects locked-layer writes while preserving monitor switches and unlock", () => {
     const project = createDemoProject();
     const composition = activeComposition(project);

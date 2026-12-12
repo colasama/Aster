@@ -20,6 +20,8 @@ import { validateShapeGraph } from "../layers/shape-graph";
 
 import { applySolidSettings } from "../layers/solid-layer";
 
+import { truncateText } from "../layers/text-style";
+
 import { referencedSourceIds, sourceSupportsLayer } from "../media/footage-source";
 
 import { applyPrecompositionPlan } from "../project/precomposition";
@@ -565,11 +567,11 @@ export function applyOperation(project: Project, operation: Operation): void {
       layer.shapeGraph = operation.shapeGraph ? structuredClone(operation.shapeGraph) : undefined;
       break;
     case "setTextContent":
-      layer.text = operation.text.slice(0, 20_000);
+      layer.text = truncateText(operation.text);
       break;
     case "setTextStyle":
       layer.textStyle = {
-        fontFamily: operation.textStyle.fontFamily.trim().slice(0, 160) || "sans-serif",
+        fontFamily: truncateText(operation.textStyle.fontFamily.trim(), 160) || "sans-serif",
         fontSize: clamp(operation.textStyle.fontSize, 1, 4096),
         fontWeight: Math.round(clamp(operation.textStyle.fontWeight, 100, 900) / 100) * 100,
         ...(operation.textStyle.fontStyle === undefined
