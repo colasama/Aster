@@ -131,6 +131,7 @@ Choose a new destination for renders and an empty directory for new projects or 
 | `render [root] --at 1 --out still.png` | Export one full-resolution frame |
 | `render [root] --out movie.mp4 --audio` | Export the active composition with audio. `export` is an alias |
 | `save [root] --out folder` | Export a standalone render snapshot with collected assets |
+| `freeze [root] --out folder` | Collect a snapshot and pin the [native render dependencies](BUILD_AND_FEATURES.md#independent-studio-and-render-distributions) |
 | `from-project bundle root` | Convert a directory containing `project.json` to editable source modules |
 
 Add `--json` for one compact result per request. For automated editing, locate a layer with

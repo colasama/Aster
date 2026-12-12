@@ -1,6 +1,6 @@
 # External automation and video reconstruction
 
-Aster 0.3.5 exposes the running desktop editor to external agents through an MCP stdio adapter.
+Aster 0.3.5 supports attached and independent project sessions through an MCP stdio adapter.
 The adapter reuses the same command definitions and staged application service as the built-in Pi
 agent. Reference decoding uses FFmpeg/FFprobe; imports, persistence and rendering use existing Aster
 services. No model credentials are needed to operate these tools.
@@ -35,19 +35,17 @@ For an installed package, the client launches:
 ```
 
 If the port differs, set `ASTER_AUTOMATION_PORT` in this server's environment.
-For a source checkout, run `pnpm build`, use `pnpm mcp` to connect through the Node stdio adapter; `pnpm mcp --background`
-starts an isolated editor from the production assets.
+From a source checkout, run `pnpm build` and then `pnpm mcp` to connect to the desktop.
 The interactive development editor starts with `pnpm dev`.
 
-### Start an independent background editor
+### Start an independent project session
 
-Add `--background` to the launcher arguments. The client launches a hidden, GPU-capable editor on demand,
-using a temporary profile and an automatically assigned loopback port. No editor window needs
-to be open and no MCP preference needs to be enabled first. The same query, staged editing,
-preview, media, saving and export tools are available. Use `open_project` to load a native
-project directory, and explicitly save changes and wait for exports before disconnecting.
-This session never takes over an existing interactive document. Closing the MCP connection
-stops its owned background editor and removes the temporary profile.
+Add `--background` to the launcher arguments or run `pnpm mcp --background` in a built checkout.
+The Node process owns an isolated document and render queue. It calls the automation service
+directly over stdio without opening a window, enabling desktop automation or binding a port.
+Use `open_project` to load a source directory or compiled project. Call `save_project` and wait
+for exports before disconnecting. Closing stdio discards unsaved drafts and retires temporary
+job storage. See [Studio installation](BUILD_AND_FEATURES.md#independent-studio-and-render-distributions).
 
 ```json
 {
@@ -60,15 +58,14 @@ stops its owned background editor and removes the temporary profile.
 }
 ```
 
-Background startup can take up to 60 seconds; use a client startup timeout of 90 seconds
-and a tool timeout of 130 seconds. GPU work runs in the native Rust renderer, not a CPU
-fallback. On Linux a working graphical/GPU environment is
-still required. Sessions start from the default document and do not automatically save on exit.
+Source inspection, scripted edits and scene queries run without a GPU. Preview and export
+require supported graphics hardware. A host with only a software adapter returns
+`gpu_unavailable`. Allow 130 seconds for a tool response.
 
 ### Local transport and preferences
 
-The public MCP transport is stdio. Its internal HTTP bridge binds exclusively to `127.0.0.1`;
-it is not an MCP HTTP endpoint. Requests with browser Origin/Fetch Metadata headers, unexpected
+Only attached sessions use the HTTP bridge on `127.0.0.1`. Clients speak MCP over stdio.
+Requests with browser Origin or Fetch Metadata headers, unexpected
 Host headers, or non-JSON POST content types are rejected. The opt-in listener trusts local
 non-browser processes; there is no token authentication. It retains bounded requests, schema
 validation, revision checks, explicit commits, cancellation and destination overwrite checks.
@@ -78,9 +75,7 @@ state and port. Version 1 preferences remain readable without decrypting their o
 the next settings save writes version 2. For managed interactive sessions, set
 `ASTER_AUTOMATION_ENABLED=1` (or `0` to disable) and optionally `ASTER_AUTOMATION_PORT` before
 starting Aster. Environment-managed settings are read-only in Preferences.
-The former `ASTER_AUTOMATION_TOKEN` is no longer used. `ELECTRON_RUN_AS_NODE` is unnecessary
-in client configuration: the native launcher runs the bundled adapter under Electron's Node mode.
-The direct adapter script can also run under Node.
+Installed launchers use the bundled Node runtime. Standalone Studio uses Node on PATH.
 
 ## Tools
 
@@ -140,7 +135,9 @@ Concurrent user edits must not be overwritten. After a conflict, call `get_edito
 from the new context. Save captures one revision; edits made during persistence remain dirty.
 Opening checks the live document again immediately before installing media, the native save path
 and editor state in the same synchronous commit. A stale, cancelled or failed load retains the
-current document and its media. The returned project revision is zero; read the new context before editing.
+current document and its media. Use the revision returned by `open_project` for subsequent edits. An unrelated source
+change can merge during save. Continue with `currentRevision` in the save response. A conflicting
+field leaves both the external file and the pending local edit intact.
 Export captures one immutable project/media snapshot. Export destinations must not exist already.
 `includeAudio: true` enables audio for MP4; it is false by default.
 
@@ -173,9 +170,10 @@ Export captures one immutable project/media snapshot. Export destinations must n
   busy response. `execute_aster_code` and `get_execution` block for up to `wait` milliseconds
   (default 45 000, maximum 60 000, `0` returns the execution ID immediately), so a normal script
   needs one call. Each client may retain four workspaces and run one script at a time.
-- The editor may initialize its GPU asynchronously. Agent previews wait up to ten seconds for a
-  render session, then report an actionable failure. GPU residency is retained between normal
-  editor frames; only requested samples cross to CPU memory.
+- `query_project` with `kind: "scene"` reads Rust scene instances at the requested time.
+  `render_preview` runs a separate native sample job. It works before a viewport is mounted
+  and leaves the interactive viewer untouched. Frame measurements include the active layer
+  count used to diagnose unexpected black frames. Still exports select the frame at `time`.
 
 ## Bulk editing and isolated scripts
 
@@ -306,7 +304,7 @@ pnpm build
 node scripts/automation-edit-smoke.mjs
 ```
 
-It launches a private hidden Electron editor through MCP and verifies Worker/WASM startup under
-the production CSP, bulk scripting, rollback, responsiveness during an infinite loop, cancellation,
+It starts an isolated stdio session and verifies QuickJS worker startup, bulk scripting,
+rollback, responsiveness during an infinite loop, cancellation,
 the hard deadline, GPU preview, retry-safe commit, capability discovery, script modules, text
 animators, the `commit: true` shortcut and `render` `wait` for a still export. Reports are saved under `artifacts/automation-edit-*`.

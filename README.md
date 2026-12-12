@@ -61,7 +61,12 @@ pnpm -s aster init ./intro
 pnpm -s aster inspect ./intro --layer title
 pnpm -s aster check ./intro
 pnpm -s aster preview ./intro --at 0,0.25,1 --out intro.png
+pnpm -s aster render ./intro --at 1 --out frame.png
 ```
+
+[Studio](docs/BUILD_AND_FEATURES.md#independent-studio-and-render-distributions) runs the CLI and
+MCP with Node, without a desktop installation. The smaller Render distribution runs frozen
+projects with the native tools alone. Both use the Rust GPU renderer.
 
 See [TypeScript projects](docs/SOURCE_PROJECTS.md) for reusable scenes, automatic writeback,
 conflict handling and export commands.
@@ -79,7 +84,7 @@ conflict handling and export commands.
 Keep Aster running while using this connection. Your AI client manages its own model and credentials;
 the Aster MCP connection does not require a model API key or token.
 
-For an independent background editor, add `--background` to the server's launch arguments.
+Add `--background` to start an independent project session over stdio.
 See [External Automation](docs/AUTOMATION.md) for source-checkout configuration, background sessions,
 tools, and connection limits.
 

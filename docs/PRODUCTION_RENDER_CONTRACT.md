@@ -43,6 +43,21 @@ canvas needs a WebGPU presentation adapter. Explicit captures return PNG or RGBA
 from Rust and admit at most 67,108,864 pixels. The transport checks format, generation, time
 and extent before publishing the result.
 
+A local edit sends a JSON-line `apply_changes` header followed by exactly `bytes` UTF-8 bytes
+(up to 8 MiB). The header identifies the admitted generation, base revision, target revision
+and next generation. The payload contains full layer records and optional composition orders.
+The renderer checks IDs, dependencies and resource admission before installation. It returns
+`ready` with the next generation and a runtime digest derived from the previous digest and raw
+payload. The authored digest continues to identify the last full document. A `resync` reply
+retains the previous generation. The caller can submit a newly authorized full document once
+all leases have drained. A wire failure retires the producer.
+
+`query` addresses one generation, composition and time. A request can select up to 64 IDs.
+Visibility, local and source time, transforms and projected corners come from the scene evaluator.
+Optional picking boxes are ordered front to back. A missing list permits local picking when
+the reply would exceed its budget. An empty list is an authoritative miss. Caret layout comes
+from the same text engine that rasterizes the preview.
+
 Revision and generation checks reject stale replies. Pause, snapshot capture, resize, device loss,
 producer exit and renderer reload preserve or recreate the appropriate session boundary. Releasing
 an editor session releases its private native resources. Snapshot capture cannot resize or overwrite

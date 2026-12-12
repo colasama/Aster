@@ -1,20 +1,23 @@
 # Architecture
 
-Aster is a time-addressable motion-graphics editor. Rust owns project evaluation, rendering and
-encoding; the React/Electron application owns interactive editing and presents GPU textures produced
-by Rust. Every frame is a function of the project snapshot and a rational time — playback history is
-never required.
+Aster separates editing from execution. A TypeScript session owns a project and its history.
+Rust evaluates an admitted scene at a requested time, shapes text, composites on the GPU and
+encodes exports. The desktop presents completed frames and keeps interaction state locally.
+A command-line invocation can render a source project without starting the desktop.
 
 ## Processes
 
 | Process | Owns |
 | --- | --- |
-| Electron renderer (sandboxed) | React editor, project state, operations, undo, presentation of completed frames |
+| Electron renderer (sandboxed) | React controls, selection, playhead, a local project session and WebGPU presentation |
+| Studio on Node | Source CLI, isolated MCP sessions, authorized media, job preparation and publication |
 | Source worker | TypeScript module graph, isolated evaluation, source locations, writeback and native snapshots |
 | Electron main | Window, preferences, file access, asset protocol, native preview broker, render queue |
 | `aster-desktop-bridge` | JSON-lines sidecar for project I/O, font discovery, media import and plugins |
 | `aster-render-cli preview-project` | Native preview session with shared surfaces and explicit RGBA or PNG capture |
-| `aster-render-cli export` | One immutable queued export job: evaluate, render, encode, publish atomically |
+| `aster-render-cli query` | CPU evaluation of time-addressed visibility, transforms and scene instances |
+| `aster-render-cli sample` | Native PNG samples, measurements and labeled contact sheets |
+| `aster-render-cli freeze` and `export` | Dependency verification, immutable jobs and atomic output publication |
 | Pi agent (utility process) | AI tools brokered through the renderer application service |
 
 The renderer reaches native capabilities only through context-isolated preload APIs, a main-process
@@ -22,13 +25,31 @@ command allowlist, and the bridge. Local media is served through `aster-asset://
 filled only from validated admissions. Sandboxed preloads are CommonJS because Electron does not load
 ESM in sandboxed preload scripts.
 
+The [independent distributions](BUILD_AND_FEATURES.md#independent-studio-and-render-distributions)
+separate source compilation and automation from native execution. Render can verify and execute a
+frozen project on a machine with the recorded dependencies and a supported GPU.
+
+## Session boundaries
+
+`ProjectSession` applies operations synchronously and publishes revisions. Desktop gestures
+and MCP workspaces retain a base document. Only committed changes enter history. A stale
+workspace can still be inspected, but a commit must match the current revision. `SourceSession`
+coordinates filesystem changes, save and recovery independently of React. It shares source
+locking, conflict detection and writeback across desktop and independent MCP clients.
+
+The attached MCP transport uses the opt-in desktop listener. Independent MCP calls go from
+stdio directly to the same router and application service. Each host supplies its own media
+permissions, file access and disposable QuickJS workers. Both enqueue through the same media
+capture transaction. A single CLI export can prepare and publish a job directly. The renderer
+receives normalized documents and approved assets. It never executes authoring code.
+
 ## Launch and sample project
 
 The [Iris source project](../examples/iris/project.ts) uses the same TypeScript SDK as the CLI.
 Vite resolves the SDK locally at build time. Each new sample gets an independent project ID and
 a copy of the compiled scene, with no source watcher or writable path. Its first frame doubles
 as the local splash and start artwork and covers the untouched viewport until the first render.
-The native renderer evaluates the Iris Silk phase from the composition clock. The standalone
+The native renderer evaluates the Iris Silk phase from the composition clock. The development-only
 web editor uses a still of the silk layer and continues to evaluate the other layer transforms.
 [Desktop lifecycle](DESKTOP_FOUNDATIONS.md#window-and-file-lifecycle) covers launch ordering.
 
@@ -42,7 +63,7 @@ isolated QuickJS context or reads literal-only modules directly. The `.aster/pro
 feeds the existing renderer and export queue.
 
 The reducer shares immutable branches and copies each affected layer on first write. Gestures
-preview against their initial state. A history change schedules committed operations after 220 ms
+preview against their initial state. A desktop history change schedules committed operations after 220 ms
 of inactivity. Undo and redo can send just the changed compositions. Media and structural changes
 that require the complete document use the persistence codec. Timeline changes never wait for
 TypeScript compilation, file I/O or a round trip through the renderer.
@@ -55,16 +76,17 @@ validation and admission, while preserving the active composition, selection and
 
 ## Edit → preview
 
-1. UI gestures produce serializable operations (`src/core/editing`). The reducer creates a new
-   project snapshot and records bounded undo history. Footage bytes live in shared source records;
-   layers reference them by `sourceId`, so edits never copy media.
-2. The viewer sends the snapshot, time, size, AA mode and visualization to the main process
-   (`native-preview-host.ts`). The first snapshot of a session persists media into a private store;
-   later snapshots with unchanged media reuse the admitted copies and only write the project JSON.
-3. `preview-project` receives `replace` with the new snapshot. Same-size replacements keep the GPU
-   device, GPU resources and content-keyed glyph caches. The process shares a validated catalog of
-   embedded WGSL. Installed plugins still undergo separate admission. Rust evaluates the requested
-   time, acquires media, shapes text and composites the frame.
+1. The operation records touched layer IDs and indices while copying modified branches.
+   Reordering invalidates the positions for that composition. The viewer combines writes back
+   to the last **acknowledged** project, including sibling gesture samples and undo branches.
+2. The first request admits the reachable document and its media into a private store.
+   Subsequent local edits use `apply_changes` with complete changed layers and any new order.
+   Changes to authorized sources, plugin identities, output configuration and edits without
+   a common recorded ancestor go through full admission. An asset grant cannot travel in a delta.
+3. Rust checks the base, validates the candidate and prepares affected text layouts before
+   publishing a new generation. The device, fonts and unrelated layouts stay resident.
+   A refused update leaves the previous generation usable. A terminated producer is retired
+   so a later edit can open a fresh session. See the [wire contract](PRODUCTION_RENDER_CONTRACT.md#native-preview-ownership).
 4. The editor displays completed frames in a WebGPU canvas. Metal and D3D12 share leased surfaces
    through IOSurface and NT handles. Vulkan on Linux returns bounded RGBA pixels. The editor
    releases each lease after use so a pooled surface cannot be overwritten while visible. Revision and generation checks drop stale replies.
@@ -72,8 +94,11 @@ validation and admission, while preserving the active composition, selection and
 During a drag, a continuous text edit or a timeline scrub the viewer can present completed work
 while the newest input replaces pending work. A gesture boundary or project switch invalidates
 outstanding frames. The `capture` command returns native RGBA or PNG bytes without reading the
-editor canvas. The standalone web editor has its own preview. Desktop builds exclude that module
-and report native runtime failures directly.
+editor canvas. Once interaction settles, the viewer requests versioned selection transforms and
+front-to-back picking geometry. The viewer checks composition, time, revision and generation
+before installing them. Local projections provide immediate feedback during interaction.
+The built-in agent and MCP request separate samples from Rust. Sampling neither claims
+a viewer nor changes its resolution. Desktop builds exclude the development Web preview.
 
 ## Export
 
@@ -110,7 +135,7 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 | `aster-storage` | Atomic file and directory publication |
 | `aster-plugin` | Plugin manifest, parameter, permission and capability validation |
 | `aster-desktop-bridge` | Electron sidecar protocol, project I/O, plugin runtime |
-| `aster-render-cli` | Thin CLI over the above: `preview-project`, `export`, `render-project`, `compare` |
+| `aster-render-cli` | Native protocol and command adapters for preview, query, sample, freeze, export and comparison |
 | `aster-render-compare` | CPU image comparison used by the golden suite |
 
 ## Frontend layout
