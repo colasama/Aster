@@ -9,6 +9,15 @@ export interface AutomationCall {
   arguments: Record<string, unknown>;
 }
 
+export function validateAutomationCall(
+  value: AutomationCall,
+  definitions: ReturnType<typeof automationToolDefinitions>,
+) {
+  const definition = definitions.find((tool) => tool.name === value.name);
+  if (!definition || !Check(definition.parameters, value.arguments))
+    throw new Error("Unknown tool or arguments do not match its schema");
+}
+
 export async function startAutomationServer(options: {
   port: number;
   execute: (call: AutomationCall, signal: AbortSignal) => Promise<unknown>;
@@ -78,9 +87,7 @@ export async function startAutomationServer(options: {
       send(response, 200, { cancelled: true });
       return;
     }
-    const definition = definitions.find((tool) => tool.name === value.name);
-    if (!definition || !Check(definition.parameters, value.arguments))
-      throw new Error("Unknown tool or arguments do not match its schema");
+    validateAutomationCall(value, definitions);
     if (active.size) {
       send(response, 409, {
         error: "Aster automation is busy; retry after the current call completes",

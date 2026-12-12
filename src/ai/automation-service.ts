@@ -350,7 +350,10 @@ export class AutomationApplicationService {
         composition,
         output,
         destination: input.path as string,
-        range: (input.range as RenderQueueRange | undefined) ?? "composition",
+        range:
+          kind === "still"
+            ? "currentFrame"
+            : ((input.range as RenderQueueRange | undefined) ?? "composition"),
         currentTime: (input.time as number | undefined) ?? state.currentTime,
       });
       manifest.id = crypto.randomUUID();

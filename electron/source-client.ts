@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { SourceRequest, SourceResult } from "../src/desktop/source-protocol.js";
 
@@ -10,6 +13,30 @@ export class SourceClient {
     const result = this.#tail.then(() => this.#execute(request));
     this.#tail = result.catch(() => undefined);
     return result;
+  }
+
+  withMedia(materialize: (path: string, document: unknown) => Promise<unknown>) {
+    return {
+      request: async (input: SourceRequest) => {
+        let mediaRoot: string | undefined;
+        try {
+          if (
+            (input.type === "create" || input.type === "replace") &&
+            input.document &&
+            typeof input.document === "object" &&
+            "mediaImports" in input.document
+          ) {
+            mediaRoot = await mkdtemp(join(tmpdir(), "aster-import-"));
+            await materialize(mediaRoot, input.document);
+          }
+          // Only the trusted host can supply a staging directory to the worker.
+          const request = { ...input, mediaRoot };
+          return await this.request(request);
+        } finally {
+          if (mediaRoot) await rm(mediaRoot, { force: true, recursive: true });
+        }
+      },
+    };
   }
 
   async close(): Promise<void> {

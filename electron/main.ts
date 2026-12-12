@@ -74,7 +74,6 @@ import { RenderQueueStore } from "./render-queue-store.js";
 import { SourceHost } from "./source-host.js";
 
 const DEVELOPMENT_URL = "http://127.0.0.1:1420";
-const backgroundAutomation = process.argv.includes("--automation-background");
 const BRIDGE_COMMANDS = new Set([
   "clear_autosave",
   "install_plugin",
@@ -345,7 +344,6 @@ function notifyProjectOpenAvailable(): void {
   const window = primaryWindow;
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
   window.webContents.send("aster:project-open-available");
-  if (backgroundAutomation) return;
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
@@ -1006,7 +1004,7 @@ async function createWindow(
   const primaryWorkArea = screen.getPrimaryDisplay().workArea;
   const window = new BrowserWindow({
     title: "Aster — Untitled Project",
-    show: !backgroundAutomation && !launchWindow,
+    show: !launchWindow,
     frame: false,
     autoHideMenuBar: true,
     width: restored?.width ?? 1440,
@@ -1022,8 +1020,6 @@ async function createWindow(
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
-      backgroundThrottling: !backgroundAutomation,
-      additionalArguments: backgroundAutomation ? ["--aster-background-automation"] : [],
     },
   });
   const uiScale = preferences.snapshot().uiScale;
@@ -1073,7 +1069,6 @@ async function createWindow(
   window.on("move", () => sendDisplayMetrics(window, preferences.snapshot().uiScale));
   window.on("resize", scheduleWindowState);
   window.on("close", (event) => {
-    if (backgroundAutomation) return;
     persistWindowState();
     if (closeAllowed.delete(window.id)) return;
     const state = documentStates.get(window.webContents.id);
@@ -1128,10 +1123,9 @@ async function createWindow(
   });
   window.webContents.on("will-navigate", (event, url) => {
     const productionEntry = pathToFileURL(join(app.getAppPath(), "dist", "index.html")).toString();
-    const allowed =
-      app.isPackaged || backgroundAutomation
-        ? url === productionEntry || url.startsWith(`${productionEntry}#`)
-        : new URL(url).origin === new URL(DEVELOPMENT_URL).origin;
+    const allowed = app.isPackaged
+      ? url === productionEntry || url.startsWith(`${productionEntry}#`)
+      : new URL(url).origin === new URL(DEVELOPMENT_URL).origin;
     if (!allowed) event.preventDefault();
   });
   window.webContents.on("render-process-gone", (_event, details) => {
@@ -1144,10 +1138,6 @@ async function createWindow(
     fullAccessGrants.revokeOwner(window.webContents.id);
     fullAccessTools.abortOwner(window.webContents.id);
     documentStates.delete(window.webContents.id);
-    if (backgroundAutomation) {
-      app.quit();
-      return;
-    }
     if (rendererRecoveryDialogOpen || window.isDestroyed()) return;
     rendererRecoveryDialogOpen = true;
     void dialog
@@ -1180,9 +1170,8 @@ async function createWindow(
         logger.error("window", "renderer_recovery_prompt_failed", error);
       });
   });
-  if (restored?.maximized && !launchWindow && !backgroundAutomation) window.maximize();
-  if (app.isPackaged || backgroundAutomation)
-    await window.loadFile(join(app.getAppPath(), "dist", "index.html"));
+  if (restored?.maximized && !launchWindow) window.maximize();
+  if (app.isPackaged) await window.loadFile(join(app.getAppPath(), "dist", "index.html"));
   else await window.loadURL(DEVELOPMENT_URL);
   if (launchWindow) {
     launchWindow.reveal(window, restored?.maximized ?? false);
@@ -1253,7 +1242,7 @@ if (hasSingleInstanceLock)
       const preferences = new AppPreferencesStore(app.getPath("userData"));
       const preferencesStatus = await preferences.initialize();
       appPreferences = preferences;
-      if (!backgroundAutomation && !pendingProjectOpenRequests.length)
+      if (!pendingProjectOpenRequests.length)
         launchWindow = createLaunchWindow(preferences.snapshot());
       if (preferencesStatus.recoveredBackup) logger.warn("preferences", "backup_recovered");
       if (preferencesStatus.resetInvalid) logger.warn("preferences", "invalid_document_reset");
@@ -1300,11 +1289,10 @@ if (hasSingleInstanceLock)
         logger.error("application", "bridge_missing", new Error("Desktop bridge was not found"), {
           executable,
         });
-        if (!backgroundAutomation)
-          dialog.showErrorBox(
-            "Aster could not start",
-            `Desktop bridge was not found at ${executable}`,
-          );
+        dialog.showErrorBox(
+          "Aster could not start",
+          `Desktop bridge was not found at ${executable}`,
+        );
         app.quit();
         return;
       }
@@ -1423,33 +1411,21 @@ if (hasSingleInstanceLock)
           ? []
           : [join(app.getAppPath(), "dist-electron", "electron", "automation-mcp.js")],
         nodeMode: !app.isPackaged,
-        start: (config) =>
-          startAutomationHost({
+        start: (config) => {
+          if (!nativeQueueHost) throw new Error("Native rendering unavailable");
+          return startAutomationHost({
             ...config,
             window: () => primaryWindow,
-            ffmpeg: ffmpegExecutable(),
-            ffprobe: app.isPackaged
-              ? join(
-                  process.resourcesPath,
-                  "bin",
-                  process.platform === "win32" ? "ffprobe.exe" : "ffprobe",
-                )
-              : process.env.ASTER_FFPROBE_PATH || "ffprobe",
+            runtime: nativeQueueHost.options.runtime,
             authorize: (path, media) => {
               grantPath(path);
               if (media) allowedAssets.set(normalizeAssetPath(path), admittedPath(path));
             },
-          }),
+          });
+        },
       });
       automationSettings.registerIpc(() => primaryWindow);
-      const automationState = await automationSettings.initialize();
-      if (backgroundAutomation) {
-        if (!automationState.running)
-          throw new Error(automationState.error ?? "Background MCP failed to start");
-        process.on("disconnect", () => app.quit());
-        if (!process.send) throw new Error("Background Aster requires a parent IPC channel");
-        process.send({ port: automationState.port });
-      }
+      await automationSettings.initialize();
       app.on("activate", () => {
         if (!primaryWindow) void createWindow(logger, preferences);
       });
@@ -1457,12 +1433,10 @@ if (hasSingleInstanceLock)
     .catch((error: unknown) => {
       launchWindow?.close();
       applicationLogger?.error("application", "startup_failed", error);
-      if (backgroundAutomation) process.stderr.write(`${String(error)}\n`);
-      else
-        dialog.showErrorBox(
-          "Aster could not start",
-          error instanceof Error ? error.message : "Unexpected startup failure",
-        );
+      dialog.showErrorBox(
+        "Aster could not start",
+        error instanceof Error ? error.message : "Unexpected startup failure",
+      );
       app.quit();
     });
 

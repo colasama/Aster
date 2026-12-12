@@ -1,6 +1,4 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
 import type { SourceRequest } from "../src/desktop/source-protocol.js";
@@ -24,6 +22,7 @@ export class SourceHost {
   }
 
   register({ editor, grants, materialize }: HostOptions) {
+    const client = this.#client.withMedia(materialize);
     function authorize(event: IpcMainInvokeEvent, path: string | null) {
       if (event.sender !== editor() || event.senderFrame !== event.sender.mainFrame)
         throw new Error("Source projects require the editor window");
@@ -52,27 +51,11 @@ export class SourceHost {
         throw new Error("Unsupported source request");
       if (input.type === "fork") authorize(event, input.previousRoot);
       if (input.type === "create" && input.previousBundle) authorize(event, input.previousBundle);
-      let mediaRoot: string | undefined;
-      try {
-        if (
-          (input.type === "create" || input.type === "replace") &&
-          input.document &&
-          typeof input.document === "object" &&
-          "mediaImports" in input.document
-        ) {
-          mediaRoot = await mkdtemp(join(tmpdir(), "aster-import-"));
-          await materialize(mediaRoot, input.document);
-        }
-        // Only the main process can supply a staging directory to the worker.
-        const request = { ...input, mediaRoot };
-        const result = await this.#client.request(request);
-        const bundle = renderPathKey(result.bundle);
-        grants.add(bundle);
-        this.#roots.set(bundle, result.root);
-        return result;
-      } finally {
-        if (mediaRoot) await rm(mediaRoot, { force: true, recursive: true });
-      }
+      const result = await client.request(input);
+      const bundle = renderPathKey(result.bundle);
+      grants.add(bundle);
+      this.#roots.set(bundle, result.root);
+      return result;
     });
   }
 

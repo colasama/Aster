@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -10,7 +8,18 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { startBackgroundEditor } from "./automation-background.js";
+import { automationToolDefinitions } from "../src/ai/automation-protocol.js";
+import { editErrorData } from "../src/ai/edit-limits.js";
+import { type AutomationCall, validateAutomationCall } from "./automation-server.js";
+
+interface LocalSession {
+  execute(call: AutomationCall, signal: AbortSignal): Promise<unknown>;
+  close(): Promise<void>;
+}
+async function openIndependentSession(): Promise<LocalSession> {
+  const { openHeadless } = await import(new URL("../headless/index.js", import.meta.url).href);
+  return openHeadless();
+}
 
 export function mediaToolResult(value: unknown): CallToolResult {
   const content: CallToolResult["content"] = [];
@@ -39,17 +48,14 @@ export async function startAsterMcp(
   environment = process.env,
   options: {
     background?: boolean;
-    executable?: string;
-    launchArgs?: string[];
     onClose?: () => void;
   } = {},
 ) {
-  const background = options.background
-    ? await startBackgroundEditor(options.executable ?? process.execPath, options.launchArgs ?? [])
-    : undefined;
-  const port = background?.port ?? Number(environment.ASTER_AUTOMATION_PORT ?? 48765);
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535)
+  const port = Number(environment.ASTER_AUTOMATION_PORT ?? 48765);
+  if (!options.background && (!Number.isSafeInteger(port) || port < 1 || port > 65535))
     throw new Error("Invalid ASTER_AUTOMATION_PORT");
+  const local = options.background ? await openIndependentSession() : undefined;
+  const definitions = automationToolDefinitions();
   const base = `http://127.0.0.1:${port}`;
   const clientId = randomUUID();
   const headers = { "Content-Type": "application/json" };
@@ -58,7 +64,7 @@ export async function startAsterMcp(
     {
       capabilities: { tools: {} },
       instructions: [
-        "Operate the running Aster editor. Typical loop: get_editor_context -> describe {topic:'script'} (once) -> execute_aster_code with baseRevision -> render_preview -> commit_workspace.",
+        "Operate the connected Aster project. Typical loop: get_editor_context -> describe {topic:'script'} (once) -> execute_aster_code with baseRevision -> render_preview -> commit_workspace.",
         "execute_aster_code runs code (JavaScript with the aster API) or commands (typed batches), waits for completion and returns state, workspaceRevision, result and warnings; get_execution is only needed when a result still says running (cancel:true stops it). Add commit:true to submit and commit in the same call.",
         "commit_workspace submits automatically; submit_workspace only reviews a compact diff. Each commit is one undo step; continue in this connection from the returned projectRevision.",
         "describe finds commands (synonyms work; no query lists all), exact schemas (names) and effect types. script_modules stores helper libraries once for aster.require(name).",
@@ -70,6 +76,14 @@ export async function startAsterMcp(
     },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (local)
+      return {
+        tools: definitions.map(({ name, description, parameters }) => ({
+          name,
+          description,
+          inputSchema: parameters,
+        })),
+      };
     const response = await fetch(`${base}/tools`, { headers, signal: AbortSignal.timeout(10_000) });
     if (!response.ok) throw new Error(`Aster connection failed (${response.status})`);
     return (await response.json()) as { tools: Tool[] };
@@ -83,9 +97,26 @@ export async function startAsterMcp(
         signal: AbortSignal.timeout(5000),
       }).catch(() => undefined);
     };
-    extra.signal.addEventListener("abort", cancel, { once: true });
+    if (!local) extra.signal.addEventListener("abort", cancel, { once: true });
     try {
       extra.signal.throwIfAborted();
+      if (local) {
+        const call = {
+          clientId,
+          name: request.params.name,
+          arguments: request.params.arguments ?? {},
+        };
+        if (Buffer.byteLength(JSON.stringify(call)) > 1024 * 1024)
+          throw new Error("Automation request exceeds 1 MiB");
+        validateAutomationCall(call, definitions);
+        const result = await local.execute(
+          call,
+          AbortSignal.any([extra.signal, AbortSignal.timeout(120000)]),
+        );
+        if (Buffer.byteLength(JSON.stringify({ result })) > 48 * 1024 * 1024)
+          throw new Error("Automation result exceeds 48 MiB");
+        return mediaToolResult(result);
+      }
       const response = await fetch(`${base}/call`, {
         method: "POST",
         headers,
@@ -120,7 +151,7 @@ export async function startAsterMcp(
     } catch (error) {
       return {
         isError: true,
-        content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+        content: [{ type: "text", text: JSON.stringify(editErrorData(error)) }],
       };
     } finally {
       extra.signal.removeEventListener("abort", cancel);
@@ -136,15 +167,17 @@ export async function startAsterMcp(
     process.stdin.off("end", shutdown);
     process.off("SIGTERM", shutdown);
     process.off("SIGINT", shutdown);
-    void fetch(`${base}/disconnect`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ clientId }),
-      signal: AbortSignal.timeout(3000),
-    })
-      .catch(() => undefined)
-      .finally(async () => {
-        await background?.close();
+    void (
+      local
+        ? local.close()
+        : fetch(`${base}/disconnect`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ clientId }),
+            signal: AbortSignal.timeout(3000),
+          }).catch(() => undefined)
+    )
+      .finally(() => {
         options.onClose?.();
       })
       .catch((error: unknown) => {
@@ -155,7 +188,7 @@ export async function startAsterMcp(
   try {
     await server.connect(new StdioServerTransport());
   } catch (error) {
-    await background?.close();
+    await local?.close();
     throw error;
   }
   return server;
@@ -164,12 +197,6 @@ export async function startAsterMcp(
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   void startAsterMcp(process.env, {
     background: process.argv.includes("--background"),
-    executable: process.versions.electron
-      ? process.execPath
-      : createRequire(import.meta.url)("electron"),
-    launchArgs: process.versions.electron
-      ? []
-      : [resolve(dirname(fileURLToPath(import.meta.url)), "../..")],
   }).catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
