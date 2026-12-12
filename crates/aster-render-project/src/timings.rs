@@ -13,6 +13,9 @@ pub struct ProjectPreparationTimings {
     pub plan_inputs_ms: f64,
     pub plan_ms: f64,
     pub admission_ms: f64,
+    pub registry_ms: f64,
+    pub encode_plan_ms: f64,
+    pub validate_frame_ms: f64,
 }
 
 impl ProjectPreparationTimings {
@@ -27,6 +30,9 @@ impl ProjectPreparationTimings {
         self.plan_inputs_ms += frame.plan_inputs_ms;
         self.plan_ms += frame.plan_ms;
         self.admission_ms += frame.admission_ms;
+        self.registry_ms += frame.registry_ms;
+        self.encode_plan_ms += frame.encode_plan_ms;
+        self.validate_frame_ms += frame.validate_frame_ms;
     }
 }
 

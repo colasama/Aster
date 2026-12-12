@@ -25,6 +25,8 @@ mod preview_project;
 mod preview_transport;
 mod project_capture;
 mod project_runtime;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+mod query;
 mod render_input;
 mod render_plan;
 mod render_project;
@@ -57,6 +59,9 @@ enum Command {
     Freeze(Box<freeze::FreezeArgs>),
     /// Export native project frames as PNG images or hardware-encoded MP4 with optional audio.
     Export(Box<export_project::ExportProjectArgs>),
+    /// Inspect time-addressed visibility and selection geometry without opening a GPU.
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    Query(Box<query::QueryArgs>),
     /// Render a bounded sequence of measured samples or a labeled PNG contact sheet.
     Sample(Box<sample::SampleArgs>),
     /// Compare lossless RGBA pixels against a fixed tolerance profile.
@@ -100,6 +105,8 @@ impl Cli {
             Command::PreviewHandleGuard(arguments) => arguments.run(),
             Command::Freeze(arguments) => arguments.run(),
             Command::Export(arguments) => arguments.run(),
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            Command::Query(arguments) => arguments.run(),
             Command::Sample(arguments) => arguments.run(),
             Command::Compare(arguments) => arguments.run(),
             Command::Ir(arguments) => Ok(arguments.run()),

@@ -92,6 +92,7 @@ pub(crate) trait PreviewProducer {
 #[derive(Serialize)]
 pub(crate) struct PreviewFrameTimings {
     pub prepare_ms: f64,
+    pub preparation: aster_render_project::ProjectPreparationTimings,
     pub raster_ms: f64,
     pub render_ms: f64,
     pub share_ms: f64,
@@ -117,7 +118,7 @@ pub(crate) enum PreviewSurface {
 
 #[derive(Serialize)]
 #[serde(untagged)]
-enum Transfer {
+pub(crate) enum Transfer {
     #[cfg(windows)]
     Windows {
         nt_handle: Vec<u8>,
@@ -200,7 +201,7 @@ pub(crate) struct PreviewProducedFrame {
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum CaptureFormat {
+pub(crate) enum CaptureFormat {
     Rgba,
     Png,
 }
@@ -246,7 +247,7 @@ enum PreviewCommand {
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-enum PreviewReply<'a> {
+pub(crate) enum PreviewReply<'a> {
     Capture {
         generation: u64,
         time: f64,
@@ -294,7 +295,7 @@ enum PreviewReply<'a> {
 }
 
 impl PreviewReply<'_> {
-    fn write(&self, output: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
+    pub(crate) fn write(&self, output: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_writer(&mut *output, self)?;
         output.write_all(b"\n")?;
         output.flush()?;

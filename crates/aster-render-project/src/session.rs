@@ -382,8 +382,12 @@ impl NativeProjectSession {
                 registry.put_verified(pixels.pixels)?;
             }
         }
+        timings.registry_ms = phase.elapsed().as_secs_f64() * 1000.0;
+        let started_encode = Instant::now();
         let decode_limits = DecodeLimits::default();
         let plan = bundle.plan.encode_owned(&decode_limits)?;
+        timings.encode_plan_ms = started_encode.elapsed().as_secs_f64() * 1000.0;
+        let started_validation = Instant::now();
         let supplied = SuppliedFrame::with_native_glyphs(
             plan,
             &registry,
@@ -398,6 +402,7 @@ impl NativeProjectSession {
         self.generation = self.generation.checked_add(1).ok_or_else(|| {
             ProjectRenderError::Invalid("project frame generation exhausted".into())
         })?;
+        timings.validate_frame_ms = started_validation.elapsed().as_secs_f64() * 1000.0;
         timings.admission_ms = phase.elapsed().as_secs_f64() * 1000.0;
         timings.total_ms = prefetched_ms + started.elapsed().as_secs_f64() * 1000.0;
         Ok(PreparedProjectFrame {

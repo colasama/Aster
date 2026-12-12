@@ -255,6 +255,7 @@ impl PreviewProducer for PreviewProjectSession {
             surface,
             timings: Some(PreviewFrameTimings {
                 prepare_ms,
+                preparation: prepared.timings,
                 raster_ms,
                 render_ms,
                 share_ms: started.elapsed().as_secs_f64() * 1000.0,
