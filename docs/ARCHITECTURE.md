@@ -169,7 +169,7 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 | `plugins/standard/` | Standard effect definitions, presets, Rust kernels and WGSL |
 | `shaders/` | Shared host WGSL and manifest embedded by `aster-shaders` |
 
-Tests stay beside the code they exercise; see the test policy in `AGENTS.md`.
+Tests stay beside the code they exercise; see the [test policy](../AGENTS.md#tests).
 
 ## Rendering model
 

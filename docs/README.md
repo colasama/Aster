@@ -1,20 +1,20 @@
 <p align="center">
-  <img src="docs/assets/aster-banner.svg" alt="Aster" width="100%">
+  <img src="assets/aster-banner.svg" alt="Aster" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/colasama/Aster/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub_Actions-52525b?style=flat-square&amp;labelColor=27272a" alt="CI: GitHub Actions"></a>
   <a href="https://github.com/colasama/Aster/actions/workflows/build-artifacts.yml"><img src="https://img.shields.io/badge/Builds-Windows_%7C_macOS_%7C_Linux-52525b?style=flat-square&amp;labelColor=27272a" alt="Desktop builds: Windows, macOS, Linux"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MPL--2.0-52525b?style=flat-square&amp;labelColor=27272a" alt="License: MPL-2.0"></a>
-  <a href="docs/DISTRIBUTION.md"><img src="https://img.shields.io/badge/Status-In_Development-52525b?style=flat-square&amp;labelColor=27272a" alt="Status: In development"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MPL--2.0-52525b?style=flat-square&amp;labelColor=27272a" alt="License: MPL-2.0"></a>
+  <a href="DISTRIBUTION.md"><img src="https://img.shields.io/badge/Status-In_Development-52525b?style=flat-square&amp;labelColor=27272a" alt="Status: In development"></a>
 </p>
 
 <p align="center">
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-52525b?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust"></a>
-  <a href="tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-52525b?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript"></a>
-  <a href="docs/BUILD_AND_FEATURES.md"><img src="https://img.shields.io/badge/Electron-52525b?style=flat-square&amp;logo=electron&amp;logoColor=white" alt="Electron"></a>
-  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/WebGPU-52525b?style=flat-square" alt="WebGPU"></a>
-  <a href="docs/AUTOMATION.md"><img src="https://img.shields.io/badge/MCP-52525b?style=flat-square" alt="MCP"></a>
+  <a href="../Cargo.toml"><img src="https://img.shields.io/badge/Rust-52525b?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust"></a>
+  <a href="../tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-52525b?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript"></a>
+  <a href="BUILD_AND_FEATURES.md"><img src="https://img.shields.io/badge/Electron-52525b?style=flat-square&amp;logo=electron&amp;logoColor=white" alt="Electron"></a>
+  <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/WebGPU-52525b?style=flat-square" alt="WebGPU"></a>
+  <a href="AUTOMATION.md"><img src="https://img.shields.io/badge/MCP-52525b?style=flat-square" alt="MCP"></a>
 </p>
 
 
@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/aster-gpu-demo.gif" alt="Aster editor with real-time GPU previews">
+  <img src="assets/aster-gpu-demo.gif" alt="Aster editor with real-time GPU previews">
 </p>
 
 > [!WARNING]
@@ -32,9 +32,9 @@
 
 ## Getting Started
 
-Install Git, Node.js 22, pnpm 10.15.0, and Rust 1.97.1 through rustup, including the native
+Install Git, Node.js 22.16 or later, pnpm 10.15.0, and Rust 1.97.1 through rustup, including the native
 C/C++ build tools required by Rust on your platform. The Rust toolchain is pinned in
-[rust-toolchain.toml](rust-toolchain.toml).
+[rust-toolchain.toml](../rust-toolchain.toml).
 
 ```bash
 git clone https://github.com/colasama/Aster.git
@@ -51,7 +51,7 @@ MP4 export and reference-media analysis require FFmpeg and FFprobe. Make them av
 
 ## Create with TypeScript
 
-Open [Blue Hour](examples/source) as a project folder or save a new desktop project into an
+Open [Blue Hour](../examples/source) as a project folder or save a new desktop project into an
 empty folder. The **Code** panel follows timeline selections and writes edits back to source.
 Use the CLI for scoped inspection, validation and GPU previews.
 
@@ -64,11 +64,11 @@ pnpm -s aster preview ./intro --at 0,0.25,1 --out intro.png
 pnpm -s aster render ./intro --at 1 --out frame.png
 ```
 
-[Studio](docs/BUILD_AND_FEATURES.md#independent-studio-and-render-distributions) runs the CLI and
+[Studio](BUILD_AND_FEATURES.md#independent-studio-and-render-distributions) runs the CLI and
 MCP with Node, without a desktop installation. The smaller Render distribution runs frozen
 projects with the native tools alone. Both use the Rust GPU renderer.
 
-See [TypeScript projects](docs/SOURCE_PROJECTS.md) for reusable scenes, automatic writeback,
+See [TypeScript projects](SOURCE_PROJECTS.md) for reusable scenes, automatic writeback,
 conflict handling and export commands.
 
 ## Connect Your AI
@@ -85,7 +85,7 @@ Keep Aster running while using this connection. Your AI client manages its own m
 the Aster MCP connection does not require a model API key or token.
 
 Add `--background` to start an independent project session over stdio.
-See [External Automation](docs/AUTOMATION.md) for source-checkout configuration, background sessions,
+See [External Automation](AUTOMATION.md) for source-checkout configuration, background sessions,
 tools, and connection limits.
 
 ### Configure the built-in AI assistant
@@ -107,7 +107,7 @@ Try **Make the title spring in** with a text layer selected, then review and acc
 Keys entered in the panel stay in memory and are never stored in project files. Prompts, project
 context, and requested previews may be sent to your configured provider. **Review** and **Agent**
 modes require acceptance before applying edits; **Full Access** requires explicit activation and can
-act without per-action approval. See [AI Operations](docs/AI_OPERATIONS.md) and [Security](SECURITY.md).
+act without per-action approval. See [AI Operations](AI_OPERATIONS.md) and [Security](SECURITY.md).
 
 ## Development
 
@@ -119,11 +119,11 @@ act without per-action approval. See [AI Operations](docs/AI_OPERATIONS.md) and 
 | `pnpm check:full` | Also run Vitest, workspace rustfmt, Clippy with warnings as errors, and Rust tests. |
 | `pnpm format` | Format frontend and Rust code. |
 | `pnpm build` | Build production assets, the Electron bundle, and the Rust desktop bridge. |
-| `pnpm bench:render` | Measure [native export and Electron preview](docs/RENDER_PERFORMANCE.md) after building. |
+| `pnpm bench:render` | Measure [native export and Electron preview](RENDER_PERFORMANCE.md) after building. |
 | `pnpm artifact:build` | Build a platform installer using FFmpeg and FFprobe from your environment. |
 
-Read [Architecture](docs/ARCHITECTURE.md) for the project layout and
-[Desktop Builds](docs/BUILD_AND_FEATURES.md) for packaging and platform requirements.
+Read [Architecture](ARCHITECTURE.md) for the project layout and
+[Desktop Builds](BUILD_AND_FEATURES.md) for packaging and platform requirements.
 
 ## Contributing
 
@@ -131,8 +131,9 @@ Read [Architecture](docs/ARCHITECTURE.md) for the project layout and
    [Issues](https://github.com/colasama/Aster/issues).
 2. Fork the repository, create a focused branch, and set up the development environment above.
    The install step sets up Lefthook for staged files.
-3. Make your changes and update affected documentation. Add tests only where `AGENTS.md` asks for
-   them. Include before/after measurements for GPU or other hot-path changes.
+3. Make your changes and update affected documentation. Add tests only where the
+   [development instructions](../AGENTS.md) call for them. Include before/after measurements
+   for GPU or other hot-path changes.
 4. Run `pnpm check` and the tests and builds relevant to your changes. After renderer changes,
    run `pnpm test:golden` to compare `tests/golden` cases with the committed reference images.
 5. Use a gitmoji commit, such as `🐛 fix: preserve keyframe timing`, and open a pull request with
@@ -140,13 +141,14 @@ Read [Architecture](docs/ARCHITECTURE.md) for the project layout and
 
 Lefthook runs Biome and rustfmt on staged files at commit time. Pushes have no local checks.
 Use `pnpm check:rust` for Rust changes or `pnpm check:frontend` for frontend changes.
-This build opens only [v10 projects](docs/PROJECT_FORMAT.md). See the
-[plugin model](docs/PLUGINS.md) for the bundled effect pack and installable plugin ABI.
+This build opens only [v10 projects](PROJECT_FORMAT.md). See the
+[plugin model](PLUGINS.md) for the bundled effect pack and installable plugin ABI.
 
-Follow the [Contributing Guide](CONTRIBUTING.md), [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md),
-and [Code of Conduct](CODE_OF_CONDUCT.md).
+Follow the [Contributing Guide](CONTRIBUTING.md), [Pull Request Template](../.github/PULL_REQUEST_TEMPLATE.md),
+and [Code of Conduct](CODE_OF_CONDUCT.md). See the [dependency policy](DEPENDENCY_POLICY.md)
+when adding or updating libraries.
 
 ## License
 
-Aster is licensed under [MPL-2.0](LICENSE). Dependencies retain their respective licenses; see
+Aster is licensed under [MPL-2.0](../LICENSE). Dependencies retain their respective licenses; see
 [Third-Party Licenses](THIRD_PARTY_LICENSES.md).

@@ -84,14 +84,9 @@ if (desktop) {
   const stage = mkdtempSync(`${output}.tmp-`);
   try {
     if (!renderOnly) await bundle(join(stage, "studio"));
-    for (const name of [
-      "LICENSE",
-      "NOTICE",
-      "THIRD_PARTY_LICENSES.md",
-      "Cargo.lock",
-      "pnpm-lock.yaml",
-    ])
+    for (const name of ["LICENSE", "NOTICE", "Cargo.lock", "pnpm-lock.yaml"])
       cpSync(name, join(stage, name));
+    cpSync("docs/THIRD_PARTY_LICENSES.md", join(stage, "THIRD_PARTY_LICENSES.md"));
     const bin = join(stage, "bin");
     // A linked media cache must never become the destination for the native launchers.
     cpSync("build/ffmpeg", bin, { recursive: true, dereference: true });
