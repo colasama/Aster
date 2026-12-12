@@ -436,6 +436,15 @@ export function Viewport() {
               visualization: bufferView,
               selectedLayerId: state.selection[0],
               playing: state.playing,
+              gesture: state.playing
+                ? undefined
+                : state.scrubId
+                  ? { kind: "scrub", id: state.scrubId }
+                  : state.previewBase
+                    ? { kind: "edit", id: state.previewBase }
+                    : textEditSession && previewProject !== state.project
+                      ? { kind: "draft", id: textEditSession.snapshotScope }
+                      : undefined,
               memoryBudgetMb: native.memoryBudgetMb,
             },
           );
@@ -496,6 +505,10 @@ export function Viewport() {
     previewComposition,
     previewProject,
     previewSnapshot,
+    textEditSession,
+    state.previewBase,
+    state.project,
+    state.scrubId,
     dispatch,
     rendererReady,
     rendererRevision,

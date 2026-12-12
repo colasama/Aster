@@ -267,9 +267,8 @@ export function Timeline({ mode }: { mode?: "timeline" | "graph" } = {}) {
     startPointerDrag,
     enabled: bottomMode === "timeline",
     compositionId: composition.id,
-    seek: (time) => {
-      if (time !== keyboardContext.current.currentTime) dispatch({ type: "setTime", time });
-    },
+    seek: (time, scrubId) => dispatch({ type: "setTime", time, scrubId }),
+    endScrub: (id) => dispatch({ type: "endScrub", id }),
   });
   const copySelection = () => {
     // One shared clipboard: copying keyframes replaces any copied layers.

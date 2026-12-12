@@ -14,6 +14,7 @@ export function useTimelineScrub({
   frameDuration,
   targets,
   seek,
+  endScrub,
   startPointerDrag,
   enabled,
   compositionId,
@@ -24,7 +25,8 @@ export function useTimelineScrub({
   duration: number;
   frameDuration: number;
   targets: readonly TimelineSnapTarget[];
-  seek: (time: number) => void;
+  seek: (time: number, id: string) => void;
+  endScrub: (id: string) => void;
   startPointerDrag: StartWindowPointerDrag;
   enabled: boolean;
   compositionId: string;
@@ -41,6 +43,7 @@ export function useTimelineScrub({
     if (!scroll) return;
     event.preventDefault();
     stopRef.current?.();
+    const id = crypto.randomUUID();
     let pointerX = event.clientX;
     let bypass = event.ctrlKey || event.metaKey;
     let frame = 0;
@@ -62,7 +65,7 @@ export function useTimelineScrub({
         Math.floor((scroll.scrollLeft + track.width - 1) / scale / frameDuration) * frameDuration;
       const visibleTime = Math.max(0, Math.min(duration, last, Math.max(first, snapped)));
       canvasRef.current?.style.setProperty("--timeline-playhead-time", String(visibleTime));
-      if (visibleTime !== lastSeek) seek(visibleTime);
+      if (visibleTime !== lastSeek) seek(visibleTime, id);
       lastSeek = visibleTime;
     };
     const tick = (now: number) => {
@@ -80,7 +83,9 @@ export function useTimelineScrub({
       frame = requestAnimationFrame(tick);
     };
     const stop = () => {
+      if (stopped) return;
       stopped = true;
+      endScrub(id);
       cancelAnimationFrame(frame);
       if (stopRef.current === stop) stopRef.current = undefined;
     };

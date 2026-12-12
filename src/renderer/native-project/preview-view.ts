@@ -20,6 +20,7 @@ import { idleSlot } from "../frame-cache/preview-prerenderer";
 import type { RawVideoFrame } from "../gpu/frame-readback";
 import type { BeautyFrameRequest } from "../presentation/beauty-frame";
 import { NativePreviewCanvas } from "./preview-canvas";
+import { continuesPreview, type PreviewGesture, type PreviewStream } from "./preview-continuity";
 import { previewProjectClosure } from "./preview-project";
 
 export interface NativeViewOptions {
@@ -27,6 +28,7 @@ export interface NativeViewOptions {
   selectedLayerId?: string;
   memoryBudgetMb: number;
   playing: boolean;
+  gesture?: PreviewGesture;
 }
 interface Work {
   request: BeautyFrameRequest;
@@ -45,8 +47,7 @@ export class NativePreviewView {
   #exclusive = false;
   #memoryPreference: GpuMemoryBudgetMb = "auto";
   #epoch = 0;
-  #desired?: Work;
-  #desiredKey?: string;
+  #stream?: PreviewStream;
   #idleEpoch = 0;
   diagnostics: GpuDiagnostics = {
     available: true,
@@ -92,9 +93,16 @@ export class NativePreviewView {
   queue(request: BeautyFrameRequest, options: NativeViewOptions): void {
     if (this.#disposed) return;
     this.#latest = { request, options };
-    this.#desired = this.#latest;
-    this.#desiredKey = this.#configuration(this.#latest);
-    this.#epoch++;
+    // Work is serial. A compatible edit may finish while the newest input replaces the queue.
+    const stream: PreviewStream = {
+      gesture: options.playing ? { kind: "playback", id: request.project } : options.gesture,
+      output: this.#outputKey(this.#latest),
+      snapshot: request.snapshot,
+      time: request.time,
+      project: request.project,
+    };
+    if (!continuesPreview(this.#stream, stream)) this.#epoch++;
+    this.#stream = stream;
     this.#idleEpoch++;
     if (this.#pump || this.#capturing || this.#exclusive) return;
     this.#pump = this.#run()
@@ -110,33 +118,30 @@ export class NativePreviewView {
     while (this.#latest && !this.#disposed && !this.#exclusive && !this.#capturing) {
       const work = this.#latest;
       this.#latest = undefined;
-      const epoch = this.#epoch,
-        idleEpoch = this.#idleEpoch,
-        key = this.#configuration(work);
-      await this.#render(
-        work,
-        () =>
-          !this.#disposed &&
-          (this.#epoch === epoch ||
-            (work.options.playing &&
-              this.#desired?.options.playing === true &&
-              this.#desired.request.project === work.request.project &&
-              this.#desiredKey === key)),
-        true,
-      );
-      if (!this.#latest && !work.options.playing && work.options.visualization === "beauty")
+      const epoch = this.#epoch;
+      const idleEpoch = this.#idleEpoch;
+      await this.#render(work, () => !this.#disposed && this.#epoch === epoch, true);
+      if (
+        !this.#latest &&
+        !work.options.playing &&
+        !work.options.gesture &&
+        work.options.visualization === "beauty"
+      )
         await this.#prerender(work, idleEpoch);
     }
   }
 
-  #configuration({ request, options }: Work): string {
+  #configuration(work: Work): string {
+    return JSON.stringify([work.request.snapshot, this.#outputKey(work)]);
+  }
+
+  #outputKey({ request, options }: Work): string {
     return JSON.stringify([
-      request.snapshot,
       request.composition.id,
       request.target,
       request.antiAliasing,
       options.visualization,
-      options.selectedLayerId,
+      options.visualization === "beauty" ? undefined : options.selectedLayerId,
       options.memoryBudgetMb,
       getSceneGeneratorRegistryRevision(),
     ]);
@@ -156,7 +161,7 @@ export class NativePreviewView {
       time: request.time,
       antiAliasing: request.antiAliasing,
       visualization: options.visualization,
-      selectedLayerId: options.selectedLayerId,
+      selectedLayerId: options.visualization === "beauty" ? undefined : options.selectedLayerId,
       memoryBudgetMb: options.memoryBudgetMb,
       runtimeAssets: project.sources.flatMap((asset) =>
         asset.relativePath && asset.runtimeUrl?.startsWith("aster-asset:")
@@ -193,6 +198,7 @@ export class NativePreviewView {
     const plan = previewFramePlan(work.request),
       scope = `native:${plan.scope}`;
     const cacheable =
+      !work.options.gesture &&
       work.options.visualization === "beauty" &&
       previewFrameCache.enabled &&
       plan.frame >= 0 &&

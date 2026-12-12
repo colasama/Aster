@@ -59,6 +59,7 @@ export interface EditorState {
   currentTime: number;
   /** Changes only for explicit seeks, never for playback acknowledgements. */
   seekRevision?: number;
+  scrubId?: string;
   playing: boolean;
   viewportZoom: number;
   viewportZoomMode: ViewportZoomMode;
@@ -105,7 +106,8 @@ export type EditorAction =
   | { type: "redo" }
   | { type: "select"; ids: Id[] }
   | { type: "selectKeyframes"; ids: Id[] }
-  | { type: "setTime"; time: number }
+  | { type: "setTime"; time: number; scrubId?: string }
+  | { type: "endScrub"; id: string }
   | { type: "setPlaybackTime"; time: number }
   | { type: "setPlaying"; playing: boolean }
   | { type: "setViewportZoom"; zoom: number }
@@ -275,16 +277,19 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return { ...state, selection: action.ids };
     case "selectKeyframes":
       return { ...state, selectedKeyframes: action.ids };
+    case "endScrub":
+      return state.scrubId === action.id ? { ...state, scrubId: undefined } : state;
     case "setTime":
       return {
         ...state,
+        scrubId: action.scrubId,
         currentTime: Math.max(0, action.time),
         seekRevision: (state.seekRevision ?? 0) + 1,
       };
     case "setPlaybackTime":
       return { ...state, currentTime: Math.max(0, action.time) };
     case "setPlaying":
-      return { ...state, playing: action.playing };
+      return { ...state, playing: action.playing, scrubId: undefined };
     case "setViewportZoom":
       return {
         ...state,
@@ -379,6 +384,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         viewportZoomMode: "fit",
         viewportFitRevision: state.viewportFitRevision + 1,
         ...compositionEntryState(action.project, state.seekRevision),
+        scrubId: undefined,
       };
     case "markSaved":
       if (
