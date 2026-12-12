@@ -180,11 +180,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
   );
 }
 
-function reduceEditor(
+function reduceEditor<T>(
   state: EditorState,
   action: EditorAction,
-  document: (action: EditorProjectAction) => EditorState,
-): EditorState {
+  document: (action: EditorProjectAction) => T,
+): EditorState | T {
   switch (action.type) {
     case "select":
       return { ...state, selection: action.ids };
@@ -264,13 +264,10 @@ function createEditorStore() {
         listeners.delete(listener);
       };
     },
-    dispatch: (action: EditorAction) =>
-      update(
-        reduceEditor(state, action, (event) => {
-          session.dispatch(event);
-          return state;
-        }),
-      ),
+    dispatch: (action: EditorAction) => {
+      const view = reduceEditor(state, action, session.dispatch);
+      if (view) update(view);
+    },
   };
 }
 
@@ -394,42 +391,38 @@ export function EditorProvider({ children }: PropsWithChildren) {
   const { dispatch, session } = store;
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [autosaveSeconds, setAutosaveSeconds] = useState(readAutosaveSeconds);
-  const latestState = useRef(state);
   const autosaveInFlight = useRef(false);
   const dirty = !state.previewBase && isProjectDirty(state);
-  latestState.current = state;
 
-  const persistRecovery = useCallback(
-    async (candidate: EditorState) => {
-      if (
-        autosaveInFlight.current ||
-        candidate.previewBase ||
-        !isProjectDirty(candidate) ||
-        candidate.projectRevision === 0 ||
-        (candidate.autosave.status === "saved" &&
-          candidate.autosave.revision === candidate.projectRevision)
-      )
-        return;
-      const projectId = candidate.project.id;
-      const revision = candidate.projectRevision;
-      autosaveInFlight.current = true;
-      dispatch({ type: "autosaveStarted", projectId, revision });
-      try {
-        await storeRecoverySnapshot(candidate.project);
-        dispatch({
-          type: "autosaveCompleted",
-          projectId,
-          revision,
-          at: new Date().toISOString(),
-        });
-      } catch {
-        dispatch({ type: "autosaveFailed", projectId, revision });
-      } finally {
-        autosaveInFlight.current = false;
-      }
-    },
-    [dispatch],
-  );
+  const persistRecovery = useCallback(async () => {
+    const candidate = session.state;
+    if (
+      autosaveInFlight.current ||
+      candidate.previewBase ||
+      !isProjectDirty(candidate) ||
+      candidate.projectRevision === 0 ||
+      (candidate.autosave.status === "saved" &&
+        candidate.autosave.revision === candidate.projectRevision)
+    )
+      return;
+    const projectId = candidate.project.id;
+    const revision = candidate.projectRevision;
+    autosaveInFlight.current = true;
+    dispatch({ type: "autosaveStarted", projectId, revision });
+    try {
+      await storeRecoverySnapshot(candidate.project);
+      dispatch({
+        type: "autosaveCompleted",
+        projectId,
+        revision,
+        at: new Date().toISOString(),
+      });
+    } catch {
+      dispatch({ type: "autosaveFailed", projectId, revision });
+    } finally {
+      autosaveInFlight.current = false;
+    }
+  }, [dispatch, session]);
 
   useEffect(() => {
     previewFrameCache.setBudgetMb(readFrameCacheBudget());
@@ -476,10 +469,7 @@ export function EditorProvider({ children }: PropsWithChildren) {
     if (state.autosave.status === "saved" && state.autosave.revision === state.projectRevision)
       return;
     if (autosaveSeconds <= 0) return;
-    const timer = window.setTimeout(
-      () => void persistRecovery(latestState.current),
-      autosaveSeconds * 1000,
-    );
+    const timer = window.setTimeout(() => void persistRecovery(), autosaveSeconds * 1000);
     return () => window.clearTimeout(timer);
   }, [
     dirty,
@@ -492,15 +482,14 @@ export function EditorProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      if (autosaveSeconds > 0) void persistRecovery(latestState.current);
+      if (autosaveSeconds > 0) void persistRecovery();
     }, 60_000);
     const flushWhenHidden = () => {
-      if (autosaveSeconds > 0 && document.visibilityState === "hidden")
-        void persistRecovery(latestState.current);
+      if (autosaveSeconds > 0 && document.visibilityState === "hidden") void persistRecovery();
     };
     const warnBeforeBrowserUnload = (event: BeforeUnloadEvent) => {
-      if (!isProjectDirty(latestState.current)) return;
-      if (autosaveSeconds > 0) void persistRecovery(latestState.current);
+      if (!isProjectDirty(session.state)) return;
+      if (autosaveSeconds > 0) void persistRecovery();
       if (!isDesktopRuntime()) event.preventDefault();
     };
     document.addEventListener("visibilitychange", flushWhenHidden);
@@ -510,7 +499,7 @@ export function EditorProvider({ children }: PropsWithChildren) {
       document.removeEventListener("visibilitychange", flushWhenHidden);
       window.removeEventListener("beforeunload", warnBeforeBrowserUnload);
     };
-  }, [autosaveSeconds, persistRecovery]);
+  }, [autosaveSeconds, persistRecovery, session]);
   const value = useMemo(() => ({ state, dispatch, session }), [state, dispatch, session]);
   // Timeline rows do not depend on the playback clock or profiler samples.
   const documentValue = useMemo(

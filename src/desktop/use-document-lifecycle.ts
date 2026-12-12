@@ -45,7 +45,6 @@ export interface DocumentLifecycleController {
 export function useDocumentLifecycle(): DocumentLifecycleController {
   const { state, dispatch, session } = useEditor();
   const { t } = useI18n();
-  const latestState = useRef(state);
   const firstRequest = useRef(true);
   const [startRevision, setStartRevision] = useState<number>();
   const requestPending = useRef(false);
@@ -54,7 +53,6 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const draft = useSyncExternalStore(sourceSession.subscribe, sourceSession.hasDraft);
   const dirty = isProjectDirty(state) || draft;
-  latestState.current = state;
 
   useLayoutEffect(
     () =>
@@ -86,7 +84,7 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
           if (!(await sourceSession.saveDraft())) return;
           if (!chooseDirectory) return sourceSession.summary?.root;
         }
-        const candidate = latestState.current;
+        const candidate = session.state;
         const path = await saveProjectDocument(
           candidate.previewBase ?? candidate.project,
           chooseDirectory,
@@ -106,26 +104,26 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
       saveInFlight.current = request;
       return request;
     },
-    [dispatch, refreshPreferences],
+    [dispatch, refreshPreferences, session],
   );
 
   const guardReplacement = useCallback(async () => {
-    if (!isProjectDirty(latestState.current) && !sourceSession.hasDraft()) return true;
+    if (!isProjectDirty(session.state) && !sourceSession.hasDraft()) return true;
     if (!isDesktopRuntime()) {
       if (!window.confirm("Discard unsaved changes?")) return false;
       await clearRecoverySnapshot();
       return true;
     }
-    const current = latestState.current;
+    const current = session.state;
     const decision = await documentLifecycle().confirmReplace({
       dirty: true,
       projectName: current.project.name,
     });
     if (decision === "cancel") return false;
-    if (decision === "save") return Boolean(await save());
+    if (decision === "save") return Boolean(await save()) && !isProjectDirty(session.state);
     await clearRecoverySnapshot();
     return true;
-  }, [save]);
+  }, [save, session]);
 
   const applySystemRequest = useCallback(async () => {
     if (handlingSystemRequest.current) {
@@ -135,11 +133,11 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
     handlingSystemRequest.current = true;
     const startup = firstRequest.current;
     firstRequest.current = false;
-    const initial = latestState.current;
+    const initial = session.state;
     const pristine = () =>
-      latestState.current.loadRevision === initial.loadRevision &&
-      latestState.current.projectRevision === initial.projectRevision &&
-      !isProjectDirty(latestState.current) &&
+      session.state.loadRevision === initial.loadRevision &&
+      session.state.projectRevision === initial.projectRevision &&
+      !isProjectDirty(session.state) &&
       !sourceSession.hasDraft();
     const interactive = !window.asterDesktop?.backgroundAutomation;
     let recovering = false;
@@ -176,7 +174,7 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
     } catch (error) {
       if (startup && interactive && pristine()) setStartRevision(initial.loadRevision);
       reportUiError(t, recovering ? "projectRecovery" : "projectOpen", error, {
-        scope: { area: "project", projectId: latestState.current.project.id },
+        scope: { area: "project", projectId: session.state.project.id },
       });
     } finally {
       handlingSystemRequest.current = false;
@@ -185,7 +183,7 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
         window.setTimeout(() => void applySystemRequest(), 0);
       }
     }
-  }, [dispatch, guardReplacement, refreshPreferences, t]);
+  }, [dispatch, guardReplacement, refreshPreferences, session, t]);
 
   const openRecent = useCallback(
     async (path: string) => {
@@ -201,12 +199,12 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
         return true;
       } catch (error) {
         reportUiError(t, "projectOpen", error, {
-          scope: { area: "project", projectId: latestState.current.project.id },
+          scope: { area: "project", projectId: session.state.project.id },
         });
         return false;
       }
     },
-    [dispatch, guardReplacement, refreshPreferences, t],
+    [dispatch, guardReplacement, refreshPreferences, session, t],
   );
 
   useLayoutEffect(() => {
@@ -226,19 +224,19 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
           .then(() => documentLifecycle().confirmClose())
           .catch((error: unknown) => {
             reportUiError(t, "projectRecovery", error, {
-              scope: { area: "project", projectId: latestState.current.project.id },
+              scope: { area: "project", projectId: session.state.project.id },
             });
           });
         return;
       }
       void save()
         .then((path) => {
-          if (path) return documentLifecycle().confirmClose();
+          if (path && !isProjectDirty(session.state)) return documentLifecycle().confirmClose();
           return undefined;
         })
         .catch((error: unknown) => {
           reportUiError(t, "projectSave", error, {
-            scope: { area: "project", projectId: latestState.current.project.id },
+            scope: { area: "project", projectId: session.state.project.id },
           });
         });
     });
@@ -247,7 +245,7 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
       removeCloseListener();
       removeProjectListener();
     };
-  }, [applySystemRequest, save, t]);
+  }, [applySystemRequest, save, session, t]);
 
   return {
     dirty,
