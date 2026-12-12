@@ -162,9 +162,12 @@ impl SampleArgs {
                         rendered.size.height,
                         pixels,
                     )?)?;
+                    let active = session
+                        .query(&frame.composition_id, frame.time, &[], false)?
+                        .active_layer_count;
                     report
                         .samples
-                        .push(Measurements::measure(&image, previous.as_ref()));
+                        .push(Measurements::measure(&image, previous.as_ref(), active));
                     if let (Some(layout), Some(canvas)) = (&sheet, &mut canvas) {
                         layout.place(index, canvas, &image)?;
                     } else {

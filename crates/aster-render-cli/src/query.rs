@@ -16,6 +16,10 @@ pub(crate) struct QueryArgs {
     /// Repeat for each desired layer. Omit to inspect visibility alone.
     #[arg(long)]
     layer: Vec<String>,
+    #[arg(long)]
+    pick_boxes: bool,
+    #[arg(long)]
+    instances: bool,
     #[command(flatten)]
     limits: ProjectRenderLimits,
 }
@@ -23,7 +27,13 @@ pub(crate) struct QueryArgs {
 impl QueryArgs {
     pub fn run(self) -> Result<ExitCode, Box<dyn std::error::Error>> {
         let document = NativeProjectDocument::open(&self.project, self.limits)?;
-        let query = document.query(&self.composition, self.time, &self.layer)?;
+        let query = document.query(
+            &self.composition,
+            self.time,
+            &self.layer,
+            self.pick_boxes,
+            self.instances,
+        )?;
         PreviewReply::Geometry {
             generation: 1,
             revision: self.revision,

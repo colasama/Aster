@@ -99,6 +99,7 @@ fn selection_shares_posterized_time_parent_transform_and_half_open_visibility()
     child.id = "child".into();
     child.parent_id = Field::Value(composition.layers[0].id.clone());
     child.solo = true;
+    child.locked = false;
     child.effects = serde_json::from_str(
         r#"[{"id":"hold","type":"posterize-time","name":"Hold","enabled":true,"parameters":{"frameRate":2}}]"#,
     )?;
@@ -112,7 +113,15 @@ fn selection_shares_posterized_time_parent_transform_and_half_open_visibility()
         &Default::default(),
     )?;
     let ids = ["child".into(), "stale".into()];
-    let query = scene.query(&root, 0.97, &ids)?;
+    let query = scene.query(&root, 0.97, &ids, true, true)?;
+    assert_eq!(
+        query.instances.as_deref().ok_or("missing instances")?[0].instance_id,
+        "root/child"
+    );
+    assert_eq!(
+        query.pick_boxes.as_deref().ok_or("missing boxes")?[0].id,
+        "child"
+    );
     assert_eq!(query.visible_layer_ids, ["child"]);
     assert_eq!(query.geometry.len(), 1);
     let sample = &query.geometry[0];
@@ -120,8 +129,8 @@ fn selection_shares_posterized_time_parent_transform_and_half_open_visibility()
     assert_eq!(sample.source_time, 1.5);
     assert_eq!(sample.transform, scene.evaluate(&root, 0.97)?[0].transform);
     assert_eq!(sample.corners[0], [10., 90.]);
-    assert!(!scene.query(&root, 2., &ids)?.geometry[0].visible);
-    assert!(scene.query(&root, 0., &ids)?.geometry[0].visible);
+    assert!(!scene.query(&root, 2., &ids, false, false)?.geometry[0].visible);
+    assert!(scene.query(&root, 0., &ids, false, false)?.geometry[0].visible);
     Ok(())
 }
 

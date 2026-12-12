@@ -70,6 +70,7 @@ pub(crate) trait PreviewProducer {
         _composition_id: &str,
         _time: f64,
         _ids: &[String],
+        _pick_boxes: bool,
     ) -> Result<aster_eval::SceneQuery, Box<dyn std::error::Error>> {
         Err("fixed preview source cannot be queried".into())
     }
@@ -225,6 +226,8 @@ enum PreviewCommand {
         time: f64,
         composition_id: Option<String>,
         query: Vec<String>,
+        #[serde(default, rename = "pickBoxes")]
+        pick_boxes: bool,
     },
     ApplyChanges {
         generation: u64,
@@ -360,6 +363,7 @@ impl PreviewTransportArgs {
                     time,
                     composition_id,
                     query,
+                    pick_boxes,
                 } => {
                     let reply = match &description.source {
                         PreviewSource::Project {
@@ -368,7 +372,7 @@ impl PreviewTransportArgs {
                             ..
                         } if generation == requested => {
                             let composition_id = composition_id.unwrap_or_else(|| current.clone());
-                            match producer.query(&composition_id, time, &query) {
+                            match producer.query(&composition_id, time, &query, pick_boxes) {
                                 Ok(query) => PreviewReply::Geometry {
                                     generation,
                                     time,
@@ -408,7 +412,7 @@ impl PreviewTransportArgs {
                     let started = Instant::now();
                     let query = match (&description.source, time, query) {
                         (PreviewSource::Project { composition_id, .. }, Some(time), Some(ids)) => {
-                            Some(producer.query(composition_id, time, &ids)?)
+                            Some(producer.query(composition_id, time, &ids, false)?)
                         }
                         (_, _, None) => None,
                         _ => return Err("frame query requires a timed project frame".into()),

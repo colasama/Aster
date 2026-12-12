@@ -127,8 +127,11 @@ impl NativeProjectSession {
         composition_id: &str,
         time: f64,
         ids: &[String],
+        pick_boxes: bool,
     ) -> Result<aster_eval::SceneQuery, ProjectRenderError> {
-        self.files.document.query(composition_id, time, ids)
+        self.files
+            .document
+            .query(composition_id, time, ids, pick_boxes, false)
     }
 
     pub fn prepare(

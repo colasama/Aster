@@ -13,6 +13,7 @@ pub(crate) struct Rect {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Measurements {
+    active_layer_count: usize,
     average_luminance: f64,
     minimum_luminance: f64,
     maximum_luminance: f64,
@@ -49,7 +50,11 @@ impl Rect {
 }
 
 impl Measurements {
-    pub fn measure(image: &RgbaImage, previous: Option<&RgbaImage>) -> Self {
+    pub fn measure(
+        image: &RgbaImage,
+        previous: Option<&RgbaImage>,
+        active_layer_count: usize,
+    ) -> Self {
         let count = f64::from(image.width * image.height);
         let mut minimum = 1.0_f64;
         let mut maximum = 0.0_f64;
@@ -67,6 +72,7 @@ impl Measurements {
         }
         let visible_pixel_ratio = f64::from(visible) / count;
         Self {
+            active_layer_count,
             average_luminance: total / count,
             minimum_luminance: minimum,
             maximum_luminance: maximum,

@@ -138,8 +138,12 @@ impl NativeProjectDocument {
         composition_id: &str,
         time: f64,
         ids: &[String],
+        pick_boxes: bool,
+        instances: bool,
     ) -> Result<aster_eval::SceneQuery, ProjectRenderError> {
-        Ok(self.scene.query(composition_id, time, ids)?)
+        Ok(self
+            .scene
+            .query(composition_id, time, ids, pick_boxes, instances)?)
     }
 
     pub fn resource_requests(

@@ -88,6 +88,27 @@ impl SceneProject {
         })
     }
 
+    pub(super) fn selection_size(
+        &self,
+        layer: &aster_types::editor::Layer,
+    ) -> Result<[f64; 2], EvaluationError> {
+        if layer.three_dimensional
+            && layer.kind == "precomposition"
+            && let Some(index) = layer
+                .source_composition_id
+                .value()
+                .and_then(|id| self.composition_indices.get(id))
+        {
+            return Ok(self.compositions[*index].size);
+        }
+        if layer.kind == "solid"
+            && let Some(solid) = layer.solid.value()
+        {
+            return Ok([Self::number(&solid.width)?, Self::number(&solid.height)?]);
+        }
+        VertexPaint::numbers::<2>(&layer.size)
+    }
+
     pub fn geometry(
         &self,
         composition_id: &str,
@@ -117,16 +138,8 @@ impl SceneProject {
             };
             let source_size = if let Some(bounds) = bounds {
                 [bounds.width, bounds.height]
-            } else if layer.three_dimensional
-                && let Some(surface) = &entry.precomposition_surface
-            {
-                self.compositions[self.composition_index(&surface.composition_id)?].size
-            } else if layer.kind == "solid"
-                && let Some(solid) = layer.solid.value()
-            {
-                VertexPaint::numbers::<2>(&[solid.width.clone(), solid.height.clone()])?
             } else {
-                VertexPaint::numbers::<2>(&layer.size)?
+                self.selection_size(layer)?
             };
             let context = GeometryContext {
                 composition_size: size,
