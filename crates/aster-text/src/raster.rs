@@ -223,6 +223,8 @@ pub struct GlyphRasterizer {
     cache: BTreeMap<GlyphRasterKey, (u64, Arc<GlyphImage>)>,
     bytes: usize,
     clock: u64,
+    #[cfg(windows)]
+    platform: crate::raster_windows::WindowsGlyphRaster,
 }
 
 impl GlyphRasterizer {
@@ -249,6 +251,8 @@ impl GlyphRasterizer {
             cache: BTreeMap::new(),
             bytes: 0,
             clock: 0,
+            #[cfg(windows)]
+            platform: Default::default(),
         })
     }
 
@@ -343,13 +347,10 @@ impl GlyphRasterizer {
             let platform = request.hinting == GlyphHinting::Platform
                 && matches!(request.paint, GlyphPaint::Fill)
                 && font.data.len() <= self.config.max_platform_font_bytes
-                && crate::raster_windows::WindowsGlyphRaster::render(
-                    font,
-                    request,
-                    &self.config,
-                    &mut image,
-                )
-                .is_ok();
+                && self
+                    .platform
+                    .render(font, request, &self.config, &mut image)
+                    .is_ok();
             #[cfg(not(windows))]
             let platform = false;
             if !platform {
