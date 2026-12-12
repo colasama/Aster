@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { applyOperations, type Operation } from "../editing/operations";
+import type { Operation } from "../editing/operations";
 import type { Project } from "../types";
 import {
   createProjectState,
@@ -21,13 +21,11 @@ interface Transaction {
   baseRevision: number;
 }
 
-interface Draft {
-  draftId: string;
-  sequence: number;
+export interface Commit extends Transaction {
+  operations: Operation[];
+  metadata?: Metadata;
 }
 
-export type Stage = Draft & { baseRevision: number; operations: Operation[] };
-export type Commit = Transaction & ({ operations: Operation[] } | Draft) & { metadata?: Metadata };
 export interface Receipt {
   readonly requestId: string;
   readonly revision: number;
@@ -51,7 +49,6 @@ export class ProjectSession {
   readonly #readOnly: boolean;
   readonly #listeners = new Set<Subscriber>();
   readonly #receipts = new Map<string, { fingerprint: string; receipt: Receipt }>();
-  readonly #drafts = new Map<string, Stage | null>();
 
   constructor(
     project: Project,
@@ -77,44 +74,24 @@ export class ProjectSession {
     if (previewBase) throw new Error("A live gesture is in progress");
   }
 
-  /** A proposal is relative to its original committed baseline. It cannot replace
-   * a live gesture or enter the recovery/save queue until explicitly committed. */
-  stage(input: Stage): Project {
-    this.#assertRevision(input.baseRevision);
-    const { draftId, sequence } = input;
-    const latest = this.#drafts.get(draftId);
-    if (
-      !draftId ||
-      !Number.isSafeInteger(sequence) ||
-      sequence < 0 ||
-      latest === null ||
-      (latest && sequence <= latest.sequence)
-    )
-      throw new Error("Stale or invalid draft sequence");
-    const candidate = structuredClone(input);
-    const project = applyOperations(this.state.project, candidate.operations);
-    this.#drafts.set(draftId, candidate);
-    return project;
-  }
-
-  cancel(draftId: string) {
-    this.#drafts.set(draftId, null);
-  }
-
-  commit(input: Commit) {
-    return this.#transact("operation", input);
+  commit({ requestId, baseRevision, operations, metadata }: Commit) {
+    return this.#transact({ requestId, baseRevision }, { type: "operation", operations, metadata });
   }
   undo(input: Transaction) {
-    return this.#transact("undo", input);
+    return this.#transact(input, { type: "undo" });
   }
   redo(input: Transaction) {
-    return this.#transact("redo", input);
+    return this.#transact(input, { type: "redo" });
   }
 
-  #transact(type: "operation" | "undo" | "redo", input: Transaction | Commit): Receipt {
-    const { requestId, baseRevision } = input;
+  #transact(
+    { requestId, baseRevision }: Transaction,
+    action: Extract<ProjectAction, { type: "operation" | "undo" | "redo" }>,
+  ): Receipt {
     if (!requestId || requestId.length > 128) throw new Error("Invalid request ID");
-    const fingerprint = bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([type, input]))));
+    const fingerprint = bytesToHex(
+      sha256(new TextEncoder().encode(JSON.stringify([baseRevision, action]))),
+    );
     const cached = this.#receipts.get(requestId);
     if (cached) {
       if (cached.fingerprint !== fingerprint)
@@ -122,21 +99,10 @@ export class ProjectSession {
       return cached.receipt;
     }
     this.#assertRevision(baseRevision);
-    let action: ProjectAction;
-    if (type === "operation") {
-      const commit = input as Commit;
-      let operations: Operation[];
-      if ("operations" in commit) operations = structuredClone(commit.operations);
-      else {
-        const draft = this.#drafts.get(commit.draftId);
-        if (!draft || draft.sequence !== commit.sequence) throw new Error("Unknown or stale draft");
-        operations = draft.operations;
-      }
-      action = { type, operations, metadata: commit.metadata };
-    } else action = { type };
     this.#checkAccess(action);
+    if (action.type === "operation") action = structuredClone(action);
     const state = projectReducer(this.state, action);
-    if (state === this.state) throw new Error(`Nothing to ${type}`);
+    if (state === this.state) throw new Error(`Nothing to ${action.type}`);
     const receipt = Object.freeze({ requestId, revision: state.projectRevision });
     // Publish the receipt before observers can re-enter. Evicted retries still
     // fail the monotonic base-revision check and cannot apply twice.
@@ -166,7 +132,6 @@ export class ProjectSession {
 
   #publish(state: ProjectState, action: ProjectAction) {
     if (state === this.state) return;
-    if (state.projectRevision !== this.state.projectRevision) this.#drafts.clear();
     if (action.type === "loadProject") this.#receipts.clear();
     const previous = this.#state;
     this.#state = state;
