@@ -70,8 +70,9 @@ for its lifetime. The full content-addressed frame identity keys reuse, includin
 format and extent. The default limits are 64 MiB of retained pixels and 256 entries; zero disables
 retention, oversized frames bypass it, and least-recently-used entries are evicted before insertion.
 Cancellation precedes cache lookup. Current grants are authenticated before private snapshot/index
-reuse. A bounded sequential window retains up to eight frames and 16 MiB by default; seeks outside
-that window replace it. Receipts expose hits, misses, decodes, evictions and retained bytes.
+reuse. A sequential window defaults to 64 MiB and 128 frames, whichever comes first.
+This budget covers both current and prefetched frames (four of each at 1080p RGBA8). Seeks
+outside the window replace it. Receipts expose hits, misses, decodes, evictions and retained bytes.
 Native file admission and snapshot copies stream in bounded chunks instead of retaining complete
 encoded videos. Platform hardware decode surfaces remain separate work.
 

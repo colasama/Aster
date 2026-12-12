@@ -37,7 +37,7 @@ pub struct VideoLimits {
     #[arg(long, default_value_t = 8)]
     pub video_snapshot_cache_entries: usize,
     /// Aggregate bytes retained by a single presentation-order lookahead window.
-    #[arg(long, default_value_t = 16_777_216)]
+    #[arg(long, default_value_t = 67_108_864)]
     pub video_decode_window_bytes: u64,
     /// One disables lookahead and preserves single-frame process isolation.
     #[arg(long, default_value_t = 128)]
