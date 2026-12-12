@@ -102,6 +102,7 @@ jobs:
         shell: bash
         env:
           ASTER_NATIVE_ARCH: ${{ matrix.native_arch }}
+          ASTER_DXC_DIR: release/win-unpacked
           PLATFORM: ${{ matrix.artifact }}
         run: |
           node scripts/package-studio.mjs artifacts/independent/Studio

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -9,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { build } from "vite";
 import { buildNative } from "./native-build.mjs";
@@ -99,9 +101,9 @@ if (desktop) {
       cpSync(join("target/release", file), join(bin, file));
     }
     if (process.platform === "win32") {
-      for (const file of ["dxcompiler.dll", "dxil.dll"])
-        cpSync(join("node_modules/electron/dist", file), join(bin, file));
-    }
+      const dxc = process.env.ASTER_DXC_DIR || dirname(createRequire(import.meta.url)("electron"));
+      for (const file of ["dxcompiler.dll", "dxil.dll"]) cpSync(join(dxc, file), join(bin, file));
+    } else chmodSync(stage, 0o755);
     renameSync(stage, output);
     console.log(
       renderOnly
