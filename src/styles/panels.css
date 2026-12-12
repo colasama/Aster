@@ -75,14 +75,18 @@
   width: auto;
   min-height: 100%;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   align-content: start;
   column-gap: 20px;
   padding: 8px 12px 10px;
   border: 0;
   border-radius: 0;
+  background: var(--bg-panel);
   box-shadow: none;
+  backdrop-filter: none;
+  font-family: inherit;
 }
+
 .workspace-profiler-panel
   .profiler-overlay
   > :is(.profiler-title, .pass-breakdown, .cache-bar, .benchmark-progress, .benchmark-report) {
@@ -208,7 +212,15 @@ button.tree-row {
   padding-left: calc(8px + var(--tree-depth, 0) * 14px);
 }
 .tree-row.composition svg {
-  color: #7b62db;
+  color: var(--blue-bright);
+}
+.tree-row.composition.active {
+  background: color-mix(in srgb, var(--selection-bg) 64%, var(--bg-panel));
+  --muted: var(--text-secondary);
+  color: var(--text);
+}
+.tree-row.composition.active:hover {
+  background: var(--selection-bg);
 }
 .tree-row.asset-folder {
   margin-top: 3px;
@@ -482,12 +494,12 @@ button.tree-row {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 6px 8px;
+  padding: 0 10px 8px;
 }
 .user-preset-save {
   display: flex;
   gap: 4px;
-  margin: 4px 0 7px;
+  margin: 0 0 9px;
 }
 .user-preset-save input {
   min-width: 0;
@@ -503,16 +515,16 @@ button.tree-row {
   width: 29px;
   display: grid;
   place-items: center;
-  border: 1px solid #3a4660;
-  border-radius: 3px;
-  color: #9bb9ef;
-  background: #20283a;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  color: var(--control-text);
+  background: var(--control-button-bg);
   transition:
     border-color var(--motion-hover) var(--ease-out),
     color var(--motion-hover) var(--ease-out);
 }
 .user-preset-save button:hover:not(:disabled) {
-  border-color: #6584c1;
+  border-color: var(--blue-bright);
   color: var(--text);
 }
 .user-preset-save button:disabled {
@@ -530,7 +542,10 @@ button.tree-row {
   line-height: 1.4;
 }
 .effect-category {
-  height: 26px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  min-height: 26px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -539,6 +554,23 @@ button.tree-row {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: none;
+}
+.effect-category::-webkit-details-marker {
+  display: none;
+}
+.effect-category:hover {
+  background: var(--bg-raised);
+}
+.effect-category:focus-visible {
+  outline: 2px solid var(--blue-bright);
+  outline-offset: -2px;
+}
+.effect-category > svg:first-child {
+  flex: none;
+  transition: transform var(--motion-hover) var(--ease-out);
+}
+.effect-group[open] > .effect-category > svg:first-child {
+  transform: rotate(90deg);
 }
 .effect-category small {
   margin-left: auto;
@@ -648,7 +680,19 @@ button.tree-row {
   color: #ffb770;
   background: #493018;
 }
-.preset-group,
+.preset-group {
+  margin-bottom: 8px;
+}
+.preset-group .effect-category {
+  min-height: 30px;
+  padding: 0 6px;
+  margin-bottom: 3px;
+  border-block: 1px solid var(--border-soft);
+  color: var(--text-secondary);
+}
+.preset-group > button {
+  padding-inline: 3px;
+}
 .user-preset-group {
   margin: 4px 0 6px;
   padding: 0 4px 4px;
@@ -692,6 +736,14 @@ button.tree-row {
   color: var(--faint);
   font-size: 11px;
 }
+:where(.preset-group) .effect-category small {
+  margin-top: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.preset-group > button small {
+  color: var(--muted);
+}
 .tree-row.asset.missing,
 .tree-row.asset.missing svg,
 .tree-row.asset.missing small {
@@ -700,4 +752,40 @@ button.tree-row {
 .tree-row.asset.runtime-error,
 .tree-row.asset.runtime-error small {
   color: #dc8c98;
+}
+.workspace-profiler-panel .profiler-title {
+  color: var(--text);
+  letter-spacing: normal;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border);
+}
+.workspace-profiler-panel .profiler-title button {
+  height: 24px;
+  padding-inline: 9px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  color: var(--control-text);
+  background: var(--control-button-bg);
+  font-size: 11px;
+  font-weight: 500;
+}
+.workspace-profiler-panel .profiler-title button:hover:not(:disabled) {
+  background: var(--control-button-hover);
+  color: var(--text);
+}
+.workspace-profiler-panel .metric-row {
+  height: auto;
+  min-height: 24px;
+  color: var(--text-secondary);
+}
+.workspace-profiler-panel .metric-row strong {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.workspace-profiler-panel .cache-bar {
+  height: 17px;
+  background: var(--bg-hover);
+}
+.workspace-profiler-panel .cache-bar small {
+  font-size: 10px;
 }

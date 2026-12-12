@@ -17,8 +17,8 @@
 .palette-close {
   position: absolute;
   z-index: 2;
-  top: 13px;
-  right: 13px;
+  top: 16px;
+  right: 16px;
   width: 24px;
   height: 24px;
   display: grid;
@@ -30,18 +30,15 @@
   color: white;
   background: var(--bg-raised);
 }
-.palette-search input {
-  padding-right: 25px;
-}
 .palette-search {
   height: 40px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 38px 0 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  color: #8bacf2;
+  color: var(--blue-bright);
   background: var(--bg-panel);
 }
 .palette-search input {
@@ -168,9 +165,11 @@
   padding: 2px;
 }
 .theme-colors {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px 14px;
+  min-width: 0;
   margin: 0;
   padding: 10px;
   border: 1px solid var(--border);
@@ -184,11 +183,22 @@
 .theme-colors label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  color: var(--text-secondary);
   font-size: 11px;
 }
 .theme-colors button {
-  margin-left: auto;
+  grid-area: 1 / 3 / 3 / 4;
+  white-space: nowrap;
+  height: 29px;
+}
+@media (max-width: 480px) {
+  .theme-colors {
+    grid-template-columns: 1fr;
+  }
+  .theme-colors button {
+    grid-area: auto;
+  }
 }
 .dialog-note {
   display: flex;

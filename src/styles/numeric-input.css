@@ -44,6 +44,30 @@
   align-items: end;
 }
 
+@container (max-width: 220px) {
+  .selected-layer-card {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+  .selected-layer-card .layer-kind-icon {
+    width: 20px;
+    height: 22px;
+    border: none;
+    background: transparent;
+  }
+  .layer-blend-options .compositing-grid {
+    grid-template-columns: minmax(0, 1fr) 24px;
+    gap: 8px;
+  }
+  .font-family-field input:not(:focus) {
+    text-overflow: ellipsis;
+  }
+  .font-family-control,
+  .layer-blend-options .compositing-grid > label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .inspector-panel input[data-mixed]::placeholder,
 .inspector-panel textarea[data-mixed]::placeholder {
   color: var(--text);

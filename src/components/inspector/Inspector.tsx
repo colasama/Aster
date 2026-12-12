@@ -1,6 +1,5 @@
 import {
   Box,
-  ChevronDown,
   ChevronRight,
   CircleDot,
   Eye,
@@ -160,25 +159,27 @@ export function Inspector() {
             )}
             <LayerContentControls layer={layer} />
             <MotionBlurControls composition={composition} layer={layer} />
-            <fieldset className="inspector-section effects-section" disabled={allLocked}>
-              <div className="section-title static">
-                <ChevronDown size={13} /> {t("inspector.effects.title")} <span />
-              </div>
-              {effectGroups.length === 0 && (
-                <div className="empty-effects">
-                  <Sparkles size={18} />
-                  <span>{t("inspector.effects.empty")}</span>
-                </div>
-              )}
-              {effectGroups.map((targets) => (
-                <EffectEditor
-                  effect={targets[0].effect}
-                  key={targets[0].effect.id}
-                  layerId={layer.id}
-                  targets={targets}
-                />
-              ))}
-            </fieldset>
+            <details className="inspector-section" open>
+              <summary className="section-title">
+                <ChevronRight size={14} /> {t("inspector.effects.title")}
+              </summary>
+              <fieldset className="effects-section" disabled={allLocked}>
+                {effectGroups.length === 0 && (
+                  <div className="empty-effects">
+                    <Sparkles size={18} />
+                    <span>{t("inspector.effects.empty")}</span>
+                  </div>
+                )}
+                {effectGroups.map((targets) => (
+                  <EffectEditor
+                    effect={targets[0].effect}
+                    key={targets[0].effect.id}
+                    layerId={layer.id}
+                    targets={targets}
+                  />
+                ))}
+              </fieldset>
+            </details>
             <InspectorCompositingControls layer={layer} />
             {layers.every(
               (entry) =>

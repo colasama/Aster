@@ -47,7 +47,7 @@ textarea {
 
 :where(.panel-search, .palette-search, .plugin-search) input {
   height: 100%;
-  padding-block: 0;
+  padding: 0;
 }
 
 input[type="number"] {
@@ -241,6 +241,15 @@ input[type="radio"] {
   outline-offset: -2px;
 }
 
+/* These inputs share a focus ring with their search icon. */
+:root:root :is(.panel-search, .palette-search, .plugin-search) input:focus-visible {
+  outline: none;
+}
+:is(.panel-search, .palette-search, .plugin-search):has(input:focus-visible) {
+  outline: 2px solid var(--blue-bright);
+  outline-offset: -2px;
+}
+
 :root:root input[type="checkbox"]:focus-visible {
   outline-offset: 2px;
 }
@@ -252,6 +261,31 @@ input[type="radio"] {
 
 :is(.panel-search, .palette-search, .plugin-search, .number-field):focus-within {
   border-color: var(--blue-bright);
+}
+
+@media (forced-colors: none) {
+  .timeline-options input[type="range"] {
+    appearance: none;
+    height: 22px;
+    background: transparent;
+    cursor: ew-resize;
+  }
+  .timeline-options input::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--control-border-hover);
+  }
+  .timeline-options input::-webkit-slider-thumb {
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    background: var(--blue-bright);
+  }
+  .timeline-options input:hover::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px var(--selection-bg);
+  }
 }
 
 @media (forced-colors: active) {

@@ -108,7 +108,7 @@ function Studio() {
       if (isEditorShortcutBlocked(event) || isEditableShortcutTarget(event.target)) return;
       if (
         event.code === "Space" &&
-        !(event.target as HTMLElement)?.closest?.("button, [role=tab]") &&
+        !(event.target as HTMLElement)?.closest?.("button, summary, [role=tab]") &&
         !event.ctrlKey &&
         !event.metaKey &&
         !event.altKey

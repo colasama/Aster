@@ -1,14 +1,16 @@
 import {
-  Check,
+  ArrowUp,
+  Blend,
   ChevronRight,
+  Cpu,
   History,
-  Send,
+  Layers,
+  ListStart,
   Settings2,
   ShieldAlert,
   Sparkles,
+  Spline,
   Square,
-  WandSparkles,
-  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentAccessMode, AgentHostEvent, FullAccessGrant } from "../../ai/agent-protocol";
@@ -22,7 +24,6 @@ import {
 import { renderAgentContactSheet, renderAgentPreview } from "../../ai/render-preview";
 import type { Operation } from "../../core/editing/operations";
 import { activeComposition } from "../../core/project/project";
-import type { Composition } from "../../core/types";
 import {
   activateFullAccess,
   cancelAgent,
@@ -34,7 +35,7 @@ import {
   runAgent,
 } from "../../desktop/api";
 import { reportUiError } from "../../errors/report-ui-error";
-import type { PlainMessageKey, Translate } from "../../i18n/core";
+import type { PlainMessageKey } from "../../i18n/core";
 import {
   translateUiMessage,
   type UiMessageDescriptor,
@@ -43,24 +44,23 @@ import {
 } from "../../i18n/errors";
 import { useI18n } from "../../i18n/react";
 import { useEditor } from "../../state/editor-store";
+import { AiOperationPreview, type OperationPreview } from "./AiOperationPreview";
 
 const suggestions = [
-  { intent: "Make the title spring in", labelKey: "ai.suggestion.springTitle" },
-  { intent: "Add a soft glow to the selection", labelKey: "ai.suggestion.softGlow" },
-  { intent: "Stagger the selected layers by 0.08s", labelKey: "ai.suggestion.stagger" },
-] as const satisfies readonly { intent: string; labelKey: PlainMessageKey }[];
+  { intent: "Make the title spring in", labelKey: "ai.suggestion.springTitle", icon: Spline },
+  { intent: "Add a soft glow to the selection", labelKey: "ai.suggestion.softGlow", icon: Blend },
+  {
+    intent: "Stagger the selected layers by 0.08s",
+    labelKey: "ai.suggestion.stagger",
+    icon: ListStart,
+  },
+] as const satisfies readonly { intent: string; labelKey: PlainMessageKey; icon: typeof Spline }[];
 
 export function AiPanel() {
   const { state, dispatch } = useEditor();
   const { t } = useI18n();
   const [prompt, setPrompt] = useState("");
-  const [preview, setPreview] = useState<{
-    summary: string;
-    operations: Operation[];
-    included: boolean[];
-    baseRevision: number;
-    verification: "verified_by_primary_model" | "metrics_only" | "not_verified";
-  }>();
+  const [preview, setPreview] = useState<OperationPreview>();
   const [providerOpen, setProviderOpen] = useState(false);
   const [provider, setProvider] = useState<AgentProviderSettings>(loadAgentProviderSettings);
   const [loading, setLoading] = useState(false);
@@ -79,6 +79,12 @@ export function AiPanel() {
   const running = useRef(false);
   const history = useRef<string[]>([]);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const activationRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (providerOpen && accessMode === "full_access" && !fullAccessGrant) {
+      activationRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [providerOpen, accessMode, fullAccessGrant]);
   useEffect(() => {
     saveAgentProviderSettings(provider);
   }, [provider]);
@@ -86,7 +92,7 @@ export function AiPanel() {
   useEffect(() => {
     const transcript = transcriptRef.current;
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
-  }, [messages, agentOutput, activeTool, preview]);
+  }, [messages, agentOutput, activeTool, preview?.operations]);
   useEffect(
     // Panel tabs are demand-mounted: cancelling here frees the orphaned worker run so a
     // remounted panel never inherits a stale "already running" state.
@@ -158,7 +164,7 @@ export function AiPanel() {
   };
   const pushMessage = (role: "user" | "assistant", text: string) =>
     setMessages((current) => [...current, { id: crypto.randomUUID(), role, text }]);
-  const createPreview = async (intent: string) => {
+  const createPreview = async (intent: string, label?: string) => {
     const request = intent.trim();
     if (!request) return;
     cancelled.current = false;
@@ -167,7 +173,7 @@ export function AiPanel() {
     setPrompt("");
     history.current.push(request);
     if (history.current.length > 50) history.current.shift();
-    pushMessage("user", request);
+    pushMessage("user", label ?? request);
     if (isDesktopRuntime()) {
       if (accessMode === "full_access" && !fullAccessGrant) {
         setError(uiMessage("ai.fullAccessRequired"));
@@ -266,28 +272,46 @@ export function AiPanel() {
     setPreview(undefined);
   };
   const composition = activeComposition(state.project);
+  const modeLabel = {
+    review: t("ai.access.review"),
+    agent: t("ai.access.agent"),
+    full_access: t("ai.access.full"),
+  }[accessMode];
   return (
     <div className="ai-panel">
       <div className="ai-intro">
-        <span>
-          <WandSparkles size={18} />
-        </span>
-        <div>
-          <strong>{t("ai.title")}</strong>
-          <small>{t("ai.subtitle")}</small>
-        </div>
-      </div>
-      <div className="ai-context">
-        <Sparkles size={12} />{" "}
-        {t("ai.context", { composition: composition.name, count: state.selection.length })}
+        <Sparkles size={16} />
+        <strong>{t("ai.title")}</strong>
         <button
+          aria-label={t("ai.providerSettings")}
+          aria-expanded={providerOpen}
           onClick={() => setProviderOpen(!providerOpen)}
           title={t("ai.providerSettings")}
           type="button"
         >
-          <Settings2 size={11} />
+          <Settings2 size={15} />
         </button>
       </div>
+      {fullAccessGrant && (
+        <div className="full-access-indicator">
+          <ShieldAlert size={13} />
+          <span>{t("ai.fullAccessActive")}</span>
+          <button
+            onClick={() => {
+              void emergencyStopAgent(sessionId.current, fullAccessGrant.id);
+              cancelled.current = true;
+              running.current = false;
+              agentService.current?.abort();
+              setFullAccessGrant(undefined);
+              setAccessMode("agent");
+              setLoading(false);
+            }}
+            type="button"
+          >
+            {t("ai.emergencyStop")}
+          </button>
+        </div>
+      )}
       {providerOpen && (
         <div className="provider-settings">
           <label>
@@ -336,7 +360,7 @@ export function AiPanel() {
             </select>
           </label>
           {accessMode === "full_access" && !fullAccessGrant && (
-            <div className="full-access-activation">
+            <div className="full-access-activation" ref={activationRef}>
               <small>{t("ai.fullAccessHint", { project: state.project.name })}</small>
               <input
                 autoComplete="off"
@@ -376,28 +400,8 @@ export function AiPanel() {
           )}
         </div>
       )}
-      {fullAccessGrant && (
-        <div className="full-access-indicator">
-          <ShieldAlert size={13} />
-          <span>{t("ai.fullAccessActive")}</span>
-          <button
-            onClick={() => {
-              void emergencyStopAgent(sessionId.current, fullAccessGrant.id);
-              cancelled.current = true;
-              running.current = false;
-              agentService.current?.abort();
-              setFullAccessGrant(undefined);
-              setAccessMode("agent");
-              setLoading(false);
-            }}
-            type="button"
-          >
-            {t("ai.emergencyStop")}
-          </button>
-        </div>
-      )}
       {error && (
-        <div className="ai-error">
+        <div className="ai-error" role="alert">
           {translateUiMessage(t, error)} · {t("ai.errorFallback")}
         </div>
       )}
@@ -416,110 +420,62 @@ export function AiPanel() {
         {!messages.length && !agentOutput && !activeTool && !preview && (
           <>
             <div className="ai-suggestions">
-              <small>{t("ai.tryOperation")}</small>
               {suggestions.map((suggestion) => (
                 <button
                   key={suggestion.intent}
-                  onClick={() => void createPreview(suggestion.intent)}
+                  onClick={() => void createPreview(suggestion.intent, t(suggestion.labelKey))}
                   type="button"
                 >
+                  <suggestion.icon size={15} />
                   <span>{t(suggestion.labelKey)}</span>
                   <ChevronRight size={13} />
                 </button>
               ))}
             </div>
-            <div className="ai-empty">
-              <History size={20} />
-              {state.auditLog.length > 0 ? (
-                <div className="ai-audit-log">
-                  <strong>{t("ai.recentPlans")}</strong>
-                  {state.auditLog
-                    .slice(-3)
-                    .reverse()
-                    .map((entry) => (
-                      <span key={entry.id}>
-                        {entry.summary} ·{" "}
-                        {t("ai.operationCount", { count: entry.operationTypes.length })}
-                      </span>
-                    ))}
-                </div>
-              ) : (
-                <span>{t("ai.auditEmpty")}</span>
-              )}
-            </div>
+            {state.auditLog.length > 0 && (
+              <div className="ai-audit-log">
+                <strong>
+                  <History size={13} />
+                  {t("ai.recentPlans")}
+                </strong>
+                {state.auditLog
+                  .slice(-3)
+                  .reverse()
+                  .map((entry) => (
+                    <span key={entry.id}>
+                      {entry.summary} ·{" "}
+                      {t("ai.operationCount", { count: entry.operationTypes.length })}
+                    </span>
+                  ))}
+              </div>
+            )}
           </>
         )}
+        {preview && (
+          <AiOperationPreview
+            preview={preview}
+            composition={composition}
+            showSummary={isDesktopRuntime() && preview.summary !== messages.at(-1)?.text}
+            onToggle={(index) =>
+              setPreview({
+                ...preview,
+                included: preview.included.map((included, candidate) =>
+                  candidate === index ? !included : included,
+                ),
+              })
+            }
+            onReject={() => {
+              cancelled.current = true;
+              agentService.current?.abort();
+              agentService.current = undefined;
+              setPreview(undefined);
+            }}
+            onAccept={(operations) =>
+              commitPreview(operations, preview.summary, preview.baseRevision)
+            }
+          />
+        )}
       </div>
-      {preview && (
-        <div className="operation-preview">
-          <div className="preview-heading">
-            <Sparkles size={14} />
-            <strong>{t("ai.preview")}</strong>
-          </div>
-          <p>{preview.summary}</p>
-          <small>{verificationText(t, preview.verification)}</small>
-          <div className="operation-list">
-            {preview.operations.map((operation, index) => (
-              <div
-                className={preview.included[index] ? "" : "excluded"}
-                key={JSON.stringify(operation)}
-              >
-                <input
-                  aria-label={t("ai.includeOperation", { number: index + 1 })}
-                  checked={preview.included[index]}
-                  onChange={() =>
-                    setPreview({
-                      ...preview,
-                      included: preview.included.map((included, candidate) =>
-                        candidate === index ? !included : included,
-                      ),
-                    })
-                  }
-                  type="checkbox"
-                />
-                <span>{index + 1}</span>
-                <div className="operation-diff">
-                  <code>{operation.type}</code>
-                  <small>{describeOperation(operation, composition, t)}</small>
-                </div>
-                {preview.included[index] && <Check size={12} />}
-              </div>
-            ))}
-          </div>
-          <div className="preview-actions">
-            <button
-              onClick={() => {
-                cancelled.current = true;
-                agentService.current?.abort();
-                agentService.current = undefined;
-                setPreview(undefined);
-              }}
-              type="button"
-            >
-              <X size={13} /> {t("ai.reject")}
-            </button>
-            <button
-              disabled={!preview.included.some(Boolean)}
-              onClick={() => {
-                const selected = preview.operations.filter((_, index) => preview.included[index]);
-                commitPreview(selected, preview.summary, preview.baseRevision);
-              }}
-              type="button"
-            >
-              <Check size={13} /> {t("ai.acceptSelected")}
-            </button>
-            <button
-              className="accept"
-              onClick={() =>
-                commitPreview(preview.operations, preview.summary, preview.baseRevision)
-              }
-              type="button"
-            >
-              <Check size={13} /> {t("ai.acceptAll")}
-            </button>
-          </div>
-        </div>
-      )}
       <form
         className="ai-composer"
         onSubmit={(event) => {
@@ -527,7 +483,13 @@ export function AiPanel() {
           void createPreview(prompt);
         }}
       >
+        <div className="ai-context">
+          <Layers size={13} />
+          <span title={composition.name}>{composition.name}</span>
+          <span>{t("ai.selection", { count: state.selection.length })}</span>
+        </div>
         <textarea
+          aria-label={t("ai.prompt")}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
@@ -548,8 +510,15 @@ export function AiPanel() {
           rows={3}
           value={prompt}
         />
-        <div>
-          <span>{t("ai.boundary")}</span>
+        <div className="ai-composer-tools">
+          <Cpu size={13} />
+          {isDesktopRuntime() ? (
+            <span title={provider.model}>
+              {modeLabel} · {provider.model}
+            </span>
+          ) : (
+            <span>{t("ai.localPlanner")}</span>
+          )}
           {loading ? (
             <button
               aria-label={t("ai.cancel")}
@@ -566,80 +535,11 @@ export function AiPanel() {
               title={t("ai.send")}
               type="submit"
             >
-              <Send size={14} />
+              <ArrowUp size={16} />
             </button>
           )}
         </div>
       </form>
     </div>
   );
-}
-
-function describeOperation(operation: Operation, composition: Composition, t: Translate): string {
-  const layer =
-    "layerId" in operation
-      ? composition.layers.find((candidate) => candidate.id === operation.layerId)
-      : undefined;
-  const target =
-    layer?.name ?? ("layer" in operation ? operation.layer.name : t("ai.targetComposition"));
-  switch (operation.type) {
-    case "addLayer":
-      return t("ai.operation.addLayer", {
-        kind: operation.layer.kind,
-        name: operation.layer.name,
-      });
-    case "removeLayer":
-      return t("ai.operation.remove", { target });
-    case "renameLayer":
-      return `${target} → “${operation.name}”`;
-    case "reorderLayer":
-      return t("ai.operation.stackIndex", { target, index: operation.index });
-    case "setProperty":
-      return t("ai.operation.property", { target, path: operation.path, value: operation.value });
-    case "addKeyframe":
-      return t("ai.operation.keyframe", {
-        target,
-        path: operation.path,
-        time: operation.keyframe.time.toFixed(2),
-        value: operation.keyframe.value,
-      });
-    case "addEffect":
-      return t("ai.operation.addEffect", { target, effect: operation.effect.name });
-    case "removeEffect":
-      return t("ai.operation.removeEffect", { target, id: operation.effectId.slice(0, 8) });
-    case "setEffectParameter":
-      return t("ai.operation.property", {
-        target,
-        path: operation.parameter,
-        value: String(operation.value),
-      });
-    case "toggleLayer":
-      return t("ai.operation.toggle", { target, field: operation.field });
-    case "setTextAnimator":
-      return t("ai.operation.toggle", { target, field: "textAnimator" });
-    case "easeLayer":
-      return t("ai.operation.ease", { target });
-    case "setLayerTiming":
-      return t("ai.operation.timing", {
-        target,
-        start: operation.inPoint.toFixed(2),
-        end: operation.outPoint.toFixed(2),
-      });
-    default:
-      return t("ai.operation.structured", { target });
-  }
-}
-
-function verificationText(
-  t: Translate,
-  verification: "verified_by_primary_model" | "metrics_only" | "not_verified",
-): string {
-  switch (verification) {
-    case "verified_by_primary_model":
-      return t("ai.verification.verified_by_primary_model");
-    case "metrics_only":
-      return t("ai.verification.metrics_only");
-    case "not_verified":
-      return t("ai.verification.not_verified");
-  }
 }

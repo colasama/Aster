@@ -3,13 +3,18 @@
   grid-template-rows: 36px minmax(0, 1fr);
 }
 .timeline-transport {
+  container-type: inline-size;
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
   align-items: center;
   border-bottom: 1px solid var(--border);
   background: var(--bg-raised);
 }
 .timecode {
-  width: auto;
+  flex: none;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -18,7 +23,7 @@
   padding-right: 8px;
 }
 .timecode .preview-timecode {
-  width: 88px;
+  width: calc(12ch + 14px);
   height: 22px;
   padding: 0 4px;
   border: 1px solid transparent;
@@ -37,11 +42,14 @@
   background: var(--control-bg);
 }
 .timecode small {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
   color: var(--faint);
   font-size: 11px;
 }
 .transport-controls {
   display: flex;
+  flex: none;
   gap: 1px;
 }
 .transport-controls button {
@@ -112,6 +120,25 @@
   width: 60px;
   accent-color: var(--blue);
 }
+@container (max-width: 670px) {
+  .timecode {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .timeline-options {
+    gap: 1px;
+    padding-right: 3px;
+  }
+  .timeline-options > span {
+    margin-right: 2px;
+  }
+  .timeline-options-separator {
+    margin-inline: 3px;
+  }
+  .timeline-options input {
+    width: 48px;
+  }
+}
 .timeline-scroll {
   min-width: 0;
   overflow: auto;
@@ -123,6 +150,7 @@
   outline-offset: -1px;
 }
 .timeline-canvas {
+  --switch-width: 19px;
   position: relative;
   min-height: 100%;
   width: calc(286px + var(--timeline-d, 0) * var(--timeline-pps, 82px));
@@ -144,7 +172,7 @@
   height: 26px;
   display: flex;
   align-items: center;
-  padding: 0 7px;
+  padding: 0 4px 0 7px;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--bg-raised);
@@ -156,9 +184,10 @@
   flex: 1;
 }
 .layer-column-header > div {
-  display: flex;
-  gap: 10px;
-  padding-right: 7px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--switch-width);
+  justify-items: center;
 }
 .time-ruler {
   position: absolute;
@@ -369,7 +398,7 @@
   align-items: center;
 }
 .layer-switches button {
-  width: 19px;
+  width: var(--switch-width);
   height: 22px;
   display: grid;
   place-items: center;

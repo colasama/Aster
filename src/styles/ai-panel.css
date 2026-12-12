@@ -1,0 +1,370 @@
+.ai-panel {
+  container-type: size;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ai-panel svg {
+  flex: none;
+}
+.ai-intro,
+.ai-context,
+.ai-composer-tools,
+.preview-heading,
+.ai-verification,
+.ai-audit-log strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-intro {
+  flex: none;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  gap: 8px;
+}
+.ai-intro > svg,
+.ai-suggestions button > svg:first-child,
+.preview-heading > svg,
+.ai-context > svg {
+  color: var(--blue-bright);
+}
+.ai-intro strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ai-intro button,
+.ai-composer-tools button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border-radius: var(--control-radius);
+  color: var(--text-secondary);
+}
+.ai-intro button:hover {
+  background: var(--bg-hover);
+}
+.ai-intro button[aria-expanded="true"] {
+  background: var(--selection-bg);
+  color: var(--blue-bright);
+}
+.provider-settings {
+  flex: 0 1 auto;
+  min-height: 94px;
+  max-height: 60cqh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.provider-settings label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.provider-settings :where(label) small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.provider-settings .provider-capability {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.provider-settings input:not([type="checkbox"]),
+.provider-settings select {
+  width: 100%;
+  font-size: 11px;
+}
+.full-access-activation,
+.full-access-indicator,
+.ai-error {
+  flex: none;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--red) 45%, var(--border));
+  border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--red) 9%, var(--bg-panel));
+  color: color-mix(in srgb, var(--red) 40%, var(--text));
+  font-size: 11px;
+}
+.full-access-indicator,
+.ai-error {
+  margin: 8px 10px 0;
+}
+.full-access-activation {
+  display: grid;
+  gap: 6px;
+}
+.full-access-activation small {
+  font: inherit;
+}
+.full-access-indicator {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.full-access-indicator button {
+  margin-left: auto;
+}
+.full-access-activation button,
+.full-access-indicator button {
+  min-height: 28px;
+  border-radius: var(--control-radius);
+  background: #963644;
+  color: white;
+}
+.full-access-activation button:hover:enabled,
+.full-access-indicator button:hover {
+  background: #af3748;
+}
+
+.ai-transcript {
+  flex: 1;
+  min-height: 84px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 10px;
+}
+.ai-suggestions {
+  display: grid;
+  gap: 6px;
+}
+.ai-suggestions button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--bg-raised);
+  font-size: 12px;
+  text-align: left;
+  transition:
+    background-color var(--motion-hover),
+    border-color var(--motion-hover);
+}
+.ai-suggestions button > svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ai-suggestions button:hover {
+  background: var(--bg-hover);
+  border-color: var(--control-border-hover);
+}
+.ai-audit-log {
+  display: grid;
+  gap: 6px;
+  margin-top: 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ai-audit-log strong {
+  color: var(--text-secondary);
+}
+.ai-message p,
+.ai-agent-status p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.ai-message {
+  margin-bottom: 12px;
+}
+.ai-message.user p {
+  width: fit-content;
+  max-width: 92%;
+  margin-left: auto;
+  padding: 7px 10px;
+  border-radius: 9px 9px 2px 9px;
+  background: var(--selection-bg);
+  color: var(--text);
+}
+.ai-agent-status small {
+  color: var(--blue-bright);
+  font-size: 11px;
+}
+
+.operation-preview {
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: var(--bg-raised);
+}
+.preview-heading {
+  padding: 9px 9px 0;
+}
+.preview-heading span {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.operation-preview p {
+  margin: 6px 9px;
+  white-space: pre-wrap;
+}
+.ai-verification {
+  margin: 5px 9px 9px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.ai-verification svg {
+  color: #e8b15b;
+}
+.ai-verification[data-verified="true"] svg {
+  color: var(--green);
+}
+.operation-list {
+  max-height: max(100px, 36cqh);
+  overflow-y: auto;
+  border-block: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.operation-list label {
+  display: flex;
+  gap: 8px;
+  padding: 8px 9px;
+  cursor: pointer;
+}
+.operation-list label + label {
+  border-top: 1px solid var(--border-soft);
+}
+.operation-list label:hover {
+  background: var(--bg-hover);
+}
+.operation-list input[type="checkbox"] {
+  margin-top: 2px;
+}
+.operation-diff {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.operation-diff code {
+  color: var(--blue-bright);
+  font:
+    11px / 1.6 ui-monospace,
+    Consolas,
+    monospace;
+}
+.operation-list input:not(:checked) + .operation-diff {
+  opacity: 0.62;
+}
+.preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px;
+}
+.preview-actions button {
+  flex: auto;
+  min-height: 28px;
+  white-space: nowrap;
+  padding: 0 6px;
+}
+.preview-actions .reject {
+  flex: 0 0 28px;
+}
+.preview-actions .primary,
+.ai-composer-tools button {
+  background: var(--control-primary-bg);
+  border-color: var(--control-primary-bg);
+  color: white;
+}
+.preview-actions .primary:hover:not(:disabled),
+.ai-composer-tools button:hover:enabled {
+  background: var(--control-primary-hover);
+  border-color: var(--blue-bright);
+}
+.ai-composer {
+  flex: none;
+  overflow: hidden;
+  margin: 0 10px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--control-bg);
+}
+.ai-context {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-raised);
+  color: var(--control-text);
+  font-size: 11px;
+}
+.ai-context span:first-of-type,
+.ai-composer-tools span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-context span:last-child {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-secondary);
+}
+.ai-composer textarea {
+  display: block;
+  width: 100%;
+  padding: 9px 10px 4px;
+  border: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+}
+.ai-composer:has(textarea:focus-visible) {
+  outline: 2px solid var(--blue-bright);
+  outline-offset: -1px;
+}
+:root:root .ai-composer textarea:focus-visible {
+  outline: none;
+}
+.ai-composer-tools {
+  padding: 4px 6px 6px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ai-composer-tools button {
+  border-radius: 6px;
+}
+.ai-composer-tools button:disabled {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+@container (max-width: 235px) {
+  .ai-suggestions button {
+    gap: 6px;
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  .ai-suggestions button > svg:last-child {
+    display: none;
+  }
+  .preview-actions .accept {
+    flex-basis: 100%;
+  }
+}
+@container (max-height: 430px) {
+  .ai-composer textarea {
+    height: 49px;
+  }
+}

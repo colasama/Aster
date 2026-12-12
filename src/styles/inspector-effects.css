@@ -1,13 +1,8 @@
 .effects-section {
-  padding-bottom: 4px;
-}
-fieldset.effects-section {
   min-width: 0;
   margin: 0;
   padding: 0 0 4px;
-  border-top: 0;
-  border-right: 0;
-  border-left: 0;
+  border: 0;
 }
 .empty-effects {
   height: 72px;
@@ -302,62 +297,4 @@ fieldset.effects-section {
   place-items: center;
   color: var(--muted);
   font-size: 12px;
-}
-
-.ai-panel {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  background: radial-gradient(circle at 50% 0, #211d3425, transparent 40%);
-}
-.ai-intro {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 12px 10px 9px;
-}
-.ai-intro > span {
-  width: 31px;
-  height: 31px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #54488b;
-  border-radius: 7px;
-  color: #b8a7ff;
-  background: linear-gradient(145deg, #30284d, #1d1a2b);
-}
-.ai-intro strong,
-.ai-intro small {
-  display: block;
-}
-.ai-intro strong {
-  color: var(--text);
-  font-size: 12px;
-}
-.ai-intro small {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 9px;
-}
-.ai-context {
-  margin: 0 8px 9px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 7px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  color: #8c83af;
-  background: var(--bg-raised);
-  font-size: 11px;
-}
-.ai-context button {
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  margin-left: auto;
-  padding: 0;
-  color: var(--muted);
 }

@@ -1,5 +1,12 @@
-import { ChevronDown, Clock3, Save, Sparkles, Star, Trash2 } from "lucide-react";
-import { type CSSProperties, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronRight, Clock3, Save, Sparkles, Star, Trash2 } from "lucide-react";
+import {
+  type CSSProperties,
+  Fragment,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { activeComposition } from "../../core/project/project";
 import {
   readEffectBrowserPreferences,
@@ -184,125 +191,130 @@ export function EffectBrowser({ query }: { query: string }) {
         </button>
       </div>
       {presetError && <div className="preset-error">{uiErrorMessage(t, presetError)}</div>}
-      {filteredUserPresets.length > 0 && (
-        <div className="effect-group user-preset-group">
-          <div className="effect-category">
-            <ChevronDown size={13} /> {t("project.preset.mine")}{" "}
-            <small>{filteredUserPresets.length}</small>
-          </div>
-          {filteredUserPresets.map((preset) => (
-            <div className="effect-entry" key={preset.id}>
+      {/* Reopen matching groups when the search changes. */}
+      <Fragment key={query}>
+        {filteredUserPresets.length > 0 && (
+          <details open className="effect-group user-preset-group">
+            <summary className="effect-category">
+              <ChevronRight size={13} /> {t("project.preset.mine")}{" "}
+              <small>{filteredUserPresets.length}</small>
+            </summary>
+            {filteredUserPresets.map((preset) => (
+              <div className="effect-entry" key={preset.id}>
+                <button
+                  className="effect-apply"
+                  disabled={!state.selection[0]}
+                  onClick={() => applyUserPreset(preset.id)}
+                  title={
+                    state.selection[0]
+                      ? t("project.preset.applyOneUndo")
+                      : t("project.effect.selectLayer")
+                  }
+                  type="button"
+                >
+                  <span className="effect-icon user-preset">
+                    <Save size={13} />
+                  </span>
+                  <span>
+                    <strong>{preset.name}</strong>
+                    <small>
+                      {t("project.preset.effectCount", { count: preset.effects.length })}
+                    </small>
+                  </span>
+                </button>
+                <button
+                  aria-label={t("project.preset.delete", { name: preset.name })}
+                  className="effect-favorite preset-delete"
+                  onClick={() =>
+                    setUserPresets((current) => removeUserEffectPreset(current, preset.id))
+                  }
+                  title={t("project.preset.deleteShort", { name: preset.name })}
+                  type="button"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            ))}
+          </details>
+        )}
+        {filteredPresets.length > 0 && (
+          <details open className="effect-group preset-group">
+            <summary className="effect-category">
+              <ChevronRight size={13} /> {t("project.preset.looks")}{" "}
+              <small>{filteredPresets.length}</small>
+            </summary>
+            {filteredPresets.map((preset) => (
               <button
-                className="effect-apply"
                 disabled={!state.selection[0]}
-                onClick={() => applyUserPreset(preset.id)}
-                title={
-                  state.selection[0]
-                    ? t("project.preset.applyOneUndo")
-                    : t("project.effect.selectLayer")
-                }
+                key={preset.id}
+                onClick={() => applyPreset(preset.id)}
+                title={state.selection[0] ? preset.description : t("project.effect.selectLayer")}
                 type="button"
               >
-                <span className="effect-icon user-preset">
-                  <Save size={13} />
+                <span
+                  className="effect-icon preset"
+                  style={
+                    {
+                      "--preset-a": preset.palette[0],
+                      "--preset-b": preset.palette[1],
+                      "--preset-c": preset.palette[2],
+                    } as CSSProperties
+                  }
+                >
+                  <Sparkles size={13} />
                 </span>
                 <span>
                   <strong>{preset.name}</strong>
-                  <small>{t("project.preset.effectCount", { count: preset.effects.length })}</small>
+                  <small>{t("project.preset.lookCount", { count: preset.effects.length })}</small>
                 </span>
               </button>
-              <button
-                aria-label={t("project.preset.delete", { name: preset.name })}
-                className="effect-favorite preset-delete"
-                onClick={() =>
-                  setUserPresets((current) => removeUserEffectPreset(current, preset.id))
-                }
-                title={t("project.preset.deleteShort", { name: preset.name })}
-                type="button"
-              >
-                <Trash2 size={11} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {filteredPresets.length > 0 && (
-        <div className="effect-group preset-group">
-          <div className="effect-category">
-            <ChevronDown size={13} /> {t("project.preset.looks")}{" "}
-            <small>{filteredPresets.length}</small>
-          </div>
-          {filteredPresets.map((preset) => (
-            <button
-              disabled={!state.selection[0]}
-              key={preset.id}
-              onClick={() => applyPreset(preset.id)}
-              title={state.selection[0] ? preset.description : t("project.effect.selectLayer")}
-              type="button"
-            >
-              <span
-                className="effect-icon preset"
-                style={
-                  {
-                    "--preset-a": preset.palette[0],
-                    "--preset-b": preset.palette[1],
-                    "--preset-c": preset.palette[2],
-                  } as CSSProperties
-                }
-              >
-                <Sparkles size={13} />
-              </span>
-              <span>
-                <strong>{preset.name}</strong>
-                <small>{t("project.preset.lookCount", { count: preset.effects.length })}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {favoriteEffects.length > 0 && (
-        <EffectCatalogGroup
-          effects={favoriteEffects}
-          favorites={effectPreferences.favorites}
-          icon="favorite"
-          onApply={applyEffect}
-          onToggleFavorite={(type) =>
-            setEffectPreferences((preferences) => toggleFavoriteEffect(preferences, type))
-          }
-          selected={Boolean(state.selection[0])}
-          title={t("project.effect.favorites")}
-        />
-      )}
-      {recentEffects.length > 0 && (
-        <EffectCatalogGroup
-          effects={recentEffects}
-          favorites={effectPreferences.favorites}
-          icon="recent"
-          onApply={applyEffect}
-          onToggleFavorite={(type) =>
-            setEffectPreferences((preferences) => toggleFavoriteEffect(preferences, type))
-          }
-          selected={Boolean(state.selection[0])}
-          title={t("project.effect.recent")}
-        />
-      )}
-      {effectCategories().map((category) => {
-        const effects = filteredEffects.filter((effect) => effect.category === category);
-        if (effects.length === 0) return null;
-        return (
+            ))}
+          </details>
+        )}
+        {favoriteEffects.length > 0 && (
           <EffectCatalogGroup
-            effects={effects}
+            effects={favoriteEffects}
             favorites={effectPreferences.favorites}
-            key={category}
+            icon="favorite"
             onApply={applyEffect}
             onToggleFavorite={(type) =>
               setEffectPreferences((preferences) => toggleFavoriteEffect(preferences, type))
             }
             selected={Boolean(state.selection[0])}
-            title={category}
+            title={t("project.effect.favorites")}
           />
-        );
-      })}
+        )}
+        {recentEffects.length > 0 && (
+          <EffectCatalogGroup
+            effects={recentEffects}
+            favorites={effectPreferences.favorites}
+            icon="recent"
+            onApply={applyEffect}
+            onToggleFavorite={(type) =>
+              setEffectPreferences((preferences) => toggleFavoriteEffect(preferences, type))
+            }
+            selected={Boolean(state.selection[0])}
+            title={t("project.effect.recent")}
+          />
+        )}
+        {effectCategories().map((category) => {
+          const effects = filteredEffects.filter((effect) => effect.category === category);
+          if (effects.length === 0) return null;
+          return (
+            <EffectCatalogGroup
+              effects={effects}
+              favorites={effectPreferences.favorites}
+              key={category}
+              onApply={applyEffect}
+              onToggleFavorite={(type) =>
+                setEffectPreferences((preferences) => toggleFavoriteEffect(preferences, type))
+              }
+              selected={Boolean(state.selection[0])}
+              title={category}
+            />
+          );
+        })}
+      </Fragment>
     </div>
   );
 }
@@ -326,17 +338,16 @@ function EffectCatalogGroup({
 }) {
   const { t } = useI18n();
   return (
-    <div className={`effect-group ${icon ? "shortcut-group" : ""}`}>
-      <div className="effect-category">
+    <details open className={`effect-group ${icon ? "shortcut-group" : ""}`}>
+      <summary className="effect-category">
+        <ChevronRight size={13} />
         {icon === "favorite" ? (
           <Star fill="currentColor" size={11} />
         ) : icon === "recent" ? (
           <Clock3 size={11} />
-        ) : (
-          <ChevronDown size={13} />
-        )}
+        ) : null}
         {title} <small>{effects.length}</small>
-      </div>
+      </summary>
       {effects.map((effect) => {
         const favorite = favorites.includes(effect.type);
         return (
@@ -376,7 +387,7 @@ function EffectCatalogGroup({
           </div>
         );
       })}
-    </div>
+    </details>
   );
 }
 

@@ -84,6 +84,8 @@
 }
 .text-animator-presets {
   grid-column: 1 / -1;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 4px;
   padding-top: 8px;
@@ -95,6 +97,26 @@
   flex: 1;
   padding: 0 4px;
   font-size: 11px;
+}
+@container (max-width: 275px) {
+  .text-animator-presets .text-stack-add-row {
+    column-gap: 3px;
+    padding: 3px 0;
+    flex-wrap: wrap;
+  }
+  .text-animator-presets .text-stack-add-row input[type="text"] {
+    flex-basis: 100%;
+    height: 26px;
+  }
+  .text-animator-presets .text-stack-add-row button {
+    padding-inline: 2px;
+    min-width: 22px;
+    flex: 1 0 auto;
+  }
+  .text-animator-presets .text-stack-add-row select {
+    flex: 3 1 60%;
+    height: 26px;
+  }
 }
 .text-animator-subheading {
   padding: 5px 7px;

@@ -2,6 +2,7 @@
   overflow: hidden;
 }
 .inspector-scroll {
+  container-type: inline-size;
   height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
@@ -101,8 +102,8 @@
 .section-title:hover {
   background: var(--bg-raised);
 }
-.section-title > span {
-  flex: 1;
+.section-title:has(> .section-toggle) {
+  padding-left: 0;
 }
 .section-title > button {
   width: 20px;
@@ -113,7 +114,8 @@
   color: var(--muted);
 }
 .section-title > .section-toggle {
-  width: 100%;
+  padding-left: 9px;
+  cursor: pointer;
   flex: 1;
   display: flex;
   align-items: center;

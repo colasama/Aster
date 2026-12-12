@@ -153,7 +153,6 @@ export function InspectorTransformControls({
               {transformOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{" "}
               {t("inspector.transform.title")}
             </button>
-            <span />
             <button
               aria-label={t("inspector.transform.reset")}
               disabled={!editable.length}

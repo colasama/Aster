@@ -3,6 +3,7 @@
   height: 100%;
 }
 .viewport-panel .panel-content {
+  container-type: inline-size;
   display: grid;
   grid-template-rows: 30px minmax(0, 1fr) auto;
   background: var(--bg-deep);
@@ -147,6 +148,21 @@
 .renderer-status.compact {
   margin-left: auto;
   padding: 0 4px;
+}
+@container (max-width: 660px) {
+  .viewport-status {
+    padding-inline: 3px;
+  }
+  .viewport-control-group {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  .viewport-status button {
+    padding-inline: 4px;
+  }
+  .viewport-status .preview-timecode {
+    width: 88px;
+  }
 }
 .viewport-ruler {
   position: absolute;

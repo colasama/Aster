@@ -1,4 +1,4 @@
-import { Box, Eye, Lock, Volume2, Wind } from "lucide-react";
+import { Box, Eye, Headphones, Lock, Volume2, Wind } from "lucide-react";
 import type { CSSProperties, PointerEvent } from "react";
 import { useMemo } from "react";
 import {
@@ -68,13 +68,16 @@ export function TimelineRuler({
     <div className="timeline-header">
       <div className="layer-column-header">
         <span>{t("timeline.sourceName")}</span>
-        <div>
-          <Eye size={11} />
-          <Volume2 size={11} />
-          <Lock size={11} />
-          <Box size={11} />
-          <Wind size={11} />
-        </div>
+        {state.showLayerControls && (
+          <div>
+            <Eye size={11} />
+            <Headphones size={11} />
+            <Volume2 size={11} />
+            <Lock size={11} />
+            <Box size={11} />
+            <Wind size={11} />
+          </div>
+        )}
       </div>
       <div
         className="time-ruler"
