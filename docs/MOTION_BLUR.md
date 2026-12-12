@@ -24,24 +24,14 @@ motion blur; camera depth of field then consumes the blurred linear scene before
 display transform. Preview, interactive frame capture, MP4, and background renders all call this one
 renderer path.
 
-Glyph samples are rasterized at exact layer-source times rather than the ordinary frame-rate text
-cache buckets. Canvas visual blur is applied inside each sample first. WebGPU then samples the sRGB
-rasters as linear color, accumulates premultiplied RGBA in an `rgba16float` target, and performs one
-straight-alpha sRGB resolve for the existing media shader. The resolved texture supplies
-texture-local character motion while the regular quad vectors independently supply layer/world
-motion and occlusion. This avoids black fringes, double premultiplication, and double-counting the
-layer transform.
+Rust evaluates the animator at the exact source time of each shutter sample. The samples share
+paragraph layout, glyph images and union bounds. Each sample includes its visual blur before the
+GPU accumulates weighted premultiplied color and alpha. The resolved texture supplies character
+motion while the regular quad vectors supply layer and world motion and occlusion.
 
-The temporal text path is lazy: both motion-blur switches and a genuinely time-varying text stack are
-required. A single unique shutter state uses the ordinary one-raster path. Exact sample generations
-use microsecond cache identities; duplicate clamped times share exposure weight. Sample and linear
-accumulation textures are released immediately after command submission, while at most 64 resolved
-generations remain active. Resident and transient generations each have a 384 MiB ceiling; memory
-pressure deterministically coalesces canonical samples instead of retaining an unbounded per-time
-cache. If a requested supersampling scale cannot retain at least two samples, the temporal path
-chooses the largest lower 1.25× raster bucket that can; the frame metric reports that reduction. A
-1× generation that cannot fit fails with its dimensions and required/budgeted bytes instead of
-silently producing a one-sample non-blur.
+The temporal path requires both motion-blur switches and a time-varying text stack. Static text can
+reuse its glyph recipe across frame addresses. The renderer bounds the sample count, glyph atlas
+and target allocations. Invalid exposure weights or out-of-budget requests fail explicitly.
 
 The timeline toolbar owns the composition switch, each supported layer row owns its layer switch,
 and the Inspector exposes Shutter Angle, Shutter Phase, Samples Per Frame, and Adaptive Sample Limit.

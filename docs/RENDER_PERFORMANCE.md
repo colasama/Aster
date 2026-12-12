@@ -4,6 +4,23 @@
 VideoToolbox input for export. The prototype accelerated 1080p cache replay by 5.48–6.17×
 across the three scene medians. No measured path demonstrated 100× end-to-end speedup.
 
+## Interactive editing
+
+Measure edits separately from steady playback. Start a fresh desktop profile with the release CLI,
+open Iris at 1920×1080 with AA off and leave the playhead at zero. Toggle the ASTER layer twelve
+times while the second text layer stays visible. Record input, snapshot replacement, native
+preparation, presentation submission and GPU completion. Drag the layer and scrub the ruler with
+73 moves over about 1.2 seconds each. Count distinct foreground frames during the gesture and
+record release to final presentation separately. Replay the initial, hidden and final snapshots
+independently with `render-project` and compare packed RGBA after channel normalization.
+
+On an Apple M1 Pro with a 1440×900 isolated Electron window, the native renderer with repeated
+WGSL validation took 102.6 ms median from toggle to GPU completion. Sharing the validated catalog
+reduced this to 22.0 ms median and 34.2 ms p95 in one run. Snapshot replacement took 0.8 ms median.
+Both drags produced 71 distinct intermediate frames. The final layer and ruler frames completed
+14.4 ms and 20.3 ms after release, respectively. All four pixel comparisons matched. These are
+local measurements, excluding physical display scanout and initial shader compilation.
+
 ## Isolating a bundled effect
 
 Use identical input pixels, parameters, time, target format and resolution for each revision.

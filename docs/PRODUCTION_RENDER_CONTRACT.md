@@ -6,8 +6,8 @@ Desktop Beauty preview uses the Rust project evaluator and wgpu renderer through
 broker. Foreground, background, automation and capture exports enqueue immutable jobs through
 `NativeQueueHostFactory`; Rust evaluates and renders every output frame.
 
-Canvas 2D remains the interactive compatibility renderer. It does not qualify production preview or
-exports. Missing native export capabilities fail the job explicitly.
+The desktop editor reports a missing native capability as an error. Only standalone web builds
+include a Canvas 2D preview. The renderer CLI can run independently of Electron.
 
 ## Time-addressed frames
 
@@ -19,10 +19,10 @@ resolution, but preserves the selected effects, compositing and display transfor
 Rust owns scene, property, expression, audio-reactive and recursive composition evaluation. The
 expression interpreter preserves the restricted TS operators, functions, time/value bindings and
 error fallback, with 2048-character, 512-token and 32-level bounds. It does not execute general JS.
-Native text shaping/rasterization uses authenticated font/layout evidence. The isolated retained
-raster service provides the explicitly retained SVG/PSD boundary; it supplies authenticated resources,
-not host-authored scene plans. Its compatibility text protocol remains available to diagnostic
-callers, while admitted production text uses the native route.
+Rust resolves font bytes, layout, glyphs and temporal samples inside the project session. It decodes
+SVG and Photoshop assets from the admitted media catalog. Preview and export requests reject
+external raster providers. An explicit offline frame diagnostic may supply a self-contained
+non-text raster manifest whose request identity, descriptors, paths and pixels are verified.
 
 GPU surfaces remain linear HDR through compositing and effects. The final SDR pass applies the IEC
 sRGB transfer once to straight linear RGB, then restores premultiplied alpha. HDR channels clip at
@@ -38,8 +38,10 @@ allocation. Unsupported requests fail explicitly instead of silently changing ou
 The editor sends project updates and exact evaluation times through the main-process broker. Native
 preview owns its renderer, source grants and presentation pool. Electron imports completed shared
 textures and releases their leases; pooled surfaces cannot be overwritten while a consumer owns them.
-A bounded CPU presentation path remains available where the native presentation contract permits it.
-Neither transport changes which renderer evaluates the frame.
+Linux uses Vulkan with a binary RGBA transfer capped at 64 MiB per preview frame. The desktop
+canvas needs a WebGPU presentation adapter. Explicit captures return PNG or RGBA directly
+from Rust and admit at most 67,108,864 pixels. The transport checks format, generation, time
+and extent before publishing the result.
 
 Revision and generation checks reject stale replies. Pause, snapshot capture, resize, device loss,
 producer exit and renderer reload preserve or recreate the appropriate session boundary. Releasing

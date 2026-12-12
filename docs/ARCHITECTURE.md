@@ -9,13 +9,12 @@ never required.
 
 | Process | Owns |
 | --- | --- |
-| Electron renderer (sandboxed) | React editor, project state, operations, undo, Canvas 2D fallback viewer |
+| Electron renderer (sandboxed) | React editor, project state, operations, undo, presentation of completed frames |
 | Source worker | TypeScript module graph, isolated evaluation, source locations, writeback and native snapshots |
 | Electron main | Window, preferences, file access, asset protocol, native preview broker, render queue |
-| `aster-desktop-bridge` | JSON-lines sidecar for project I/O, media import and plugin runtime |
-| `aster-render-cli preview-project` | Long-lived native preview session; renders requested times into shared surfaces |
+| `aster-desktop-bridge` | JSON-lines sidecar for project I/O, font discovery, media import and plugins |
+| `aster-render-cli preview-project` | Native preview session with shared surfaces and explicit RGBA or PNG capture |
 | `aster-render-cli export` | One immutable queued export job: evaluate, render, encode, publish atomically |
-| Raster host (hidden Electron window) | Retained SVG/PSD and Chromium-shaped text rasters requested by Rust |
 | Pi agent (utility process) | AI tools brokered through the renderer application service |
 
 The renderer reaches native capabilities only through context-isolated preload APIs, a main-process
@@ -29,8 +28,8 @@ The [Iris source project](../examples/iris/project.ts) uses the same TypeScript 
 Vite resolves the SDK locally at build time. Each new sample gets an independent project ID and
 a copy of the compiled scene, with no source watcher or writable path. Its first frame doubles
 as the local splash and start artwork and covers the untouched viewport until the first render.
-The native renderer evaluates the Iris Silk phase from the composition clock. The Canvas 2D
-fallback uses a still of the silk layer and continues to evaluate the other layer transforms.
+The native renderer evaluates the Iris Silk phase from the composition clock. The standalone
+web editor uses a still of the silk layer and continues to evaluate the other layer transforms.
 [Desktop lifecycle](DESKTOP_FOUNDATIONS.md#window-and-file-lifecycle) covers launch ordering.
 
 ## Source authoring
@@ -63,14 +62,18 @@ validation and admission, while preserving the active composition, selection and
    (`native-preview-host.ts`). The first snapshot of a session persists media into a private store;
    later snapshots with unchanged media reuse the admitted copies and only write the project JSON.
 3. `preview-project` receives `replace` with the new snapshot. Same-size replacements keep the GPU
-   device, shader and resource caches; the raster host is told to reload the project instead of
-   being restarted. `present` renders one time into a pooled shared surface.
-4. Electron imports the surface (IOSurface on macOS, DX12 NT handle on Windows) and hands the shared
-   texture to the renderer. Leases are released only after Chromium finishes with the texture, so a
-   pooled surface is never overwritten while visible. Revision and generation checks drop stale replies.
+   device, GPU resources and content-keyed glyph caches. The process shares a validated catalog of
+   embedded WGSL. Installed plugins still undergo separate admission. Rust evaluates the requested
+   time, acquires media, shapes text and composites the frame.
+4. The editor displays completed frames in a WebGPU canvas. Metal and D3D12 share leased surfaces
+   through IOSurface and NT handles. Vulkan on Linux returns bounded RGBA pixels. The editor
+   releases each lease after use so a pooled surface cannot be overwritten while visible. Revision and generation checks drop stale replies.
 
-The Canvas 2D renderer is a functional fallback for environments without native preview. It never
-qualifies exports.
+During a drag, a continuous text edit or a timeline scrub the viewer can present completed work
+while the newest input replaces pending work. A gesture boundary or project switch invalidates
+outstanding frames. The `capture` command returns native RGBA or PNG bytes without reading the
+editor canvas. The standalone web editor has its own preview. Desktop builds exclude that module
+and report native runtime failures directly.
 
 ## Export
 
@@ -99,9 +102,9 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 | `aster-render` | Render graph, resource lifetimes and transient aliasing |
 | `aster-renderer` | wgpu execution of frame plans, GPU caches, shared preview surfaces, NV12 conversion |
 | `aster-shaders` | Embedded shared WGSL, manifest assembly and Naga validation |
-| `aster-render-project` | Job sessions: media/raster acquisition, frame preparation, raster host client |
+| `aster-render-project` | Job sessions, text, SVG and PSD acquisition, frame preparation and export |
 | `aster-media-native`, `aster-video` | Authorized media snapshots, image/EXR/video decode, frame selection caches |
-| `aster-text` | Native shaping (HarfRust), glyph rasterization (Skrifa/Zeno) and atlas caches |
+| `aster-text` | Font discovery, HarfRust shaping, Skrifa/Zeno and DirectWrite rasterization, atlas caches |
 | `aster-encode` | Hardware H.264 encoders |
 | `aster-macos` | IOSurface, Mach-port and VideoToolbox bindings (objc2), plus the Electron addon |
 | `aster-storage` | Atomic file and directory publication |
@@ -120,9 +123,10 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 | `src/core/animation`, `audio`, `media`, `scene`, `layers` | Time evaluation used by editor UI (inspector values, gizmos, graph editor) |
 | `src/components` | Feature panels: project, timeline, graph editor, inspector, viewport, settings, shell |
 | `src/workspace` | Dock layout tree, normalization and persistence |
-| `src/renderer` | Canvas 2D fallback, native preview client, raster service page |
+| `src/renderer` | Native frame scheduling, presentation, replay and readback |
+| `src/web-preview` | Standalone browser preview, excluded from desktop builds |
 | `src/ai` | Command registry, normalizer and scripting API shared by the agent and MCP |
-| `electron/` | Main process, preloads, preview broker, render queue, raster host |
+| `electron/` | Main process, preloads, preview broker and render queue |
 | `src/effects/` | Registration, parameter editing, resources and user presets |
 | `plugins/standard/` | Standard effect definitions, presets, Rust kernels and WGSL |
 | `shaders/` | Shared host WGSL and manifest embedded by `aster-shaders` |
@@ -150,9 +154,18 @@ Tests stay beside the code they exercise; see the test policy in `AGENTS.md`.
 - Content-addressed GPU resources and caches share one configurable memory budget
   ([GPU scaling](GPU_SCALING.md)). Unsupported requests fail explicitly instead of degrading quality.
 
-Text is shaped and rasterized natively when the project's fonts are admitted
-([Project fonts](PROJECT_FORMAT.md)); SVG, PSD and remaining Chromium-dependent text use the raster
-host, whose outputs Rust authenticates by content hash.
+Rust selects [project and installed fonts](PROJECT_FORMAT.md#project-fonts), resolves grapheme
+fallback and bidirectional runs, and shapes them with HarfRust. The rasterizer caches coverage,
+color and stroke masks by font content, axes, size, subpixel position and paint parameters. The GPU
+composites glyphs from an atlas, including animated shutter samples. The session retains up to 64
+active static recipes for one document. SVG and Photoshop use the native
+[media pipeline](MEDIA_IMPORT.md#runtime-and-performance).
+
+Each process owns a lazy system font index and a bounded cache of selected font files. Directory
+notifications and macOS font registration events advance a generation counter. A visible viewer
+checks this counter every 1.5 seconds and on focus when a project has text or SVG. A change retires
+stale preview frames and requests fresh layout at the current time. Export pins the resolved text
+faces at admission. No desktop render or export starts a browser rasterization worker.
 
 ## Invariants
 

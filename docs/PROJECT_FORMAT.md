@@ -62,31 +62,31 @@ Their existing color, transform, intensity, range and cone settings remain edita
 
 The optional root `fonts` array stores project-owned faces as `{id, name, family, weight, dataUrl}`.
 Variable faces may additionally store `weightRange: [minimum, maximum]` (inclusive integer CSS
-weights from 100 to 900, containing `weight`). Same-family ranges must not overlap. The runtime
-registers that range with FontFace so selection uses the real weight axis rather than synthetic
-bold. TTF/OTF imports detect the SFNT `fvar` weight axis without decoding glyphs; compressed
+weights from 100 to 900, containing `weight`). Same-family ranges must not overlap. Rust
+resolves the requested weight against the admitted face and its variation axes. TTF/OTF imports
+detect the SFNT `fvar` weight axis without decoding glyphs. Compressed
 WOFF/WOFF2 imports can supply the range explicitly through MCP `import_font`. Existing fixed
 faces retain their original behavior. Range changes invalidate the bounded decoded-face cache.
 `family` is the CSS family alias, `weight` is an integer from 100 through 900, and `dataUrl` is embedded
 base64 TTF, OTF, WOFF or WOFF2 (`data:font/<format>;base64,...`). IDs and family/weight pairs must be
 unique. There are at most 32 faces and 8 MiB of decoded font bytes in one project. Missing `fonts`
 means no embedded fonts, so existing v10 documents remain compatible without migration.
-Saving, recovery, packing and render snapshots retain these bytes; font paths and runtime `FontFace`
-objects are never persisted. The browser must successfully decode fonts before opening a document,
-importing a face or producing output. Imports never modify the operating system font collection.
-Font collections and variable-axis metadata are not imported; provide an individual supported face.
+Saving, recovery, packing and render snapshots retain the font bytes. Paths, runtime handles and
+glyph caches stay out of the document. The desktop bridge validates embedded fonts with the native
+decoder before opening a project or committing an import. The renderer validates its own copy.
+Imports never modify the operating system font collection.
 
 Text layers persist `textStyle.fontFamily`, `fontSize`, `fontWeight`, alignment, tracking, leading and
-stroke settings. Font removal retains the requested family so Chromium can fall back. When a loaded
+stroke settings. Font removal retains the requested family for native fallback. When a loaded
 document references a `fontFamily` none of whose listed names is embedded, installed or generic, the
 editor offers per-family replacements. Replacing rewrites `textStyle.fontFamily` on every matching
 text layer in every composition (locked layers included) as one undoable edit; dismissing leaves the
 document unchanged and the text keeps rendering with the fallback face. Removing an
 embedded face or switching projects invalidates text textures, including temporal text rasters.
 The optional `textStyle.fontStyle` is `normal` or `italic`; omission means `normal` in existing v10
-documents. Canvas rendering, text measurement and the viewport caret use the same style. Chromium
-selects an italic face when available and synthesizes a slant otherwise. AI style patches accept
-the same field; style changes participate in undo, project persistence and raster cache keys.
+documents. The native font matcher uses this style during face selection. The viewport receives
+UTF-16 caret intervals from the paragraph layout used by the renderer. AI style patches accept the
+same field. Style changes participate in undo, persistence and raster cache keys.
 
 The development editor currently exchanges a readable JSON document named `*.aster.json`. The Rust
 bundle layer stores the same versioned domain model inside an atomically replaced project path. Cache,

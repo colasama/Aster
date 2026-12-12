@@ -6,7 +6,7 @@ overrides and referenced assets into a new folder. The [Blue Hour example](../ex
 uses two modules, a nested composition and 48 animated ticks. The [Iris sample](../examples/iris/project.ts)
 is also the startup project. Render its poster with
 `pnpm -s aster render examples/iris --at 0 --out Iris.png`. The desktop uses a WebP copy of this
-frame in `public/iris.webp`. The Canvas fallback plate in `public/iris-silk.webp` uses just the
+frame in `public/iris.webp`. The standalone web preview plate in `public/iris-silk.webp` uses just the
 `bloom` layer of the same frame at 1280 × 720.
 
 ## Start a project

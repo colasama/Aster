@@ -48,15 +48,14 @@ duplicate payloads share a verified file. Byte/file budgets, path admission and 
 prevent the preparation layer from resolving arbitrary locators or overwriting existing data.
 `prepareNativeQueueProject` selects the captured composition dependency graph and materializes
 still/video/audio, SVG, PSD documents and image sequences through this boundary. PSD pixel-only
-captures stay in a bounded, SHA-256-authenticated job-local sidecar, admitted by the retained raster
-service without granting additional file access. Trusted installed plugin packages are frozen;
-disabled, missing and safe-mode generators are explicitly classified in native export admission.
+captures stay in bounded, SHA-256-authenticated job-local files that Rust admits through the same
+media catalog. The queue freezes trusted plugin packages and classifies disabled, missing and
+safe-mode generators during native export admission.
 The authored queue snapshot remains unchanged. The application scheduler uses the native worker.
 Preparation retains embedded fonts and material/environment textures and removes folder assignments
 only for pruned project items. Captured documents use the queue's 256 MiB input bound; prepared
-projects carry explicit native input and sequence admission arguments. The retained raster service
-authenticates the full project before projecting its media catalog to SVG/PSD, so native footage and
-long image sequences do not pass through the browser's save-file hydration limits.
+projects carry explicit native input and sequence admission arguments. Rust verifies the project
+and its admitted media, including SVG and Photoshop payloads, before rendering.
 Queue preparation accepts only v10 project snapshots. It checks dimensions, rational frame rate
 and range against the selected composition. Captured source identities authenticate the bytes
 copied into the private job directory.
@@ -120,8 +119,8 @@ private directory and media authorization until process and staging cleanup fini
 before terminal callbacks, allowing the scheduler to dispose a worker from inside its completion
 report without a circular wait. Cancellation while authorization is pending retains the scheduler
 slot until the returned lease is released. Application startup uses this host by default for interactive
-and background automation exports. It resolves application-owned native executables, the raster service
-and bridge plugin resolver, and acquires verified media leases. A platform without a native runtime
+and background automation exports. It resolves application-owned executables and plugins through
+the bridge and acquires verified media leases. A platform without a native runtime
 keeps the editor available but fails queued exports explicitly; no TS GPU fallback is selected.
 
 
@@ -152,9 +151,10 @@ Existing destinations remain intact until that transaction completes. Applicatio
 also checks actual foreground/background packages, renderer retirement and persisted native outputs.
 
 Rust evaluates exact rational frame addresses and acquires authorized visual media on demand.
-The retained raster service handles explicitly retained SVG/PSD browser rasterization only. Native
-PNG output is lossless RGBA; H.264 output uses the native NV12 conversion and BT.709 limited-range
-metadata. Encoder completion, image receipt authentication and atomic publication remain separate
+Rust rasterizes SVG, Photoshop layers and glyphs in the render process. PNG stills and sequences
+use lossless RGBA on Windows, macOS and Linux. Windows submits NV12 to Media Foundation and macOS
+submits BGRA IOSurfaces to VideoToolbox. Linux has no native MP4 encoder in this build.
+Encoder completion, image receipt authentication and atomic publication remain separate
 boundaries, so a process exit alone cannot establish a completed output.
 
 Pause stops at a safe native frame or bounded audio/file-operation boundary. It retains the active

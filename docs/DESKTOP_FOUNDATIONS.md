@@ -117,8 +117,7 @@ An interactive cold launch opens a sandboxed, preload-free splash window while t
 The start dialog offers a blank project, a project folder, a packed archive, recent projects and the
 editable Iris sample. Escape returns to the current document. The title-bar icon opens the dialog
 again. Choosing a replacement uses the same unsaved-change checks as the File menu. Explicit
-system opens take priority. Background automation, reference rendering and raster workers skip
-the startup UI.
+system opens take priority. Background automation skips the startup UI.
 
 Window bounds are saved after bounded move/resize debouncing and on close. Restored bounds are
 clamped to a current display work area, so disconnecting a display cannot strand the window

@@ -73,8 +73,8 @@ respective groups; Full Unicode addresses the complete valid code-point range.
 
 X/Y rotation, Z position, Z anchor, and Z scale use a deterministic 2.5D projection into the layer
 texture. This is intentionally not a claim of camera-space glyph meshes, inter-glyph depth sorting,
-or occlusion. WebGPU preview, Canvas fallback, seeking, background render, and export all call the
-same time-addressed evaluator; only the final texture upload differs.
+or occlusion. Desktop preview, seeking, background render and export use the same time-addressed
+Rust evaluator and GPU glyph compositor.
 
 When the composition and text-layer Motion Blur switches are both enabled, time-varying animator
 geometry bypasses the ordinary frame-rate raster cache. The renderer evaluates the canonical shutter
@@ -83,7 +83,7 @@ namespaces. Adaptive sampling uses a conservative displacement bound across anch
 rotation, skew, tracking, line layout, character replacement, and blur. Static text and disabled
 switches do not create a temporal pipeline, extra raster, or extra GPU pass.
 
-Each sample includes the animator's visual Gaussian blur before motion-blur accumulation. WebGPU
+Each sample uses a cached per-glyph approximation of the animator's Gaussian blur. The GPU
 accumulates linear premultiplied color and alpha in HDR precision, then resolves once to the
 straight-alpha sRGB texture contract consumed by the normal text/material shader. Texture-local
 glyph motion and the layer quad's world-space motion vectors remain separate, so a static layer can
@@ -93,12 +93,12 @@ both types of motion can be combined without counting either transform twice.
 Composition Viewer source-text editing keeps the committed project immutable while typing. Each
 input produces a structurally shared renderer-only project snapshot, so the normal Beauty path
 rerasterizes the current source text with its actual animator stack, effects, stroke, tracking, and
-transform. The transparent textarea supplies only native input, selection, and caret behavior; its
-font, tracking, leading, alignment, text-box insets, transform, and viewer magnification match the
-text raster layout. Ctrl/Command+Enter or blur commits the complete source-text change as one undo
-entry, while Escape discards the draft without touching project revision, autosave, or history.
-Same-size drafts upload into the resident text texture and retain its bind group instead of allocating
-a new GPU texture for every keystroke.
+transform. A transparent textarea handles typing, accessibility and input methods. Rust supplies
+line origins and UTF-16 grapheme spans for hit testing, selection and the caret. These follow the
+base paragraph layout and layer transform. Per-character animation affects the rendered ink only.
+During composition or while matching geometry is pending the input control handles the caret.
+Ctrl/Command+Enter or blur commits one undo entry. Escape discards the draft without changing
+project revision, autosave or history. Successive drafts can reuse cached glyphs.
 
 Text animation presets bundle a layer's animator stack for reuse. The inspector's Animation
 presets section applies a preset at the current layer time, saves the selected text layer's whole
