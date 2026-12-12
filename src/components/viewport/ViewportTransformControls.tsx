@@ -41,7 +41,7 @@ import {
   viewportSnapTargets,
   viewportTransformBounds,
 } from "../../viewport/transform-interaction";
-import { hitTestLayer } from "./viewport-geometry";
+import { hitTestLayer, selectedMembers, type ViewportScene } from "./viewport-geometry";
 
 /** Lets the viewer start a drag on a layer it has just picked, without a second click. */
 export interface ViewportTransformHandle {
@@ -56,6 +56,7 @@ interface ViewportTransformControlsProps {
   readonly onEditText: (layerId: string) => void;
   readonly project: Project;
   readonly selection: readonly string[];
+  readonly scene?: ViewportScene;
   readonly showGuides: boolean;
   readonly referenceGuides?: readonly ViewerGuide[];
   readonly time: number;
@@ -64,7 +65,7 @@ interface ViewportTransformControlsProps {
 
 interface ControlMember extends ViewportSelectionMember {
   readonly layer: Layer;
-  readonly world: EvaluatedTransform;
+  readonly parentWorld?: EvaluatedTransform;
 }
 
 type GestureMode = "move" | "resize" | "rotate" | "anchor";
@@ -113,6 +114,7 @@ export function ViewportTransformControls({
   onEditText,
   project,
   selection,
+  scene,
   showGuides,
   referenceGuides,
   time,
@@ -124,13 +126,13 @@ export function ViewportTransformControls({
   const coalescerRef = useRef<ViewportPreviewCoalescer<Operation[]> | undefined>(undefined);
   const [snapped, setSnapped] = useState<readonly ViewportSnapTarget[]>([]);
   const members = useMemo(
-    () => buildControlMembers(composition, selection, time),
-    [composition, selection, time],
+    () => buildControlMembers(composition, selection, time, scene),
+    [composition, selection, time, scene],
   );
   const editable = useMemo(() => topLevelEditableMembers(members), [members]);
   const bounds = viewportSelectionBounds(editable);
   const buildGestureSnapTargets = (layerIds: readonly string[]): ViewportSnapTarget[] => [
-    ...buildSnapTargets(composition, layerIds, time, showGuides),
+    ...buildSnapTargets(composition, layerIds, time, showGuides, scene),
     ...(referenceGuides ?? []).map(
       (guide): ViewportSnapTarget => ({
         axis: guide.axis,
@@ -177,7 +179,9 @@ export function ViewportTransformControls({
 
   useImperativeHandle(handleRef, () => ({
     beginGesture: (event, layerIds, mode) => {
-      const initial = topLevelEditableMembers(buildControlMembers(composition, layerIds, time));
+      const initial = topLevelEditableMembers(
+        buildControlMembers(composition, layerIds, time, scene),
+      );
       if (initial.length === 0 || event.button !== 0) return false;
       const move = (moveEvent: PointerEvent) => updateGesture(moveEvent);
       const up = (upEvent: PointerEvent) => finishGesture(upEvent, false);
@@ -217,7 +221,13 @@ export function ViewportTransformControls({
     return next.flatMap((entry) => {
       const initial = sourceMembers.find((candidate) => candidate.id === entry.id);
       if (!initial) return [];
-      const local = worldToLocalTransform(initial.layer, entry.transform, composition, time);
+      const local = worldToLocalTransform(
+        initial.layer,
+        entry.transform,
+        composition,
+        time,
+        initial.parentWorld,
+      );
       return fields.flatMap((path): Operation[] => {
         const value = transformPathValue(local, path);
         if (Math.abs(evaluateAnimatable(getProperty(initial.layer, path), time) - value) < 1e-6)
@@ -280,7 +290,7 @@ export function ViewportTransformControls({
     if (event.button !== 0) return false;
     if (event.shiftKey) return true;
     const [x, y] = pointerInComposition(event, svgRef.current, zoom);
-    const hit = hitTestLayer(composition, project, time, x, y);
+    const hit = hitTestLayer(composition, project, time, x, y, scene);
     return Boolean(hit && !selection.includes(hit.id));
   };
 
@@ -552,37 +562,22 @@ function buildControlMembers(
   composition: Composition,
   selection: readonly string[],
   time: number,
+  scene?: ViewportScene,
 ): ControlMember[] {
-  const visible = new Set(visibleLayersAtTime(composition, time).map((layer) => layer.id));
-  const selectionOrder = new Map(selection.map((id, index) => [id, index]));
-  return composition.layers
-    .filter(
-      (layer) =>
-        selectionOrder.has(layer.id) &&
-        visible.has(layer.id) &&
-        !layer.threeDimensional &&
-        layer.kind !== "audio" &&
-        layer.kind !== "camera" &&
-        layer.kind !== "light" &&
-        layer.kind !== "adjustment",
-    )
-    .sort((left, right) => (selectionOrder.get(left.id) ?? 0) - (selectionOrder.get(right.id) ?? 0))
-    .map((layer) => {
-      const world = evaluateWorldTransform(layer, composition, time);
-      const size = solidRenderSize(layer);
-      return {
-        id: layer.id,
-        layer,
-        world,
-        transform: {
-          position: [world.position[0], world.position[1]],
-          scale: [world.scale[0], world.scale[1]],
-          rotation: world.rotation[2],
-          anchor: [world.anchor[0], world.anchor[1]],
-          size,
-        },
-      };
-    });
+  return selectedMembers(composition, selection, time, false, scene).map(
+    ({ layer, world, geometry, parentWorld }) => ({
+      id: layer.id,
+      layer,
+      parentWorld,
+      transform: {
+        position: [world.position[0], world.position[1]],
+        scale: [world.scale[0], world.scale[1]],
+        rotation: world.rotation[2],
+        anchor: [world.anchor[0], world.anchor[1]],
+        size: geometry ? [geometry.width, geometry.height] : solidRenderSize(layer),
+      },
+    }),
+  );
 }
 
 function topLevelEditableMembers(members: readonly ControlMember[]): ControlMember[] {
@@ -606,9 +601,13 @@ function buildSnapTargets(
   selection: readonly string[],
   time: number,
   showGuides: boolean,
+  scene?: ViewportScene,
 ): readonly ViewportSnapTarget[] {
   const selected = new Set(selection);
-  const layerBounds = visibleLayersAtTime(composition, time)
+  const visible = scene
+    ? composition.layers.filter((layer) => scene.visible.has(layer.id))
+    : visibleLayersAtTime(composition, time);
+  const layerBounds = visible
     .filter(
       (layer) =>
         !selected.has(layer.id) &&
@@ -619,7 +618,9 @@ function buildSnapTargets(
         layer.kind !== "adjustment",
     )
     .map((layer) => {
-      const world = evaluateWorldTransform(layer, composition, time);
+      const world =
+        scene?.geometry.get(layer.id)?.transform ??
+        evaluateWorldTransform(layer, composition, time);
       const size = solidRenderSize(layer);
       return {
         id: layer.id,
@@ -714,11 +715,12 @@ function worldToLocalTransform(
   desired: ViewportTransform2d,
   composition: Composition,
   time: number,
+  parentWorld?: EvaluatedTransform,
 ): ViewportTransform2d {
   if (!layer.parentId) return desired;
   const parent = composition.layers.find((candidate) => candidate.id === layer.parentId);
   if (!parent) return desired;
-  const world = evaluateWorldTransform(parent, composition, time);
+  const world = parentWorld ?? evaluateWorldTransform(parent, composition, time);
   const radians = (-world.rotation[2] * Math.PI) / 180;
   const deltaX = desired.position[0] - world.position[0];
   const deltaY = desired.position[1] - world.position[1];

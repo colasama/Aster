@@ -151,9 +151,13 @@ export function hitTestProjectedLayer3d(
 ): boolean {
   if (projected.outline.length < 3)
     return distance2(point, projected.origin) <= Math.max(6, tolerance);
-  if (pointInConvexPolygon(point, projected.outline)) return true;
-  return projected.outline.some((start, index) => {
-    const end = projected.outline[(index + 1) % projected.outline.length];
+  return hitTestOutline(point, projected.outline, tolerance);
+}
+
+export function hitTestOutline(point: Vector2, outline: readonly Vector2[], tolerance: number) {
+  if (pointInConvexPolygon(point, outline)) return true;
+  return outline.some((start, index) => {
+    const end = outline[(index + 1) % outline.length];
     return Boolean(end && distanceToSegment(point, start, end) <= tolerance);
   });
 }
@@ -248,11 +252,12 @@ export function worldPositionToLayerPosition(
   worldPosition: Vector3,
   composition: Composition,
   time: number,
+  parentWorld?: EvaluatedTransform,
 ): Vector3 {
   if (!layer.parentId) return worldPosition;
   const parent = composition.layers.find((candidate) => candidate.id === layer.parentId);
   if (!parent) return worldPosition;
-  const world = evaluateWorldTransform(parent, composition, time);
+  const world = parentWorld ?? evaluateWorldTransform(parent, composition, time);
   const radians = (-world.rotation[2] * Math.PI) / 180;
   const deltaX = worldPosition[0] - world.position[0];
   const deltaY = worldPosition[1] - world.position[1];

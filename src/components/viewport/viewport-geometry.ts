@@ -1,19 +1,65 @@
-import type { activeComposition } from "../../core/project/project";
+import type { SceneGeometry, SceneObservation } from "../../core/rendering/scene-protocol";
 import { createDefaultEvaluatedCamera } from "../../core/scene/camera-settings";
+import { evaluateWorldTransform, visibleLayersAtTime } from "../../core/scene/scene-evaluation";
 
-import type { Project } from "../../core/types";
+import type { Composition, Project } from "../../core/types";
 
 import { evaluateSceneCamera } from "../../renderer/scene/scene-camera";
 
-import { hitTestSceneLayerAtPoint } from "../../viewport/transform-3d-interaction";
+import { hitTestOutline, hitTestSceneLayerAtPoint } from "../../viewport/transform-3d-interaction";
+
+export interface ViewportScene {
+  geometry: ReadonlyMap<string, SceneGeometry>;
+  visible: ReadonlySet<string>;
+  pickBoxes: SceneObservation["pickBoxes"];
+}
+
+export function selectedMembers(
+  composition: Composition,
+  selection: readonly string[],
+  time: number,
+  threeDimensional: boolean,
+  scene?: ViewportScene,
+) {
+  if (!selection.length) return [];
+  const visible =
+    scene?.visible ?? new Set(visibleLayersAtTime(composition, time).map((layer) => layer.id));
+  const order = new Map(selection.map((id, index) => [id, index]));
+  return composition.layers
+    .filter(
+      (layer) =>
+        order.has(layer.id) &&
+        visible.has(layer.id) &&
+        layer.threeDimensional === threeDimensional &&
+        layer.kind !== "audio" &&
+        layer.kind !== "camera" &&
+        layer.kind !== "light" &&
+        layer.kind !== "adjustment",
+    )
+    .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+    .map((layer) => {
+      const geometry = scene?.geometry.get(layer.id);
+      return {
+        layer,
+        geometry,
+        world: geometry?.transform ?? evaluateWorldTransform(layer, composition, time),
+        parentWorld: layer.parentId ? scene?.geometry.get(layer.parentId)?.transform : undefined,
+      };
+    });
+}
 
 export function hitTestLayer(
-  composition: ReturnType<typeof activeComposition>,
+  composition: Composition,
   project: Project,
   time: number,
   x: number,
   y: number,
+  scene?: ViewportScene,
 ) {
+  if (scene?.pickBoxes) {
+    const hit = scene.pickBoxes.find((box) => hitTestOutline([x, y], box.corners, 2));
+    return hit ? composition.layers.find((layer) => layer.id === hit.id) : undefined;
+  }
   const camera =
     evaluateSceneCamera(composition, time) ??
     createDefaultEvaluatedCamera(composition.width, composition.height);

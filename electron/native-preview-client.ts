@@ -16,6 +16,23 @@ import {
   type PreviewReadback,
 } from "./native-preview-wire.js";
 
+function validPickBoxes(boxes: SceneObservation["pickBoxes"]) {
+  return (
+    boxes === undefined ||
+    (Array.isArray(boxes) &&
+      boxes.every(
+        ({ id, corners }) =>
+          typeof id === "string" &&
+          Array.isArray(corners) &&
+          corners.length >= 3 &&
+          corners.length <= 8 &&
+          corners.every(
+            (point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite),
+          ),
+      ))
+  );
+}
+
 export type NativePreviewSource =
   | { kind: "plan"; sha256: string }
   | {
@@ -309,6 +326,7 @@ export class NativePreviewClient {
         time,
         query: ids,
         composition_id: compositionId,
+        pickBoxes: input.pickBoxes === true,
       };
       if (Buffer.byteLength(JSON.stringify(command)) > 60 * 1024)
         throw new Error("Oversized native scene query");
@@ -323,7 +341,8 @@ export class NativePreviewClient {
         !Array.isArray(result.visibleLayerIds) ||
         !Array.isArray(result.geometry) ||
         result.geometry.length > ids.length ||
-        !result.geometry.every((item) => ids.includes(item.id))
+        !result.geometry.every((item) => ids.includes(item.id)) ||
+        !validPickBoxes(result.pickBoxes)
       )
         throw this.#fail(new Error("Invalid native scene response"));
       return result;
@@ -498,7 +517,14 @@ export class NativePreviewClient {
           revision: number;
           bytes: number;
         }
-      | { type: "query"; generation: number; time: number; query: string[]; composition_id: string }
+      | {
+          type: "query";
+          generation: number;
+          time: number;
+          query: string[];
+          composition_id: string;
+          pickBoxes: boolean;
+        }
       | { type: "shutdown" },
     payload?: Buffer,
   ): Promise<Reply> {

@@ -13,16 +13,16 @@ import type {
   NativePreviewSnapshot,
 } from "../../core/rendering/native-preview-protocol";
 import { previewFrameCache } from "../../core/rendering/preview-frame-cache";
+import type { SceneObservation } from "../../core/rendering/scene-protocol";
 import { getSceneGeneratorRegistryRevision } from "../../core/scene/scene-generator-registry";
 import type { GpuDiagnostics, Project, RendererMetrics } from "../../core/types";
-import { projectDocumentWithMediaImports } from "../../desktop/project-file";
 import { previewFramePlan } from "../frame-cache/cached-beauty-presenter";
 import { idleSlot } from "../frame-cache/preview-prerenderer";
 import type { RawVideoFrame } from "../gpu/frame-readback";
 import type { BeautyFrameRequest } from "../presentation/beauty-frame";
 import { NativePreviewCanvas } from "./preview-canvas";
 import { continuesPreview, type PreviewGesture, type PreviewStream } from "./preview-continuity";
-import { previewProjectClosure } from "./preview-project";
+import { previewDocument } from "./preview-document";
 import { sceneUpdate } from "./scene-update";
 
 export interface NativeViewOptions {
@@ -32,6 +32,11 @@ export interface NativeViewOptions {
   memoryBudgetMb: number;
   playing: boolean;
   gesture?: PreviewGesture;
+  observe?: {
+    ids: string[];
+    pickBoxes: boolean;
+    receive: (sample: SceneObservation) => void;
+  };
 }
 interface Work {
   request: BeautyFrameRequest;
@@ -43,6 +48,7 @@ export class NativePreviewView {
   #id?: string;
   #ready?: NativePreviewDescriptor;
   #checkingFonts = false;
+  #sample?: { ready: NativePreviewDescriptor; result: SceneObservation };
   #project?: Project;
   #key?: string;
   #residentKey?: string;
@@ -164,13 +170,58 @@ export class NativePreviewView {
       const idleEpoch = this.#idleEpoch;
       await this.#render(work, () => !this.#disposed && this.#epoch === epoch, true);
       if (
-        !this.#latest &&
-        !work.options.playing &&
-        !work.options.gesture &&
-        work.options.visualization === "beauty"
+        this.#latest ||
+        this.#disposed ||
+        epoch !== this.#epoch ||
+        work.options.playing ||
+        work.options.gesture
       )
-        await this.#prerender(work, idleEpoch);
+        continue;
+      if (work.options.observe)
+        void this.#observe(work.request, work.options.observe, epoch).catch((error) => {
+          if (!this.#disposed && epoch === this.#epoch) this.failed(error);
+        });
+      if (work.options.visualization === "beauty") await this.#prerender(work, idleEpoch);
     }
+  }
+
+  // Query after presentation. A selection change can reuse the pick boxes of
+  // the same admitted frame, without delaying playback or drag previews.
+  async #observe(
+    request: BeautyFrameRequest,
+    observe: NonNullable<NativeViewOptions["observe"]>,
+    epoch: number,
+  ) {
+    const id = this.#id;
+    const ready = this.#ready;
+    if (!id || !ready) return;
+    const { time, composition, snapshot } = request;
+    const boxes =
+      this.#sample?.ready === ready && this.#sample.result.time === time
+        ? this.#sample.result.pickBoxes
+        : undefined;
+    const sample = await this.api.query(id, {
+      generation: ready.generation,
+      time,
+      compositionId: composition.id,
+      ids: observe.ids,
+      pickBoxes: observe.pickBoxes && !boxes,
+    });
+    if (
+      !sample ||
+      this.#disposed ||
+      epoch !== this.#epoch ||
+      this.#ready !== ready ||
+      this.#id !== id ||
+      sample.generation !== ready.generation ||
+      sample.revision !== snapshot.projectRevision ||
+      sample.composition_id !== composition.id ||
+      sample.time !== time
+    )
+      return;
+    const result = boxes ? { ...sample, pickBoxes: boxes } : sample;
+    this.#sample = { ready, result };
+    observe.receive(result);
   }
 
   #configuration(work: Work): string {
@@ -233,11 +284,9 @@ export class NativePreviewView {
   }
 
   async #admit({ request, options }: Work) {
-    const project = previewProjectClosure(request.project, request.composition.id);
-    const document = await projectDocumentWithMediaImports(project, "native");
     const snapshot: NativePreviewSnapshot = {
       ...request.snapshot,
-      projectDocument: JSON.stringify(document),
+      ...(await previewDocument(request.project, request.composition.id)),
       compositionId: request.composition.id,
       width: request.target.width,
       height: request.target.height,
@@ -247,11 +296,6 @@ export class NativePreviewView {
       editingLayerId: options.editingLayerId,
       selectedLayerId: options.visualization === "beauty" ? undefined : options.selectedLayerId,
       memoryBudgetMb: options.memoryBudgetMb,
-      runtimeAssets: project.sources.flatMap((asset) =>
-        asset.relativePath && asset.runtimeUrl?.startsWith("aster-asset:")
-          ? [{ relativePath: asset.relativePath, url: asset.runtimeUrl }]
-          : [],
-      ),
     };
     return this.#id
       ? { id: this.#id, ready: await this.api.replace(this.#id, snapshot) }

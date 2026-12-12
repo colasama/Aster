@@ -2,8 +2,7 @@ import type { ContactSheetRequest } from "../ai/contact-sheet-spec";
 import type { PreviewOptions } from "../ai/preview-options";
 import type { RenderSnapshotIdentity } from "../core/rendering/render-snapshot";
 import type { Project } from "../core/types";
-import { projectDocumentWithMediaImports } from "../importers/media-import-persistence-capture";
-import { previewProjectClosure } from "../renderer/native-project/preview-project";
+import { previewDocument } from "../renderer/native-project/preview-document";
 
 async function sample(
   project: Project,
@@ -15,8 +14,7 @@ async function sample(
   const api = window.asterDesktop?.samples;
   if (!api) throw new Error("Native sampling is unavailable");
   signal.throwIfAborted();
-  const closure = previewProjectClosure(project, project.activeCompositionId);
-  const document = await projectDocumentWithMediaImports(closure, "native");
+  const document = await previewDocument(project);
   signal.throwIfAborted();
   const id = crypto.randomUUID();
   const cancel = () => void api.cancel(id);
@@ -26,12 +24,7 @@ async function sample(
       ...snapshot,
       ...request,
       options,
-      projectDocument: JSON.stringify(document),
-      runtimeAssets: closure.sources.flatMap((asset) =>
-        asset.relativePath && asset.runtimeUrl?.startsWith("aster-asset:")
-          ? [{ relativePath: asset.relativePath, url: asset.runtimeUrl }]
-          : [],
-      ),
+      ...document,
     });
     signal.throwIfAborted();
     return result;

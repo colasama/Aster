@@ -49,6 +49,7 @@ import { CameraGizmo } from "./CameraGizmo";
 import { useViewerGuides } from "./use-viewer-guides";
 import { useViewportBenchmark } from "./use-viewport-benchmark";
 import { useViewportNavigation } from "./use-viewport-navigation";
+import { useViewportScene } from "./use-viewport-scene";
 import { useViewportSnapshot } from "./use-viewport-snapshot";
 import { Viewport3dTransformControls } from "./Viewport3dTransformControls";
 import { ViewportFooter, ViewportHeader } from "./ViewportChrome";
@@ -207,11 +208,23 @@ export function Viewport() {
     );
     snapshot.capture();
   };
-  const selectedLayer = composition.layers.find((layer) => layer.id === state.selection[0]);
+  const { scene, observe } = useViewportScene(
+    previewComposition,
+    previewSnapshot,
+    state.currentTime,
+    state.selection,
+    !viewerReadOnly && !snapshot.showing && !state.playing && !state.previewBase && !state.scrubId,
+    state.activeTool === "select" || state.activeTool === "rotate",
+  );
+  const selectedLayer = state.selection.length
+    ? composition.layers.find((layer) => layer.id === state.selection[0])
+    : undefined;
   const selectedLayerIds = new Set(state.selection);
-  const childLayerIds = composition.layers
-    .filter((layer) => layer.parentId && selectedLayerIds.has(layer.parentId))
-    .map((layer) => layer.id);
+  const childLayerIds = contextMenu.point
+    ? composition.layers
+        .filter((layer) => layer.parentId && selectedLayerIds.has(layer.parentId))
+        .map((layer) => layer.id)
+    : [];
   const compositionCrop = useMemo(
     () =>
       contextMenu.point && !viewerReadOnly
@@ -226,10 +239,11 @@ export function Viewport() {
       : undefined;
   const selectedTransform = useMemo(
     () =>
-      selectedLayer
-        ? evaluateWorldTransform(selectedLayer, previewComposition, state.currentTime)
+      selectedLayer && (editingTextLayer || (!state.playing && selectedLayer.kind === "camera"))
+        ? (scene?.geometry.get(selectedLayer.id)?.transform ??
+          evaluateWorldTransform(selectedLayer, previewComposition, state.currentTime))
         : undefined,
-    [previewComposition, selectedLayer, state.currentTime],
+    [previewComposition, selectedLayer, state.currentTime, editingTextLayer, state.playing, scene],
   );
   const resize = useCallback(() => {
     if (renderSessionGuardRef.current.active) return;
@@ -412,8 +426,6 @@ export function Viewport() {
       };
     }
     fonts?.activateProjectFonts(previewProject);
-    // Hidden editors render only on explicit readback. A viewport present would also
-    // start speculative playback work on the same GPU as the requested export.
     const renderer = rendererRef.current;
     const native = nativePreviewRef.current;
     if (!renderer && !native) return;
@@ -438,6 +450,7 @@ export function Viewport() {
               visualization: bufferView,
               selectedLayerId: state.selection[0],
               editingLayerId: textEditSession?.layerId,
+              observe: time === state.currentTime ? observe : undefined,
               playing: state.playing,
               gesture: state.playing
                 ? undefined
@@ -508,6 +521,7 @@ export function Viewport() {
     previewComposition,
     previewProject,
     previewSnapshot,
+    observe,
     textEditSession,
     state.previewBase,
     state.project,
@@ -779,7 +793,7 @@ export function Viewport() {
             const bounds = stage.getBoundingClientRect();
             const x = ((event.clientX - bounds.left) / bounds.width) * composition.width;
             const y = ((event.clientY - bounds.top) / bounds.height) * composition.height;
-            const hit = hitTestLayer(composition, state.project, state.currentTime, x, y);
+            const hit = hitTestLayer(composition, state.project, state.currentTime, x, y, scene);
             if (event.shiftKey) {
               if (hit)
                 dispatch({
@@ -872,6 +886,7 @@ export function Viewport() {
                   handleRef={transformControlsRef}
                   onEditText={beginTextEditing}
                   project={state.project}
+                  scene={scene}
                   selection={state.selection}
                   showGuides={state.showGuides}
                   referenceGuides={rulers && view === "active" ? referenceGuides.guides : undefined}
@@ -882,6 +897,7 @@ export function Viewport() {
                   composition={composition}
                   dispatch={dispatch}
                   project={state.project}
+                  scene={scene}
                   selection={state.selection}
                   space={space}
                   time={state.currentTime}

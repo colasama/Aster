@@ -28,6 +28,7 @@ export interface SceneQuery {
   time: number;
   ids: string[];
   compositionId?: string;
+  pickBoxes?: boolean;
 }
 
 export interface SceneObservation {
@@ -37,6 +38,8 @@ export interface SceneObservation {
   time: number;
   geometry: SceneGeometry[];
   visibleLayerIds: string[];
+  /** Front to back in composition pixels. An empty list is an authoritative miss. */
+  pickBoxes?: { id: string; corners: [number, number][] }[];
 }
 
 export const MAX_CHANGE_BYTES = 8 * 1024 * 1024;

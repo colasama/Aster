@@ -11,7 +11,6 @@ import { evaluateAnimatable } from "../../core/animation/timeline";
 import { getProperty, type Operation } from "../../core/editing/operations";
 import { propertyValueOperationAtTime } from "../../core/editing/property-edit-operation";
 import { createDefaultEvaluatedCamera } from "../../core/scene/camera-settings";
-import { evaluateWorldTransform, visibleLayersAtTime } from "../../core/scene/scene-evaluation";
 import {
   type Composition,
   createId,
@@ -32,12 +31,14 @@ import {
   worldPositionToLayerPosition,
 } from "../../viewport/transform-3d-interaction";
 import { ViewportPreviewCoalescer } from "../../viewport/transform-interaction";
+import { selectedMembers, type ViewportScene } from "./viewport-geometry";
 
 interface Viewport3dTransformControlsProps {
   readonly composition: Composition;
   readonly dispatch: Dispatch<EditorAction>;
   readonly project: Project;
   readonly selection: readonly string[];
+  readonly scene?: ViewportScene;
   readonly space: TransformSpace3d;
   readonly time: number;
   readonly zoom: number;
@@ -46,6 +47,7 @@ interface Viewport3dTransformControlsProps {
 interface ControlMember3d {
   readonly layer: Layer;
   readonly world: EvaluatedTransform;
+  readonly parentWorld?: EvaluatedTransform;
 }
 
 interface TransformGesture3d {
@@ -67,6 +69,7 @@ export function Viewport3dTransformControls({
   dispatch,
   project,
   selection,
+  scene,
   space,
   time,
   zoom,
@@ -82,15 +85,18 @@ export function Viewport3dTransformControls({
     [composition, time],
   );
   const members = useMemo(
-    () => buildControlMembers3d(composition, selection, time),
-    [composition, selection, time],
+    () => selectedMembers(composition, selection, time, true, scene),
+    [composition, selection, time, scene],
   );
   const editable = useMemo(() => topLevelEditableMembers3d(members), [members]);
   const projected = useMemo(
     () =>
       members.flatMap((member) => {
         const bounds = projectLayerBounds3d(member.layer, member.world, composition, camera);
-        return bounds ? [{ ...member, bounds }] : [];
+        if (!bounds) return [];
+        if (member.geometry && member.layer.kind !== "mesh")
+          return [{ ...member, bounds: { ...bounds, outline: member.geometry.corners } }];
+        return [{ ...member, bounds }];
       }),
     [camera, composition, members],
   );
@@ -123,6 +129,7 @@ export function Viewport3dTransformControls({
           ],
           composition,
           time,
+          member.parentWorld,
         );
         return POSITION_PATHS.flatMap((path, axis): Operation[] => {
           const property = getProperty(member.layer, path);
@@ -323,28 +330,6 @@ export function Viewport3dTransformControls({
       {editable.length === 0 ? <title>{t("viewport.selectionLocked")}</title> : null}
     </svg>
   );
-}
-
-function buildControlMembers3d(
-  composition: Composition,
-  selection: readonly string[],
-  time: number,
-): ControlMember3d[] {
-  const visible = new Set(visibleLayersAtTime(composition, time).map((layer) => layer.id));
-  const selectionOrder = new Map(selection.map((id, index) => [id, index]));
-  return composition.layers
-    .filter(
-      (layer) =>
-        selectionOrder.has(layer.id) &&
-        visible.has(layer.id) &&
-        layer.threeDimensional &&
-        layer.kind !== "audio" &&
-        layer.kind !== "camera" &&
-        layer.kind !== "light" &&
-        layer.kind !== "adjustment",
-    )
-    .sort((left, right) => (selectionOrder.get(left.id) ?? 0) - (selectionOrder.get(right.id) ?? 0))
-    .map((layer) => ({ layer, world: evaluateWorldTransform(layer, composition, time) }));
 }
 
 function topLevelEditableMembers3d(members: readonly ControlMember3d[]): ControlMember3d[] {
