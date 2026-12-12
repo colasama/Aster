@@ -1,5 +1,12 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { NativeTextCaretLayout } from "../src/core/rendering/native-text-caret.js";
+import {
+  MAX_CHANGE_BYTES,
+  type SceneObservation,
+  type SceneQuery,
+  type SceneUpdate,
+} from "../src/core/rendering/scene-protocol.js";
 import { MacosPreviewSurface } from "./macos-preview-surface.js";
 import {
   MAX_CAPTURE_BYTES,
@@ -45,6 +52,8 @@ export interface NativePreviewFrame {
 }
 export type NativePreviewReply =
   | NativePreviewReady
+  | { type: "resync"; generation: number; reason: string }
+  | ({ type: "geometry" } & SceneObservation)
   | {
       type: "capture";
       generation: number;
@@ -64,7 +73,7 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** Binary payloads are confined to explicit captures and Linux frame delivery. */
+/** One serialized control lane with length-delimited changes and explicit image transfers. */
 export class NativePreviewClient {
   readonly ready: Promise<NativePreviewReady>;
   readonly #child: ChildProcessWithoutNullStreams;
@@ -101,6 +110,8 @@ export class NativePreviewClient {
       [
         ...options.args,
         ...(this.#readback ? ["--preview-readback"] : []),
+        "--max-control-bytes",
+        "65536",
         "--consumer-pid",
         String(process.pid),
         ...(this.#macos ? ["--mach-service", this.#macos.service] : []),
@@ -216,6 +227,106 @@ export class NativePreviewClient {
       } catch (error) {
         throw this.#fail(error);
       }
+    });
+  }
+
+  applyChanges(input: SceneUpdate): Promise<NativePreviewReady | null> {
+    return this.#enqueue(async () => {
+      await this.ready;
+      const previous = this.current;
+      const source = previous.source;
+      if (source.kind !== "project" || this.#leases.size)
+        throw new Error("Preview cannot accept changes now");
+      if (input?.generation !== previous.generation || input.baseRevision !== source.revision)
+        return null;
+      const generation = previous.generation + 1;
+      if (
+        !Number.isSafeInteger(generation) ||
+        !Number.isSafeInteger(input.revision) ||
+        input.revision < 0 ||
+        typeof input.payload !== "string" ||
+        !input.payload ||
+        input.payload.length > MAX_CHANGE_BYTES
+      )
+        throw new Error("Invalid preview change address or payload");
+      const payload = Buffer.from(input.payload);
+      if (payload.length > MAX_CHANGE_BYTES) return null;
+      const reply = await this.#exchange(
+        {
+          type: "apply_changes",
+          generation,
+          base_generation: previous.generation,
+          base_revision: source.revision,
+          revision: input.revision,
+          bytes: payload.length,
+        },
+        payload,
+      );
+      if (reply.type === "resync" && reply.generation === previous.generation) return null;
+      const expected = createHash("sha256")
+        .update(source.runtime_sha256)
+        .update(payload)
+        .digest("hex");
+      if (
+        reply.type !== "ready" ||
+        reply.source?.kind !== "project" ||
+        reply.source.runtime_sha256 !== expected ||
+        reply.source.authored_sha256 !== source.authored_sha256 ||
+        reply.source.scope !== source.scope ||
+        reply.source.composition_id !== source.composition_id ||
+        reply.source.revision !== input.revision ||
+        previous.width !== reply.width ||
+        previous.height !== reply.height
+      )
+        throw this.#fail(new Error("Native preview change identity differs"));
+      try {
+        return this.#acceptReady(reply, generation);
+      } catch (error) {
+        throw this.#fail(error);
+      }
+    });
+  }
+
+  query(input: SceneQuery): Promise<SceneObservation | null> {
+    return this.#enqueue(async () => {
+      await this.ready;
+      const ready = this.current;
+      const source = ready.source;
+      if (source.kind !== "project" || input?.generation !== ready.generation) return null;
+      const { ids, time, compositionId = source.composition_id } = input;
+      if (
+        !Number.isFinite(time) ||
+        !Array.isArray(ids) ||
+        ids.length > 64 ||
+        ![compositionId, ...ids].every(
+          (id) => typeof id === "string" && id.length > 0 && id.length <= 4096,
+        )
+      )
+        throw new Error("Invalid native scene query");
+      const command = {
+        type: "query" as const,
+        generation: ready.generation,
+        time,
+        query: ids,
+        composition_id: compositionId,
+      };
+      if (Buffer.byteLength(JSON.stringify(command)) > 60 * 1024)
+        throw new Error("Oversized native scene query");
+      const result = await this.#exchange(command);
+      if (result.type === "resync" && result.generation === ready.generation) return null;
+      if (
+        result.type !== "geometry" ||
+        result.generation !== ready.generation ||
+        result.revision !== source.revision ||
+        result.composition_id !== compositionId ||
+        result.time !== time ||
+        !Array.isArray(result.visibleLayerIds) ||
+        !Array.isArray(result.geometry) ||
+        result.geometry.length > ids.length ||
+        !result.geometry.every((item) => ids.includes(item.id))
+      )
+        throw this.#fail(new Error("Invalid native scene response"));
+      return result;
     });
   }
 
@@ -379,7 +490,17 @@ export class NativePreviewClient {
       | { type: "release"; sequence: number }
       | { type: "capture"; generation: number; time: number; format: "png" | "rgba" }
       | { type: "font_generation" }
+      | {
+          type: "apply_changes";
+          generation: number;
+          base_generation: number;
+          base_revision: number;
+          revision: number;
+          bytes: number;
+        }
+      | { type: "query"; generation: number; time: number; query: string[]; composition_id: string }
       | { type: "shutdown" },
+    payload?: Buffer,
   ): Promise<Reply> {
     if (this.#failure) return Promise.reject(this.#failure);
     const readback =
@@ -393,10 +514,17 @@ export class NativePreviewClient {
               bytes: this.current.width * this.current.height * 4,
             }
           : undefined;
-    const reply = this.#receive(command.type === "replace", readback);
+    const reply = this.#receive(
+      command.type === "replace" || command.type === "apply_changes" || command.type === "query",
+      readback,
+    );
     this.#child.stdin.write(`${JSON.stringify(command)}\n`, (error) => {
       if (error) this.#fail(error);
     });
+    if (payload)
+      this.#child.stdin.write(payload, (error) => {
+        if (error) this.#fail(error);
+      });
     return reply;
   }
 

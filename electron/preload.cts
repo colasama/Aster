@@ -86,6 +86,10 @@ contextBridge.exposeInMainWorld(
       open: (snapshot: unknown) => ipcRenderer.invoke("aster:native-preview-open", snapshot),
       replace: (id: string, snapshot: unknown) =>
         ipcRenderer.invoke("aster:native-preview-replace", id, snapshot),
+      applyChanges: (id: string, update: unknown) =>
+        ipcRenderer.invoke("aster:native-preview-changes", id, update),
+      query: (id: string, query: unknown) =>
+        ipcRenderer.invoke("aster:native-preview-query", id, query),
       present: presentNativeFrame,
       capture: (id: string, generation: number, time: number, format: "png" | "rgba") =>
         ipcRenderer.invoke("aster:native-preview-capture", id, generation, time, format),

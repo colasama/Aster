@@ -7,6 +7,7 @@ import type {
   NativePreviewDescriptor,
   NativePreviewSnapshot,
 } from "../src/core/rendering/native-preview-protocol.js";
+import type { SceneQuery, SceneUpdate } from "../src/core/rendering/scene-protocol.js";
 import { invalidateFontInventory } from "./font-access.js";
 import { NativePreviewBroker } from "./native-preview-broker.js";
 import { NativePreviewClient } from "./native-preview-client.js";
@@ -77,6 +78,12 @@ export class NativePreviewHost {
         throw error;
       }
     });
+    ipcMain.handle("aster:native-preview-changes", (event, id: unknown, value: SceneUpdate) =>
+      this.#owned(event, id).applyChanges(value),
+    );
+    ipcMain.handle("aster:native-preview-query", (event, id: unknown, value: SceneQuery) =>
+      this.#owned(event, id).query(value),
+    );
     ipcMain.handle("aster:native-preview-replace", (event, id: unknown, value: unknown) =>
       this.#owned(event, id).replace(parsePreviewSnapshot(value)),
     );
@@ -204,7 +211,9 @@ class PreviewHostSession {
         this.#client = undefined;
       }
       this.#budget = snapshot.memoryBudgetMb;
-      if (++this.#index > 65536) throw new Error("Preview snapshot generation exhausted");
+      // File names and the wire generation have independent lifetimes. Only two
+      // files of each kind are live, so a healthy long edit requires no restart.
+      this.#index++;
       const address = await preparePreviewSnapshot({
         directory: this.#directory,
         index: this.#index,
@@ -258,6 +267,23 @@ class PreviewHostSession {
       if (previous) await Promise.all([unlink(previous.project), unlink(previous.request)]);
       return { ...ready, source: ready.source };
     });
+  }
+
+  applyChanges(update: SceneUpdate): Promise<NativePreviewDescriptor | null> {
+    return this.#exclusive(async () => {
+      if (!this.#client) throw new Error("Preview is not ready");
+      // present resolves only when all texture leases have drained.
+      const next = await this.#client.applyChanges(update);
+      if (!next) return null;
+      if (next.source.kind !== "project") throw new Error("Unexpected preview change source");
+      return { ...next, source: next.source };
+    });
+  }
+
+  query(query: SceneQuery) {
+    // No new texture is acquired. The client rejects a changed generation at dequeue.
+    if (this.#closed || !this.#client) throw new Error("Preview is not ready");
+    return this.#client.query(query);
   }
 
   capture(generation: number, time: number, format: "png" | "rgba") {

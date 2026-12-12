@@ -2,6 +2,8 @@ import type { AntiAliasingMode } from "./anti-aliasing.js";
 import type { NativeTextCaretLayout } from "./native-text-caret.js";
 import type { RenderSnapshotIdentity } from "./render-snapshot.js";
 
+import type { SceneObservation, SceneQuery, SceneUpdate } from "./scene-protocol.js";
+
 export interface NativePreviewSnapshot extends RenderSnapshotIdentity {
   projectDocument: string;
   compositionId: string;
@@ -37,6 +39,8 @@ export interface DesktopNativePreview {
   available(): Promise<boolean>;
   open(snapshot: NativePreviewSnapshot): Promise<{ id: string; ready: NativePreviewDescriptor }>;
   replace(id: string, snapshot: NativePreviewSnapshot): Promise<NativePreviewDescriptor>;
+  applyChanges(id: string, update: SceneUpdate): Promise<NativePreviewDescriptor | null>;
+  query(id: string, query: SceneQuery): Promise<SceneObservation | null>;
   present(
     id: string,
     time: number,
