@@ -19,6 +19,9 @@ use std::{
 pub(crate) struct ExportProjectArgs {
     #[arg(long)]
     project: PathBuf,
+    /// Require and validate the frozen render manifest before starting the output transaction.
+    #[arg(long)]
+    frozen: bool,
     #[arg(long)]
     composition: String,
     #[arg(long)]
@@ -200,6 +203,23 @@ impl ExportProjectArgs {
             return Err("plugin count exceeds export limit".into());
         }
         let document = NativeProjectDocument::open(&self.project, self.runtime.project.clone())?;
+        if self.frozen {
+            use aster_render_project::RenderManifest;
+            let manifest: RenderManifest = serde_json::from_slice(&IrArgs::read_bounded(
+                &self.project.join("render-manifest.json"),
+                &DecodeLimits::default(),
+            )?)?;
+            let locale = configuration
+                .settings
+                .as_ref()
+                .map_or("en-US", |s| s.resources.locale.as_str());
+            manifest.verify(&RenderManifest::capture(
+                &document,
+                &self.composition,
+                locale,
+                &configuration.plugins,
+            )?)?;
+        }
         let schedule = document.export_schedule(ProjectExportSettings {
             format: self.format,
             composition: self.composition,

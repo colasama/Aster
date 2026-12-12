@@ -23,6 +23,8 @@ mod generators;
 mod gpu;
 mod imported_raster;
 mod installed_generators;
+mod manifest;
+pub use manifest::RenderManifest;
 mod materials;
 mod raster_frame;
 mod raster_manifest;

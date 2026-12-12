@@ -36,7 +36,7 @@ pub struct TextCapability {
     pub fonts: Vec<TextFontEvidence>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq)]
 pub struct TextFontEvidence {
     pub family: String,
     pub face: FontFaceId,

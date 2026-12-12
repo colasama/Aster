@@ -6,6 +6,7 @@ mod export_image_receipts;
 mod export_images;
 mod export_project;
 mod export_witness;
+mod freeze;
 mod ir;
 mod native_stills;
 mod native_textures;
@@ -52,6 +53,8 @@ enum Command {
     #[cfg(windows)]
     #[command(hide = true)]
     PreviewHandleGuard(preview_guard::PreviewGuardArgs),
+    /// Record a portable manifest for an already materialized native project.
+    Freeze(Box<freeze::FreezeArgs>),
     /// Export native project frames as PNG images or hardware-encoded MP4 with optional audio.
     Export(Box<export_project::ExportProjectArgs>),
     /// Render a bounded sequence of measured samples or a labeled PNG contact sheet.
@@ -95,6 +98,7 @@ impl Cli {
         match self.command {
             #[cfg(windows)]
             Command::PreviewHandleGuard(arguments) => arguments.run(),
+            Command::Freeze(arguments) => arguments.run(),
             Command::Export(arguments) => arguments.run(),
             Command::Sample(arguments) => arguments.run(),
             Command::Compare(arguments) => arguments.run(),
