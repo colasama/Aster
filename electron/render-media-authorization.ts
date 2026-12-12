@@ -1,48 +1,36 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { chmod, mkdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { MediaBytesIdentity } from "../src/importers/media-import-identity.js";
 import { admittedPath, renderPathKey } from "./render-queue-paths.js";
 
 interface AuthorizationOptions {
   allowedAssets: Map<string, string>;
-  /** Job-owned directory. When present, every linked locator is copied here before enqueue. */
-  snapshotDirectory?: string;
-  /** Launch-time root constraint. Persisted manifests may not reauthorize arbitrary local roots. */
-  expectedSnapshotDirectory?: string;
-}
-
-interface RenderMediaLocatorRecord extends Record<string, unknown> {
-  kind: unknown;
+  snapshotDirectory: string;
 }
 
 interface LocatedRenderMedia {
-  locator: RenderMediaLocatorRecord;
+  locator: Record<string, unknown>;
   contentIdentity?: string;
   expectedFile?: { size: number; lastModified: number };
-  allowDerivedIdentity?: boolean;
   rewriteContentIdentity?: (identity: string) => void;
 }
 
-export interface AuthorizedRenderMediaPath {
+interface AuthorizedRenderMediaPath {
   key: string;
   path: string;
   wasAuthorized: boolean;
 }
 
-/**
- * Validates renderer-provided paths and, in production, replaces them with content-addressed files
- * inside the job-owned snapshot directory. The fallback without a snapshot directory exists for
- * migration diagnostics only and keeps external session locators non-durable.
- */
+/** Replace authorized links with content-addressed files in the job-owned directory. */
 export async function prepareRenderMediaSnapshotForEnqueue(
   snapshot: string,
-  options: AuthorizationOptions,
+  { allowedAssets, snapshotDirectory }: AuthorizationOptions,
 ): Promise<string> {
   const manifest = parseManifest(snapshot);
-  const capturedByIdentity = new Map<string, string>();
-  if (options.snapshotDirectory) await mkdir(options.snapshotDirectory, { recursive: true });
+  const capturedByIdentity = new Map<string, { path: string; identity: string }>();
   for (const located of collectLocators(manifest)) {
     const locator = located.locator;
     if (locator.kind === "inline") continue;
@@ -51,7 +39,7 @@ export async function prepareRenderMediaSnapshotForEnqueue(
       throw new Error(
         "Render media locator must be inline or use the authorized local asset scheme",
       );
-    const allowedPath = options.allowedAssets.get(renderPathKey(requestedPath));
+    const allowedPath = allowedAssets.get(renderPathKey(requestedPath));
     if (!allowedPath)
       throw new Error(`Render media asset is not authorized for this session: ${requestedPath}`);
     if (locator.kind !== "session" && locator.kind !== "bundle")
@@ -59,48 +47,33 @@ export async function prepareRenderMediaSnapshotForEnqueue(
     if (locator.kind === "bundle") {
       if (typeof locator.relativePath !== "string")
         throw new Error("Render media bundle-relative path is invalid");
-      // Validate renderer-provided bundle hints before replacing them with the job-owned snapshot.
-      const bundleRoot = deriveBundleRoot(allowedPath, locator.relativePath);
-      if (!options.snapshotDirectory) {
-        await verifyLocatedFile(allowedPath, located);
-        locator.root = bundleRoot;
-        locator.url = localAssetUrl(allowedPath);
-        continue;
-      }
-    }
-    if (!options.snapshotDirectory) {
-      await verifyLocatedFile(allowedPath, located);
-      continue;
+      validateBundlePath(allowedPath, locator.relativePath);
     }
     await verifyLocatedMetadata(allowedPath, located.expectedFile);
     const declaredIdentity = located.contentIdentity?.toLowerCase();
-    const cryptographicIdentity = isSha256Identity(declaredIdentity) ? declaredIdentity : undefined;
-    if (!cryptographicIdentity && !located.allowDerivedIdentity)
+    const extension = safeExtension(allowedPath);
+    const captureKey = isSha256Identity(declaredIdentity)
+      ? declaredIdentity + extension
+      : undefined;
+    if (!captureKey && !located.rewriteContentIdentity)
       throw new Error(
         `Render media asset has no cryptographically recoverable identity: ${allowedPath}`,
       );
-    const captureKey = cryptographicIdentity
-      ? `${cryptographicIdentity}:${safeExtension(allowedPath)}`
-      : undefined;
-    let capturedPath = captureKey ? capturedByIdentity.get(captureKey) : undefined;
-    let capturedIdentity = cryptographicIdentity;
-    if (!capturedPath) {
-      const captured = await captureVerifiedFile(
+    let captured = captureKey ? capturedByIdentity.get(captureKey) : undefined;
+    if (!captured) {
+      captured = await captureVerifiedFile(
         allowedPath,
-        options.snapshotDirectory,
+        snapshotDirectory,
         declaredIdentity,
+        extension,
       );
-      capturedPath = captured.path;
-      capturedIdentity = captured.identity;
-      capturedByIdentity.set(`${captured.identity}:${safeExtension(allowedPath)}`, captured.path);
+      capturedByIdentity.set(captured.identity + extension, captured);
     }
-    if (!capturedIdentity)
-      throw new Error(`Render media snapshot identity is unavailable: ${allowedPath}`);
-    located.rewriteContentIdentity?.(capturedIdentity);
+    located.rewriteContentIdentity?.(captured.identity);
     locator.kind = "bundle";
-    locator.root = resolve(options.snapshotDirectory);
-    locator.relativePath = relative(options.snapshotDirectory, capturedPath).replaceAll("\\", "/");
-    locator.url = localAssetUrl(capturedPath);
+    locator.root = resolve(snapshotDirectory);
+    locator.relativePath = relative(snapshotDirectory, captured.path).replaceAll("\\", "/");
+    locator.url = localAssetUrl(captured.path);
   }
   return JSON.stringify(manifest);
 }
@@ -108,50 +81,33 @@ export async function prepareRenderMediaSnapshotForEnqueue(
 /** Reauthorizes verified bundle-relative assets and rejects expired external session grants. */
 export async function authorizeRenderMediaSnapshotForLaunch(
   snapshot: string,
-  options: AuthorizationOptions,
+  { allowedAssets, snapshotDirectory }: AuthorizationOptions,
 ): Promise<AuthorizedRenderMediaPath[]> {
   const manifest = parseManifest(snapshot);
-  const identityCache = new Map<string, Promise<string>>();
+  const identityCache = new Map<string, string>();
   const verifiedPaths = new Map<string, string>();
   for (const located of collectLocators(manifest)) {
     const locator = located.locator;
     if (locator.kind === "inline") continue;
-    if (locator.kind === "session") {
-      if (options.expectedSnapshotDirectory)
-        throw new Error("Render media queued job contains an unowned session locator");
-      const requestedPath = localAssetPath(locator.url);
-      if (!requestedPath || !options.allowedAssets.has(renderPathKey(requestedPath)))
-        throw new Error("Render media session authorization expired; relink the missing source");
-      await verifyLocatedFile(requestedPath, located, identityCache);
-      verifiedPaths.set(renderPathKey(requestedPath), admittedPath(requestedPath));
-      continue;
-    }
+    if (locator.kind === "session")
+      throw new Error("Render media queued job contains an unowned session locator");
     if (
       locator.kind !== "bundle" ||
       typeof locator.root !== "string" ||
       typeof locator.relativePath !== "string"
     )
       throw new Error("Render media bundle authorization is incomplete");
-    if (
-      options.expectedSnapshotDirectory &&
-      renderPathKey(locator.root) !== renderPathKey(options.expectedSnapshotDirectory)
-    )
+    if (renderPathKey(locator.root) !== renderPathKey(snapshotDirectory))
       throw new Error("Render media bundle root does not belong to this queued job");
     const target = containedBundleAsset(locator.root, locator.relativePath);
-    await verifyLocatedFile(
-      target,
-      located,
-      identityCache,
-      options.expectedSnapshotDirectory === undefined,
-    );
-    locator.url = localAssetUrl(target);
+    await verifyLocatedFile(target, located.contentIdentity, identityCache);
     verifiedPaths.set(renderPathKey(target), admittedPath(target));
   }
   // Commit grants only after every locator verifies. A later invalid entry must not leave the first
   // asset reachable through the application protocol.
   return [...verifiedPaths].map(([key, path]) => {
-    const wasAuthorized = options.allowedAssets.has(key);
-    options.allowedAssets.set(key, path);
+    const wasAuthorized = allowedAssets.has(key);
+    allowedAssets.set(key, path);
     return { key, path, wasAuthorized };
   });
 }
@@ -165,7 +121,7 @@ function collectLocators(manifest: Record<string, unknown>): LocatedRenderMedia[
     if (entry.kind === "locator") {
       if (!isRecord(entry.locator)) throw new Error("Render media source locator is invalid");
       result.push({
-        locator: entry.locator as RenderMediaLocatorRecord,
+        locator: entry.locator,
         ...(typeof entry.contentIdentity === "string"
           ? { contentIdentity: entry.contentIdentity }
           : {}),
@@ -180,12 +136,11 @@ function collectLocators(manifest: Record<string, unknown>): LocatedRenderMedia[
         throw new Error("Render media image sequence frame is invalid");
       const file = frame.file;
       result.push({
-        locator: file.locator as RenderMediaLocatorRecord,
+        locator: frame.file.locator,
         ...(typeof file.byteIdentity === "string" ? { contentIdentity: file.byteIdentity } : {}),
         ...(typeof file.size === "number" && typeof file.lastModified === "number"
           ? { expectedFile: { size: file.size, lastModified: file.lastModified } }
           : {}),
-        allowDerivedIdentity: true,
         rewriteContentIdentity: (identity) => {
           file.byteIdentity = identity;
         },
@@ -199,39 +154,23 @@ async function captureVerifiedFile(
   sourcePath: string,
   snapshotDirectory: string,
   declaredIdentity: string | undefined,
+  extension: string,
 ): Promise<{ path: string; identity: string }> {
-  const metadata = await stat(sourcePath).catch(() => undefined);
-  if (!metadata?.isFile()) throw new Error(`Render media asset is missing: ${sourcePath}`);
-  const extension = safeExtension(sourcePath);
   const temporary = join(snapshotDirectory, `.${randomUUID()}.tmp`);
   const hash = createHash("sha256");
-  const computeFnv = declaredIdentity?.startsWith("fnv64:") === true;
-  let fnvLeft = 0x811c9dc5;
-  let fnvRight = 0x9e3779b9;
-  let byteLength = 0;
+  const fnv = declaredIdentity?.startsWith("fnv64:") ? new MediaBytesIdentity() : undefined;
   try {
     const reader = createReadStream(sourcePath);
     reader.on("data", (chunk: Buffer) => {
       hash.update(chunk);
-      if (computeFnv) {
-        byteLength += chunk.byteLength;
-        for (const byte of chunk) {
-          fnvLeft = Math.imul(fnvLeft ^ byte, 0x01000193);
-          fnvRight = Math.imul(fnvRight ^ byte, 0x85ebca6b);
-        }
-      }
+      fnv?.update(chunk);
     });
     await pipeline(reader, createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
     const capturedIdentity = `sha256:${hash.digest("hex")}`;
-    const capturedFnvIdentity = computeFnv
-      ? `fnv64:${(fnvLeft >>> 0).toString(16).padStart(8, "0")}${(fnvRight >>> 0)
-          .toString(16)
-          .padStart(8, "0")}:${byteLength}`
-      : undefined;
     if (
       declaredIdentity &&
       declaredIdentity !== capturedIdentity &&
-      declaredIdentity !== capturedFnvIdentity
+      declaredIdentity !== fnv?.digest()
     )
       throw new Error(`Render media content identity mismatch: ${sourcePath}`);
     const destination = containedBundleAsset(
@@ -293,7 +232,7 @@ function localAssetUrl(path: string): string {
   return `aster-asset://local/${encodeURIComponent(resolve(path))}`;
 }
 
-function deriveBundleRoot(assetPath: string, relativePath: string): string {
+function validateBundlePath(assetPath: string, relativePath: string): void {
   if (!relativePath || relativePath.length > 4_096 || isAbsolute(relativePath))
     throw new Error("Render media bundle-relative path is invalid");
   const normalizedParts = relativePath.split(/[\\/]+/).filter(Boolean);
@@ -304,7 +243,6 @@ function deriveBundleRoot(assetPath: string, relativePath: string): string {
   const contained = containedBundleAsset(root, relativePath);
   if (renderPathKey(contained) !== renderPathKey(assetPath))
     throw new Error("Render media bundle-relative path does not match the authorized asset");
-  return root;
 }
 
 function containedBundleAsset(rootValue: string, relativePath: string): string {
@@ -320,26 +258,25 @@ function containedBundleAsset(rootValue: string, relativePath: string): string {
 
 async function verifyLocatedFile(
   path: string,
-  located: LocatedRenderMedia,
-  identityCache = new Map<string, Promise<string>>(),
-  verifyMetadata = true,
+  contentIdentity: string | undefined,
+  identityCache: Map<string, string>,
 ): Promise<void> {
-  await verifyLocatedMetadata(path, verifyMetadata ? located.expectedFile : undefined);
-  if (!located.contentIdentity) return;
-  if (!isSha256Identity(located.contentIdentity))
+  await verifyLocatedMetadata(path);
+  if (!contentIdentity) return;
+  if (!isSha256Identity(contentIdentity))
     throw new Error(`Render media bundle identity is not cryptographically recoverable: ${path}`);
   let digest = identityCache.get(path);
   if (!digest) {
-    digest = sha256File(path);
+    digest = await sha256File(path);
     identityCache.set(path, digest);
   }
-  if ((await digest).toLowerCase() !== located.contentIdentity.toLowerCase())
+  if (digest !== contentIdentity.toLowerCase())
     throw new Error(`Render media content identity mismatch: ${path}`);
 }
 
 async function verifyLocatedMetadata(
   path: string,
-  expectedFile: LocatedRenderMedia["expectedFile"],
+  expectedFile?: LocatedRenderMedia["expectedFile"],
 ): Promise<void> {
   let metadata: Awaited<ReturnType<typeof stat>>;
   try {
@@ -357,14 +294,10 @@ async function verifyLocatedMetadata(
   }
 }
 
-function sha256File(path: string): Promise<string> {
-  return new Promise((resolveHash, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(path);
-    stream.on("error", reject);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolveHash(`sha256:${hash.digest("hex")}`));
-  });
+async function sha256File(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return `sha256:${hash.digest("hex")}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

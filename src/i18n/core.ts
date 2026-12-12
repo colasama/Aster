@@ -96,7 +96,3 @@ export function createTranslator(locale: Locale): Translate {
   return ((key: MessageKey, values?: Readonly<Record<string, InterpolationValue>>) =>
     formatMessage(catalog[key], values)) as Translate;
 }
-
-export function extractPlaceholders(template: string): string[] {
-  return [...template.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map((match) => match[1]).sort();
-}

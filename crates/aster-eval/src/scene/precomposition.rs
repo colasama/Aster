@@ -88,7 +88,6 @@ impl SceneProject {
         text: Option<(&TextLayouts, &str)>,
     ) -> Result<PrecompositionSources, EvaluationError> {
         if request.revision > 9_007_199_254_740_991
-            || !request.render_scale.is_finite()
             || !(1.0..=4.0).contains(&request.render_scale)
             || request.max_texture_dimension == 0
             || request.max_texture_dimension > 16384

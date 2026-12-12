@@ -7,9 +7,8 @@ import {
   evaluateTextAnimatorStack,
   segmentTextLayoutUnits,
 } from "../animation/text-animator-stack";
-import { evaluateEffectParameter } from "../animation/timeline";
+import { evaluateAnimatable, evaluateEffectParameter } from "../animation/timeline";
 import { createLayerForComposition } from "../layers/layer-factory";
-import { flattenShapeGraph } from "../layers/shape-graph";
 import { createParticleLayerForComposition } from "../scene/bundled-particle";
 import { evaluateCameraSettings } from "../scene/camera-settings";
 import { type FlattenedSceneLayer, flattenSceneLayers } from "../scene/scene-evaluation";
@@ -129,7 +128,10 @@ function appearance(scene: FlattenedSceneLayer) {
     path:
       layer.shape &&
       evaluateShapePath(layer.shape, time, layer.expressions?.["shape.morphProgress"]),
-    graph: layer.shapeGraph && flattenShapeGraph(layer.shapeGraph, time),
+    graph: layer.shapeGraph?.groups.map(({ transform }) => ({
+      x: evaluateAnimatable(transform.position[0], time),
+      rotation: evaluateAnimatable(transform.rotation, time),
+    })),
     camera:
       layer.camera &&
       evaluateCameraSettings(layer.camera, scene.transform, time, composition.width),

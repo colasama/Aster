@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 import { createBlankProject } from "../core/project/project";
 import {
   appendRenderSequenceName,
-  createRenderQueueJob,
+  createRenderQueueJobAsync,
   isValidSequencePattern,
 } from "./render-job-builder";
 
 describe("render job builder", () => {
-  it("captures an immutable rational-frame work area", () => {
+  it("captures an immutable rational-frame work area", async () => {
     const project = createBlankProject();
     const composition = project.compositions[0];
     composition.frameRate = { numerator: 30_000, denominator: 1_001 };
     composition.duration = 10;
     composition.workArea = { start: 1.001, end: 4.004 };
-    const job = createRenderQueueJob({
+    const job = await createRenderQueueJobAsync({
       composition,
       project,
       projectRevision: 9,

@@ -1,5 +1,5 @@
 // Usage: pnpm test:golden [--only id,id] [--cli path] [--update]
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -18,20 +18,16 @@ import {
   frameSettings,
   goldenRoot,
   mediaArgs,
-  root,
   selectCases,
 } from "./golden-cases.mjs";
-import { nativeReleaseBuild } from "./native-build.mjs";
+import { buildNative } from "./native-build.mjs";
 
 const { values } = parseArgs({
   options: { update: { type: "boolean" }, only: { type: "string" }, cli: { type: "string" } },
 });
 const cases = selectCases(values.only);
 const cli = values.cli ?? defaultCli;
-if (!values.cli) {
-  const { file, args } = nativeReleaseBuild("golden");
-  execFileSync(file, args, { cwd: root, stdio: "inherit" });
-}
+if (!values.cli) buildNative();
 
 const start = performance.now();
 const work = mkdtempSync(join(tmpdir(), "aster-golden-"));

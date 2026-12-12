@@ -1,6 +1,4 @@
 import type { CameraSettings } from "../types";
-
-export const CAMERA_FOCAL_LENGTH_PRESETS_MM = [15, 20, 24, 28, 35, 50, 80, 135, 200] as const;
 export const MILLIMETERS_TO_CAMERA_PIXELS = 72 / 25.4;
 export const DEFAULT_CAMERA_APERTURE_PIXELS = (50 / 5.6) * MILLIMETERS_TO_CAMERA_PIXELS;
 
@@ -71,8 +69,6 @@ export const DEFAULT_CAMERA_OPTICS: CameraOptics = Object.freeze({
   highlightSaturation: 100,
   renderQuality: 50,
 });
-
-const MIN_POSITIVE = 1e-4;
 
 /** Horizontal film-back projection. */
 export function lensFromFocalLength(
@@ -226,46 +222,6 @@ export function normalizeCameraOptics(
     ),
     renderQuality: bounded(value.renderQuality, 1, 100, DEFAULT_CAMERA_OPTICS.renderQuality),
   };
-}
-
-/** Signed 72-dpi pixel-domain circle of confusion; negative is the near field. */
-export function circleOfConfusionRadius(
-  optics: CameraOptics,
-  cameraDepth: number,
-  surfaceDepth: number,
-  compositionWidth: number,
-  renderWidth = compositionWidth,
-): number {
-  if (!optics.depthOfField || optics.projection === "orthographic") return 0;
-  const distance = Math.max(Math.abs(surfaceDepth - cameraDepth), MIN_POSITIVE);
-  const focusDistance = Math.max(optics.focusDistance, MIN_POSITIVE);
-  const signedFocusError = distance - focusDistance;
-  const defocusedDistance = Math.max(
-    Math.abs(signedFocusError) - Math.max(0, optics.focusAreaWidth) * 0.5,
-    0,
-  );
-  if (defocusedDistance === 0) return 0;
-  const aperturePixels = Math.max(optics.aperture, 0);
-  const focusScale = Math.max(optics.zoom, MIN_POSITIVE) / focusDistance;
-  const depthScale = defocusedDistance / distance;
-  const sideLevel = signedFocusError < 0 ? optics.nearBlurLevel : optics.farBlurLevel;
-  const resolutionScale =
-    bounded(renderWidth, 1, 32_768, compositionWidth) / bounded(compositionWidth, 1, 32_768, 1920);
-  const radius =
-    aperturePixels *
-    0.5 *
-    focusScale *
-    depthScale *
-    (optics.blurLevel / 100) *
-    (sideLevel / 100) *
-    resolutionScale;
-  const boundedRadius = Math.min(radius, 256 * resolutionScale);
-  return signedFocusError < 0 ? -boundedRadius : boundedRadius;
-}
-
-export function depthOfFieldSampleCount(renderQuality: number): number {
-  const quality = bounded(renderQuality, 1, 100, DEFAULT_CAMERA_OPTICS.renderQuality);
-  return Math.round(8 + (quality / 100) ** 2 * 56);
 }
 
 function normalizeIrisShape(value: CameraSettings["irisShape"] | undefined) {

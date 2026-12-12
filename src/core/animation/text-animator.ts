@@ -5,8 +5,6 @@ import {
 } from "./text-animator-groups";
 import type { TextAnimatorProperties } from "./text-animator-stack";
 
-export const MAX_ANIMATED_TEXT_CHARACTERS = 4096;
-
 export function createDefaultTextAnimator(enabled = false): TextAnimatorSettings {
   return { enabled, groups: [createDefaultTextAnimatorGroup(0)] };
 }
@@ -18,15 +16,6 @@ export function normalizeTextAnimatorSettings(
     enabled: Boolean(settings.enabled),
     groups: normalizeTextAnimatorGroups(Array.isArray(settings.groups) ? settings.groups : []),
   };
-}
-
-export function countAnimatedTextCharacters(text: string): number {
-  let count = 0;
-  for (const _segment of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
-    count += 1;
-    if (count >= MAX_ANIMATED_TEXT_CHARACTERS) break;
-  }
-  return count;
 }
 
 /** Returns a stable cache sample time, or undefined when a stack is fully time-invariant. */

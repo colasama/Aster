@@ -1,6 +1,4 @@
-import { EvaluationCache, type EvaluationCacheStatistics } from "../animation/evaluation-cache";
-import { evaluateAnimatable } from "../animation/timeline";
-import type { Animatable, BezierPath, EffectMask, Id, Layer } from "../types";
+import type { Animatable, BezierPath, Id } from "../types";
 
 export const SHAPE_GRAPH_LIMITS = {
   groups: 512,
@@ -11,8 +9,6 @@ export const SHAPE_GRAPH_LIMITS = {
   totalVertices: 65_536,
   depth: 64,
 } as const;
-
-export type ShapeMatrix = readonly [number, number, number, number, number, number];
 
 export interface ShapeGroupTransform {
   position: [Animatable, Animatable];
@@ -56,137 +52,6 @@ export interface ShapeGraph {
   paths: ShapePathResource[];
   groups: ShapeGroup[];
   rootGroupIds: Id[];
-}
-
-export interface FlattenedShapePath {
-  instanceId: Id;
-  pathId: Id;
-  /** Shared immutable-by-contract resource; masks and instances reuse this object. */
-  path: BezierPath;
-  matrix: ShapeMatrix;
-  opacity: number;
-}
-
-export interface ResolvedMaskPath {
-  effectId: Id;
-  pathId: Id;
-  /** The exact same resource object exposed by matching flattened shape instances. */
-  path: BezierPath;
-  opacity: number;
-  feather: number;
-  invert: boolean;
-}
-
-export interface EvaluatedShapeGraph {
-  shapes: readonly FlattenedShapePath[];
-  masks: readonly ResolvedMaskPath[];
-}
-
-export interface ShapeEvaluationCacheOptions {
-  capacity?: number;
-  maxBytes?: number;
-}
-
-const IDENTITY_MATRIX: ShapeMatrix = [1, 0, 0, 1, 0, 0];
-
-export class ShapeEvaluationCache {
-  readonly #cache: EvaluationCache<EvaluatedShapeGraph>;
-
-  constructor(options: ShapeEvaluationCacheOptions = {}) {
-    this.#cache = new EvaluationCache({
-      capacity: options.capacity ?? 64,
-      maxBytes: options.maxBytes ?? 16 * 1024 * 1024,
-      sizeOf: estimateEvaluationBytes,
-    });
-  }
-
-  evaluate(layer: Layer, time: number): EvaluatedShapeGraph {
-    const graph = layer.shapeGraph;
-    if (!graph) return { shapes: [], masks: [] };
-    validateShapeGraph(graph);
-    if (!Number.isFinite(time)) throw new Error("Shape graph evaluation time must be finite");
-    const key = { nodeId: graph.id, revision: graph.revision, time };
-    const cached = this.#cache.get(key);
-    if (cached) return cached;
-    const value = evaluateShapeGraph(layer, graph, time);
-    this.#cache.set(key, value);
-    return value;
-  }
-
-  invalidate(graphId: Id): number {
-    return this.#cache.invalidateNode(graphId);
-  }
-
-  statistics(): EvaluationCacheStatistics {
-    return this.#cache.statistics();
-  }
-}
-
-export function flattenShapeGraph(graph: ShapeGraph, time: number): readonly FlattenedShapePath[] {
-  validateShapeGraph(graph);
-  if (!Number.isFinite(time)) throw new Error("Shape graph evaluation time must be finite");
-  const groups = new Map(graph.groups.map((group) => [group.id, group]));
-  const paths = new Map(graph.paths.map((resource) => [resource.id, resource.path]));
-  const output: FlattenedShapePath[] = [];
-
-  const visit = (
-    groupId: Id,
-    parentMatrix: ShapeMatrix,
-    parentOpacity: number,
-    stack: ReadonlySet<Id>,
-    depth: number,
-  ): void => {
-    if (output.length >= SHAPE_GRAPH_LIMITS.instances || depth > SHAPE_GRAPH_LIMITS.depth) return;
-    if (stack.has(groupId)) return;
-    const group = groups.get(groupId);
-    if (!group?.visible) return;
-    const nextStack = new Set(stack).add(groupId);
-    const evaluated = evaluateTransform(group.transform, time);
-    const matrix = multiplyMatrix(parentMatrix, evaluated.matrix);
-    const opacity = parentOpacity * evaluated.opacity;
-    for (const child of group.children) {
-      if (output.length >= SHAPE_GRAPH_LIMITS.instances) break;
-      if (child.kind === "group") {
-        visit(child.groupId, matrix, opacity, nextStack, depth + 1);
-        continue;
-      }
-      if (!child.visible) continue;
-      const path = paths.get(child.pathId);
-      if (!path) continue;
-      const childTransform = child.transform
-        ? evaluateTransform(child.transform, time)
-        : { matrix: IDENTITY_MATRIX, opacity: 1 };
-      output.push({
-        instanceId: child.id,
-        pathId: child.pathId,
-        path,
-        matrix: multiplyMatrix(matrix, childTransform.matrix),
-        opacity: opacity * childTransform.opacity,
-      });
-    }
-  };
-
-  for (const rootId of graph.rootGroupIds) {
-    if (output.length >= SHAPE_GRAPH_LIMITS.instances) break;
-    visit(rootId, IDENTITY_MATRIX, 1, new Set(), 1);
-  }
-  return output;
-}
-
-export function resolveMaskPathReferences(
-  layer: Layer,
-  graph: ShapeGraph,
-): readonly ResolvedMaskPath[] {
-  const paths = new Map(graph.paths.map((resource) => [resource.id, resource.path]));
-  const output: ResolvedMaskPath[] = [];
-  for (const effect of layer.effects) {
-    const mask = effect.mask;
-    if (mask?.shape !== "path" || !mask.pathId) continue;
-    const path = paths.get(mask.pathId);
-    if (!path) continue;
-    output.push(maskReference(effect.id, mask, path));
-  }
-  return output;
 }
 
 export function validateShapeGraph(
@@ -254,60 +119,6 @@ export function validateShapeGraph(
     rootIds.add(id);
   }
   detectCycles(groupObjects, location);
-}
-
-function evaluateShapeGraph(layer: Layer, graph: ShapeGraph, time: number): EvaluatedShapeGraph {
-  return {
-    shapes: flattenShapeGraph(graph, time),
-    masks: resolveMaskPathReferences(layer, graph),
-  };
-}
-
-function evaluateTransform(
-  transform: ShapeGroupTransform,
-  time: number,
-): { matrix: ShapeMatrix; opacity: number } {
-  const x = evaluateAnimatable(transform.position[0], time);
-  const y = evaluateAnimatable(transform.position[1], time);
-  const scaleX = evaluateAnimatable(transform.scale[0], time) / 100;
-  const scaleY = evaluateAnimatable(transform.scale[1], time) / 100;
-  const radians = (evaluateAnimatable(transform.rotation, time) * Math.PI) / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  return {
-    matrix: [cosine * scaleX, sine * scaleX, -sine * scaleY, cosine * scaleY, x, y],
-    opacity: Math.max(0, Math.min(1, evaluateAnimatable(transform.opacity, time) / 100)),
-  };
-}
-
-function multiplyMatrix(left: ShapeMatrix, right: ShapeMatrix): ShapeMatrix {
-  return [
-    left[0] * right[0] + left[2] * right[1],
-    left[1] * right[0] + left[3] * right[1],
-    left[0] * right[2] + left[2] * right[3],
-    left[1] * right[2] + left[3] * right[3],
-    left[0] * right[4] + left[2] * right[5] + left[4],
-    left[1] * right[4] + left[3] * right[5] + left[5],
-  ];
-}
-
-function maskReference(effectId: Id, mask: EffectMask, path: BezierPath): ResolvedMaskPath {
-  return {
-    effectId,
-    pathId: mask.pathId as Id,
-    path,
-    opacity: finite(mask.opacity) ? Math.max(0, Math.min(1, mask.opacity / 100)) : 1,
-    feather: finite(mask.feather) ? Math.max(0, Math.min(1_000_000, mask.feather)) : 0,
-    invert: mask.invert,
-  };
-}
-
-function estimateEvaluationBytes(value: EvaluatedShapeGraph): number {
-  const uniquePaths = new Set(value.shapes.map((shape) => shape.path));
-  for (const mask of value.masks) uniquePaths.add(mask.path);
-  let bytes = value.shapes.length * 96 + value.masks.length * 64;
-  for (const path of uniquePaths) bytes += 16 + path.vertices.length * 48;
-  return bytes;
 }
 
 function detectCycles(groups: Map<string, Record<string, unknown>>, location: string): void {

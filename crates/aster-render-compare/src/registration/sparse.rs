@@ -80,30 +80,17 @@ impl PhaseCorrelation {
             taper_fraction: options.taper_fraction * 0.5,
             ..options.clone()
         };
-        let tapered = Self::measure_spectrum(reference, candidate, &sparse)?;
-        let Some(tapered_shift) = tapered.shift else {
+        let minimum_coherence = sparse.minimum_coherence;
+        let Some(mut report) = Self::verify_shift(reference, candidate, sparse)? else {
             return Ok(None);
         };
-        let untapered = RegistrationOptions {
-            taper_fraction: 0.0,
-            ..sparse
-        };
-        let mut report = Self::measure_spectrum(reference, candidate, &untapered)?;
-        let Some(shift) = report.shift else {
-            return Ok(None);
-        };
-        let disagreement = (tapered_shift.dx - shift.dx).hypot(tapered_shift.dy - shift.dy);
-        if disagreement > 2.0 / f64::from(options.upsample_factor) {
-            return Ok(None);
-        }
-        report.quality.support_shift_disagreement = Some(disagreement);
         report.quality.sparse_support = Some(SparseRegistrationSupport {
             reference: reference_support,
             candidate: candidate_support,
             maximum_fraction: options.maximum_sparse_fraction,
             minimum_pixels: options.minimum_sparse_pixels,
             minimum_support_rms: options.minimum_rms,
-            minimum_coherence: untapered.minimum_coherence,
+            minimum_coherence,
         });
         report.diagnostic = Some(
             "sparse local contrast with high-coherence tapered and untapered phase agreement"

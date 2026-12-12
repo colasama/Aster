@@ -2,7 +2,6 @@ import { logger } from "../core/logger";
 import {
   type GpuAdapterIdentity,
   type GpuMemorySnapshot,
-  isGpuMemoryBudget,
   matchGpuMemoryDevice,
 } from "../core/rendering/gpu-memory-policy";
 import { requestPreferredGpuAdapter } from "./gpu-preference";
@@ -60,25 +59,4 @@ async function readMemory(): Promise<GpuMemorySnapshot> {
     snapshot = { adapterKey: adapterKey(identity), detectedAt: Date.now() };
   }
   return snapshot;
-}
-
-export async function initialRendererGpuMemory(adapter: GpuAdapterIdentity) {
-  const [memory, preferences] = await Promise.all([
-    detectGpuMemory(adapter),
-    window.asterDesktop?.getPreferences?.().catch((error: unknown) => {
-      logger.warn("gpu_memory", "preferences_unavailable", undefined, error);
-      return undefined;
-    }),
-  ]);
-  let preference: unknown = preferences?.gpuMemoryBudgetMb;
-  if (preference === undefined) {
-    try {
-      preference = window.localStorage.getItem("aster.gpuMemoryBudgetMb");
-    } catch {
-      /* Storage may be unavailable in an isolated render host. */
-    }
-  }
-  const parsed =
-    typeof preference === "string" && preference !== "auto" ? Number(preference) : preference;
-  return { memory, preference: isGpuMemoryBudget(parsed) ? parsed : ("auto" as const) };
 }

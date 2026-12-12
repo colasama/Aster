@@ -51,7 +51,7 @@ rustfft = "=6.4.1"
 ryu-js = "=1.0.3"
 schemars = { version = "1.2.2", features = ["uuid1"] }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = { version = "1.0.149", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = "0.10.9"
 skrifa = { version = "=0.48.0", default-features = false, features = ["std"] }
 thiserror = "2.0.20"
@@ -60,7 +60,7 @@ toml = "1.1.4"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }
 uuid = { version = "1.24.1", features = ["serde", "v4"] }
-zip = { version = "=9.0.4", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 wgpu = "30.0.0"
 
 [profile.release]

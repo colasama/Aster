@@ -12,21 +12,18 @@ gate, then builds the platform bundles in parallel:
 | Windows | Windows x64 | NSIS installer |
 | macOS 15 | Apple Silicon (arm64) and Intel (x64) | DMG and ZIP per architecture |
 
-Node/pnpm downloads use the pnpm store cache. Rust dependencies and build outputs use a cache per
-operating system. FFmpeg downloads use a separate cache keyed by the pinned asset manifest; cached
-bytes are checked against SHA-256 before use. Uploaded installers and `SHA256SUMS.txt` are retained
-for 14 days and contain the commit SHA in their artifact name. Unpacked application directories are
-not uploaded. Developer ID signing and notarization remain outside this preview workflow. macOS
-tools and the final app receive ad-hoc signatures after merging; these do not establish a trusted
-publisher identity. Hardened runtime is disabled for this certificate-free preview build.
-The artifact workflow itself only builds and uploads artifacts; publishing runs separately.
+CI caches the pnpm store and Rust build outputs per operating system. It caches compressed
+FFmpeg assets by manifest and checks their pinned SHA-256 hashes before use. Each bundle job
+uploads its installers and a `SHA256SUMS.txt` file under an artifact name containing the commit
+SHA. The artifacts expire after 14 days. macOS preview builds use ad-hoc signatures for the
+native tools and application. They run without hardened runtime, Developer ID or notarization.
 
-To publish the validated installers, include release notes at `docs/releases/<version>.md` in the
+To publish the installers, include release notes at `docs/releases/<version>.md` in the
 release commit and push its `v<version>` tag. **Publish desktop release** runs automatically after
 that tag's artifact build succeeds. Manual artifact runs do not publish; the publisher also retains
 its manual trigger accepting an existing tag and successful artifact run ID. Automatic publishing
 accepts only successful push builds from this repository. The release workflow requires the tag and build to match,
-checks all downloaded SHA-256 manifests, and uploads the original installers with combined checksums.
+combines the installer manifests and verifies the files once before uploading them.
 It publishes the GitHub release only after all assets have uploaded to a draft.
 
 To build from a Windows machine without configuring a macOS cross-toolchain:
@@ -39,22 +36,14 @@ To build from a Windows machine without configuring a macOS cross-toolchain:
    checksums for one Mac architecture; a local Mac, signing certificate, and GitHub release are not
    required.
 
-The quality job invokes the repository's lefthook checks and `cargo deny check`. Rust CI requires
+The quality job runs `pnpm check` and `cargo deny check`. Rust CI requires
 no system WebKit/GTK development packages: the desktop shell uses Electron. GPU golden-image helpers
 compile only with their Windows adapter tests; the CPU fixture test runs on every platform.
 
-`deny.toml` temporarily accepts the maintenance-only advisory `RUSTSEC-2024-0436` for the build-time
-`paste` macro dependency (`exr 1.74.2 -> pulp 0.22.3`). These compatible published releases have no
-replacement yet. Remove the exception when EXR adopts a published Pulp version using `pastey`;
-other advisories, yanked versions, licenses, and sources remain checked.
-
-Bundle jobs download their own pinned
-media tools, compile the app, package it, then run the installed sidecars and a real H.264/AAC encode
-and FFprobe check before upload. The macOS arm64 job additionally verifies the app signature and
-rejects non-system dylib dependencies in the four bundled tools. The macOS x64 job packages and
-checksums the artifact without executing its binaries, so it carries no bundled-tool smoke coverage.
-The smoke check runs on the host
-architecture; it does not replace GUI/GPU testing on both Intel and Apple Silicon hardware.
+Bundle jobs stage the pinned media tools and run `pnpm build:desktop` after the shared
+quality job has checked the types. The desktop build compiles the renderer, Electron host
+and native tools. Packaging uses electron-builder's built-in downloader. The jobs write
+installer checksums without launching the application or running a sample export.
 
 Build a local artifact using FFmpeg and FFprobe already available on PATH (or explicit
 `ASTER_FFMPEG_PATH` / `ASTER_FFPROBE_PATH` paths):
@@ -82,12 +71,11 @@ pnpm build
 pnpm exec electron-builder --config scripts/electron-builder.ts --publish never
 ```
 
-Do not run `artifact:prepare-ffmpeg` or `artifact:build` after downloading the pinned tools: those
-commands intentionally restage the user's PATH/override binaries. The macOS CI jobs build each
-architecture separately: `pnpm artifact:download-ffmpeg --target darwin-<arch>` stages the pinned
-tools for that architecture (cross-architecture staging skips the execution probe), the two Rust
-executables compile for the matching Apple target, and packaging uses `--mac dmg zip --arm64` or
-`--x64`.
+`artifact:prepare-ffmpeg` and `artifact:build` replace downloaded tools with local executables.
+For macOS CI, `pnpm artifact:download-ffmpeg --target darwin-<arch>` stages the matching tools.
+Cross-architecture staging skips the execution probe. Set `ASTER_NATIVE_ARCH` to `arm64` or
+`x64` to compile all four Rust executables and the Node addon for the same Apple target.
+Use `--mac dmg zip --arm64` or `--mac dmg zip --x64` when packaging.
 
 The About dialog and packaged application version include the current Git commit's short hash,
 for example `0.2.1+29ead88`. The same version appears in installer filenames, application logs,
@@ -175,8 +163,7 @@ and previously built production assets.
 The desktop bridge crate also builds `aster-cli`. Its launcher starts the packaged Electron
 runtime in Node mode with `dist-electron/electron/author-cli.js`. The packager includes the
 TypeScript compiler API and its ES declaration libraries for offline semantic checking.
-Bundle verification creates and checks an isolated starter project. See
-[TypeScript projects](SOURCE_PROJECTS.md) for commands.
+See [TypeScript projects](SOURCE_PROJECTS.md) for commands.
 
 ## macOS native renderer
 

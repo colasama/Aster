@@ -8,7 +8,6 @@ export interface MediaBindingEntry {
   instanceId: string;
   resource?: MediaResource;
   binding?: GPUBindGroup;
-  requestedTime?: number;
 }
 
 /** Per-frame references and a lease on persistent content-addressed GPU registrations. */
@@ -37,7 +36,7 @@ export class MediaBindingLease {
       if (!entry.binding) this.#hashes.set(entry.instanceId, null);
       else {
         requirePlan(entry.resource, "missing_resource", "Bound media has no retained owner");
-        const messages = mediaFrameMessages(entry.resource, scope, entry.requestedTime);
+        const messages = mediaFrameMessages(entry.resource, scope);
         this.#registry.apply(messages[0]);
         this.#registry.apply(messages[1], entry.resource, entry.binding);
         for (const message of messages) this.#messages.set(message.hash, message);
@@ -75,17 +74,6 @@ export class MediaBindingLease {
   textureForHash(hash: string): GPUTexture {
     requirePlan(!this.#released, "missing_resource", "Media binding lease was released");
     return this.#lease.textureForHash(hash);
-  }
-
-  /** Independent ownership for readback that outlives the producer's submission lease. */
-  retainForCapture(hashes: readonly string[]): MediaGpuLease {
-    requirePlan(!this.#released, "missing_resource", "Media binding lease was released");
-    for (const hash of hashes) this.#lease.textureForHash(hash);
-    return this.#registry.pin(hashes);
-  }
-
-  bindingFor(instanceId: string): GPUBindGroup | undefined {
-    return this.bindingForHash(this.hashFor(instanceId));
   }
 
   release(): void {

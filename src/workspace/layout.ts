@@ -237,14 +237,6 @@ export function dockPanel(
   );
 }
 
-export function groupPanel(
-  layout: WorkspaceLayout,
-  panelId: string,
-  targetGroupId: string,
-): WorkspaceLayout {
-  return dockPanel(layout, panelId, targetGroupId, "center");
-}
-
 /**
  * Moves a panel to an exact insertion slot in a tab strip. Slots are measured against the
  * target strip before the panel is detached, so native drag events can use the hovered tab edge

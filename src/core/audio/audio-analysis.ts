@@ -9,16 +9,6 @@ export interface SpectrumOptions {
   window?: SpectrumWindow;
 }
 
-export interface AudioVolumeState {
-  gain: number;
-  muted: boolean;
-}
-
-export const DEFAULT_AUDIO_VOLUME: Readonly<AudioVolumeState> = Object.freeze({
-  gain: 1,
-  muted: false,
-});
-
 /**
  * Reduces mono PCM to GPU-friendly vec4 records: min, max, RMS, and covered sample count.
  */
@@ -88,39 +78,6 @@ export function analyzeSpectrum(
     spectrum[offset + 3] = Math.atan2(imaginary[bin], real[bin]);
   }
   return spectrum;
-}
-
-export function normalizeAudioVolume(volume: AudioVolumeState): AudioVolumeState {
-  return {
-    gain: Number.isFinite(volume.gain) ? Math.max(0, Math.min(4, volume.gain)) : 1,
-    muted: volume.muted,
-  };
-}
-
-export function effectiveAudioGain(volume: AudioVolumeState): number {
-  const normalized = normalizeAudioVolume(volume);
-  return normalized.muted ? 0 : normalized.gain;
-}
-
-/** Applies volume without mutating the source PCM. */
-export function applyAudioVolume(samples: Float32Array, volume: AudioVolumeState): Float32Array {
-  const output = new Float32Array(samples.length);
-  const gain = effectiveAudioGain(volume);
-  if (gain === 0) return output;
-  for (let index = 0; index < samples.length; index += 1) {
-    output[index] = finiteSample(samples[index]) * gain;
-  }
-  return output;
-}
-
-export function gainToDecibels(gain: number): number {
-  return gain > 0 && Number.isFinite(gain) ? 20 * Math.log10(gain) : Number.NEGATIVE_INFINITY;
-}
-
-export function decibelsToGain(decibels: number): number {
-  if (decibels === Number.NEGATIVE_INFINITY) return 0;
-  if (!Number.isFinite(decibels)) throw new RangeError("decibels must be finite or -Infinity");
-  return 10 ** (decibels / 20);
 }
 
 function fftInPlace(real: Float64Array, imaginary: Float64Array): void {

@@ -1,4 +1,4 @@
-import { sharedShaders } from "../gpu/shared-shader-catalog";
+import temporalTextShader from "../../../shaders/text/motion-blur-raster.wgsl?raw";
 
 /** Shared accumulation and resolve pipelines for live and supplied temporal samples. */
 export class TemporalTextPipelines {
@@ -31,7 +31,7 @@ export class TemporalTextPipelines {
     });
     const module = device.createShaderModule({
       label: "Temporal text premultiplied accumulation shader",
-      code: sharedShaders.source("text-motion-blur-raster"),
+      code: temporalTextShader,
     });
     this.accumulatePipeline = device.createRenderPipeline({
       label: "Temporal text linear HDR accumulation",

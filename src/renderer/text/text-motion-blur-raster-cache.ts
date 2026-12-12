@@ -1,8 +1,7 @@
 import type { Layer } from "../../core/types";
-import { canonicalJson, requirePlan } from "../frame-plan/canonical";
-import { buildTemporalPassSlice, readTemporalPassSlice } from "../frame-plan/temporal-pass-plan";
-import type { FrameHeaderSlice, FramePlanSliceData } from "../frame-plan/types";
-import { sharedShaders } from "../gpu/shared-shader-catalog";
+import { requirePlan } from "../frame-plan/canonical";
+import type { FrameHeaderSlice } from "../frame-plan/types";
+import { validateFrameHeader } from "../frame-plan/validation";
 import type { MediaBindingEntry } from "../media/media-binding-lease";
 import { MediaBindingLease } from "../media/media-binding-lease";
 import { preparedRasterIdentity } from "../media/media-frame-identity";
@@ -16,6 +15,7 @@ import { TemporalTextPipelines } from "./temporal-text-pipelines";
 import {
   buildTemporalTextPassPlan,
   executeTemporalTextPassPlan,
+  type TemporalTextPassPlan,
 } from "./text-motion-blur-pass-plan";
 import type { TextMotionBlurPlan } from "./text-motion-blur-plan";
 import {
@@ -24,40 +24,26 @@ import {
 } from "./text-motion-blur-raster-acquisition";
 import { uploadTemporalTextRasters } from "./text-motion-blur-raster-upload";
 import type { TextRasterBounds } from "./text-raster-bounds";
-import { rasterizeTextLayer } from "./text-rasterizer";
 
 export const MAX_TEXT_MOTION_BLUR_TRANSIENT_BYTES = 384 * 1024 * 1024;
 export const MAX_TEXT_MOTION_BLUR_RESIDENT_BYTES = 384 * 1024 * 1024;
 export const MAX_TEXT_MOTION_BLUR_CACHE_ENTRIES = 64;
 
-export interface PreparedTextMotionBlurRaster {
+interface TextMotionBlurEntry {
   resource: MediaResource;
   bounds: TextRasterBounds;
   bindGroup: GPUBindGroup;
   source: string;
   textureBytes: number;
   transientBytes: number;
-  sampleCount: number;
-  resolutionScale: number;
-}
 
-export interface TextMotionBlurRasterFrameStats {
-  drawCount: number;
-  passCount: number;
-  transientTextureCount: number;
-  resolutionScaleReductionCount: number;
-  lowestResolutionScale?: number;
-}
-
-interface TextMotionBlurEntry extends PreparedTextMotionBlurRaster {
   boundsSource: string;
   instanceId: string;
   width: number;
   height: number;
   output: GPUTexture;
   accumulation?: GPUTexture;
-  sampleTextures: GPUTexture[];
-  sampleBindGroups: GPUBindGroup[];
+
   sampleResources: MediaResource[];
   sampleWeights: number[];
   passLease?: MediaBindingLease;
@@ -65,15 +51,6 @@ interface TextMotionBlurEntry extends PreparedTextMotionBlurRaster {
   weights?: GPUBuffer;
   encoded: boolean;
   frame: number;
-}
-
-interface TextMotionBlurRasterCacheOptions {
-  maxEntries?: number;
-  maxResidentBytes?: number;
-  maxTransientBytes?: number;
-  rasterize?: typeof rasterizeTextLayer;
-  /** Diagnostic observer; sample owners remain valid until submitted() or abortSubmission(). */
-  capturePass?: (plan: FramePlanSliceData, samples: readonly MediaResource[]) => void;
 }
 
 /**
@@ -90,45 +67,14 @@ export class TextMotionBlurRasterCache {
   readonly #resolvePipeline: GPURenderPipeline;
   readonly #entries = new Map<string, TextMotionBlurEntry>();
   readonly #outputs = new Set<MediaResource>();
-  readonly #maxEntries: number;
-  readonly #maxResidentBytes: number;
-  readonly #maxTransientBytes: number;
-  readonly #rasterize: typeof rasterizeTextLayer;
-  readonly #capturePass?: TextMotionBlurRasterCacheOptions["capturePass"];
   #frame = 0;
   #transientBytes = 0;
-  #frameStats: TextMotionBlurRasterFrameStats = emptyFrameStats();
   #destroyed = false;
 
-  constructor(
-    device: GPUDevice,
-    mediaLayout: GPUBindGroupLayout,
-    mediaSampler: GPUSampler,
-    options: TextMotionBlurRasterCacheOptions = {},
-  ) {
+  constructor(device: GPUDevice, mediaLayout: GPUBindGroupLayout, mediaSampler: GPUSampler) {
     this.#device = device;
     this.#mediaLayout = mediaLayout;
     this.#mediaSampler = mediaSampler;
-    this.#maxEntries = boundedInteger(
-      options.maxEntries,
-      1,
-      MAX_TEXT_MOTION_BLUR_CACHE_ENTRIES,
-      MAX_TEXT_MOTION_BLUR_CACHE_ENTRIES,
-    );
-    this.#maxResidentBytes = boundedInteger(
-      options.maxResidentBytes,
-      1,
-      MAX_TEXT_MOTION_BLUR_RESIDENT_BYTES,
-      MAX_TEXT_MOTION_BLUR_RESIDENT_BYTES,
-    );
-    this.#maxTransientBytes = boundedInteger(
-      options.maxTransientBytes,
-      1,
-      MAX_TEXT_MOTION_BLUR_TRANSIENT_BYTES,
-      MAX_TEXT_MOTION_BLUR_TRANSIENT_BYTES,
-    );
-    this.#rasterize = options.rasterize ?? rasterizeTextLayer;
-    this.#capturePass = options.capturePass;
     const pipelines = new TemporalTextPipelines(device);
     this.#sampleLayout = pipelines.sampleLayout;
     this.#resolveLayout = pipelines.resolveLayout;
@@ -136,19 +82,9 @@ export class TextMotionBlurRasterCache {
     this.#resolvePipeline = pipelines.resolvePipeline;
   }
 
-  get estimatedBytes(): number {
-    // Resolved outputs are already represented by MediaResource.textureBytes.
-    return this.#transientBytes;
-  }
-
-  get frameStats(): TextMotionBlurRasterFrameStats {
-    return { ...this.#frameStats };
-  }
-
   beginFrame(): void {
     if (!this.#destroyed) {
       this.#frame += 1;
-      this.#frameStats = emptyFrameStats();
     }
   }
 
@@ -157,16 +93,18 @@ export class TextMotionBlurRasterCache {
     instanceId: string,
     plan: TextMotionBlurPlan,
     resolutionScale: number,
-    captureDerivation = false,
-  ): PreparedTextMotionBlurRaster {
+  ): MediaResource {
     if (this.#destroyed) throw new Error("Text motion-blur raster cache is destroyed");
     const maximumDimension = Math.min(8_192, this.#device.limits.maxTextureDimension2D);
     const existing = this.#entries.get(instanceId);
     const availableTransient = Math.max(
       0,
-      this.#maxTransientBytes - this.#transientBytes + (existing?.transientBytes ?? 0),
+      MAX_TEXT_MOTION_BLUR_TRANSIENT_BYTES - this.#transientBytes + (existing?.transientBytes ?? 0),
     );
-    const availableResident = Math.max(0, this.#maxResidentBytes - this.#residentBytes());
+    const availableResident = Math.max(
+      0,
+      MAX_TEXT_MOTION_BLUR_RESIDENT_BYTES - this.#residentBytes(),
+    );
     let prepared = planTemporalTextRaster(
       layer,
       plan,
@@ -181,7 +119,7 @@ export class TextMotionBlurRasterCache {
     if (
       existing &&
       mediaResourcePinned(existing.resource) &&
-      (existing.source !== prepared.source || (captureDerivation && !existing.accumulation))
+      (existing.source !== prepared.source || !existing.accumulation)
     )
       prepared = planTemporalTextRaster(
         layer,
@@ -192,24 +130,17 @@ export class TextMotionBlurRasterCache {
         availableResident,
         prepared,
       );
-    const { bounds, boundsSource, source, samples, scale: scalePlan } = prepared;
-    const { width, height, pixelBytes, resolutionScale: rasterScale } = scalePlan;
-    if (scalePlan.reduced) {
-      this.#frameStats.resolutionScaleReductionCount += 1;
-      this.#frameStats.lowestResolutionScale = Math.min(
-        this.#frameStats.lowestResolutionScale ?? rasterScale,
-        rasterScale,
-      );
-    }
+    const { bounds, boundsSource, source, scale: scalePlan } = prepared;
+    const { width, height, pixelBytes } = scalePlan;
     if (
       existing?.source === source &&
       !mediaResourceRetired(existing.resource) &&
-      (!captureDerivation || existing.accumulation)
+      existing.accumulation
     ) {
       existing.frame = this.#frame;
       this.#entries.delete(instanceId);
       this.#entries.set(instanceId, existing);
-      return existing;
+      return existing.resource;
     }
     const reuseOutput =
       existing?.width === width &&
@@ -221,7 +152,7 @@ export class TextMotionBlurRasterCache {
       (existing.encoded || (existing.transientBytes > 0 && mediaResourcePinned(existing.resource)))
     )
       throw new Error("Temporal text generation must be submitted or aborted before replacement");
-    const acquired = acquireTemporalTextRasters(layer, prepared, maximumDimension, this.#rasterize);
+    const acquired = acquireTemporalTextRasters(layer, prepared, maximumDimension);
     if (existing) {
       if (reuseOutput) this.#destroyTransients(existing);
       else this.#delete(instanceId, existing);
@@ -263,15 +194,14 @@ export class TextMotionBlurRasterCache {
       ...uploaded,
       textureBytes: pixelBytes,
       transientBytes,
-      sampleCount: samples.length,
-      resolutionScale: rasterScale,
+
       encoded: false,
       frame: this.#frame,
     };
     this.#entries.delete(instanceId);
     this.#entries.set(instanceId, entry);
     this.#transientBytes += transientBytes;
-    return entry;
+    return resource;
   }
 
   /** Register transient inputs with the same frame lease that owns their resolved outputs. */
@@ -292,60 +222,25 @@ export class TextMotionBlurRasterCache {
       ]);
   }
 
-  planPasses(header: FrameHeaderSlice, bindings: MediaBindingLease): FramePlanSliceData[] {
-    const slices = [...this.#entries.values()]
-      .filter((entry) => !entry.encoded && entry.accumulation)
-      .map((entry) =>
-        buildTemporalPassSlice(
-          header,
-          buildTemporalTextPassPlan(entry.width, entry.height, entry.sampleWeights, {
-            hashFor: (id) => bindings.hashFor(temporalEntryId(entry.instanceId, id)),
-          }),
-        ),
-      );
-    const unique = new Map<string, FramePlanSliceData>();
-    for (const slice of slices) unique.set(readTemporalPassSlice(slice).output, slice);
-    return [...unique.values()];
-  }
-
   encode(
     encoder: GPUCommandEncoder,
-    scope = "local-preview",
-    header?: FrameHeaderSlice,
-    suppliedSlices?: readonly FramePlanSliceData[],
-    bindings?: MediaBindingLease,
-  ): void {
-    if (this.#destroyed) return;
-    const suppliedPlans = suppliedSlices?.map(readTemporalPassSlice);
+    header: FrameHeaderSlice,
+    bindings: MediaBindingLease,
+  ): TemporalTextPassPlan[] {
     const pending = [...this.#entries.values()].filter(
       (entry) => !entry.encoded && entry.accumulation && entry.resolveBindGroup,
     );
-    if (suppliedPlans) {
-      requirePlan(
-        header && bindings,
-        "missing_resource",
-        "Temporal submission lacks frame ownership",
-      );
-      const expected = this.planPasses(header, bindings);
-      requirePlan(
-        suppliedSlices?.length === expected.length &&
-          expected.every((slice, index) => {
-            const supplied = suppliedSlices[index];
-            return (
-              canonicalJson(supplied.metadata) === canonicalJson(slice.metadata) &&
-              supplied.blobs[0].length === slice.blobs[0].length &&
-              supplied.blobs[0].every((byte, lane) => byte === slice.blobs[0][lane])
-            );
-          }),
-        "resource_generation_mismatch",
-        "Temporal submission differs from prepared generations",
-      );
+    if (!pending.length) return [];
+    validateFrameHeader(header);
+    // Plan once from the frame lease. Aliased outputs share a descriptor, but each physical
+    // target must be resolved through its own binding lease.
+    const plans = new Map<string, TemporalTextPassPlan>();
+    for (const entry of pending) {
+      const plan = buildTemporalTextPassPlan(entry.width, entry.height, entry.sampleWeights, {
+        hashFor: (id) => bindings.hashFor(temporalEntryId(entry.instanceId, id)),
+      });
+      plans.set(plan.output, plan);
     }
-    this.#frameStats = {
-      ...emptyFrameStats(),
-      resolutionScaleReductionCount: this.#frameStats.resolutionScaleReductionCount,
-      lowestResolutionScale: this.#frameStats.lowestResolutionScale,
-    };
     for (const entry of pending) {
       if (!entry.accumulation || !entry.resolveBindGroup) continue;
       const lease = new MediaBindingLease(
@@ -357,20 +252,13 @@ export class TextMotionBlurRasterCache {
             binding: resource.bindGroup,
           })),
         ],
-        scope,
+        header.snapshot_scope,
       );
       try {
-        const plan = buildTemporalTextPassPlan(
-          entry.width,
-          entry.height,
-          entry.sampleWeights,
-          lease,
-        );
-        const slice = header ? buildTemporalPassSlice(header, plan) : undefined;
-        const supplied =
-          suppliedPlans?.find((supplied) => supplied.output === plan.output) ??
-          (slice ? readTemporalPassSlice(slice) : plan);
-        executeTemporalTextPassPlan(supplied, lease, encoder, {
+        const output = lease.hashFor("output");
+        const plan = output && plans.get(output);
+        requirePlan(plan, "resource_generation_mismatch", "Temporal output differs from its frame");
+        executeTemporalTextPassPlan(plan, lease, encoder, {
           queue: this.#device.queue,
           width: entry.width,
           height: entry.height,
@@ -382,18 +270,14 @@ export class TextMotionBlurRasterCache {
           accumulatePipeline: this.#accumulatePipeline,
           resolvePipeline: this.#resolvePipeline,
         });
-        if (slice && this.#capturePass)
-          this.#capturePass(structuredClone(slice), [...entry.sampleResources]);
         entry.passLease = lease;
       } catch (error) {
         lease.release();
         throw error;
       }
-      this.#frameStats.drawCount += entry.sampleBindGroups.length + 1;
-      this.#frameStats.passCount += 2;
-      this.#frameStats.transientTextureCount += entry.sampleTextures.length + 1;
       entry.encoded = true;
     }
+    return [...plans.values()];
   }
 
   /** Releases command-buffer inputs after submit; the resolved output generation stays cached. */
@@ -413,7 +297,6 @@ export class TextMotionBlurRasterCache {
       if (entry.transientBytes === 0) continue;
       this.#delete(instanceId, entry);
     }
-    this.#frameStats = emptyFrameStats();
   }
 
   sweep(activeInstanceIds: ReadonlySet<string>): void {
@@ -435,13 +318,12 @@ export class TextMotionBlurRasterCache {
     this.#entries.clear();
     this.#outputs.clear();
     this.#transientBytes = 0;
-    this.#frameStats = emptyFrameStats();
   }
 
   #reserveEntry(requiredBytes: number): boolean {
     while (
-      this.#entries.size >= this.#maxEntries ||
-      this.#residentBytes() + requiredBytes > this.#maxResidentBytes
+      this.#entries.size >= MAX_TEXT_MOTION_BLUR_CACHE_ENTRIES ||
+      this.#residentBytes() + requiredBytes > MAX_TEXT_MOTION_BLUR_RESIDENT_BYTES
     ) {
       let oldest: [string, TextMotionBlurEntry] | undefined;
       for (const candidate of this.#entries) {
@@ -482,8 +364,7 @@ export class TextMotionBlurRasterCache {
     entry.passLease = undefined;
     entry.sampleResources = [];
     entry.sampleWeights = [];
-    entry.sampleTextures = [];
-    entry.sampleBindGroups = [];
+
     entry.accumulation?.destroy();
     entry.accumulation = undefined;
     entry.resolveBindGroup = undefined;
@@ -493,27 +374,6 @@ export class TextMotionBlurRasterCache {
     entry.transientBytes = 0;
   }
 }
-
-function boundedInteger(
-  value: number | undefined,
-  minimum: number,
-  maximum: number,
-  fallback: number,
-): number {
-  const finite = typeof value === "number" && Number.isFinite(value) ? value : fallback;
-  return Math.round(Math.min(maximum, Math.max(minimum, finite)));
-}
-
-function emptyFrameStats(): TextMotionBlurRasterFrameStats {
-  return {
-    drawCount: 0,
-    passCount: 0,
-    transientTextureCount: 0,
-    resolutionScaleReductionCount: 0,
-  };
-}
-
-export const textMotionBlurRasterShader = sharedShaders.source("text-motion-blur-raster");
 
 function temporalEntryId(instanceId: string, slot: string): string {
   return JSON.stringify(["temporal-text-input", instanceId, slot]);

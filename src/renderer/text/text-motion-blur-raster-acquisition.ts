@@ -67,10 +67,9 @@ export function acquireTemporalTextRasters(
   layer: Layer,
   prepared: TemporalTextRasterPlan,
   maximumDimension: number,
-  rasterize: typeof rasterizeTextLayer = rasterizeTextLayer,
 ): AcquiredTemporalTextRaster {
   const rasters = prepared.samples.map((sample) => {
-    const raster = rasterize(
+    const raster = rasterizeTextLayer(
       layer,
       maximumDimension,
       sample.localTime,

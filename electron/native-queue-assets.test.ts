@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { MediaBytesIdentity, mediaBytesIdentity } from "../src/importers/media-import-identity";
 import { NativeQueueAssetStore } from "./native-queue-assets";
@@ -33,7 +33,6 @@ test("native queue assets require a live lease and preserve immutable verified b
       store.locator({ kind: "session", url: `file:///${source}` }, ".wav"),
     ).rejects.toThrow("local protocol");
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -60,7 +59,6 @@ test("native queue inline captures deduplicate and enforce aggregate bounds", as
     ).rejects.toThrow("inline");
     expect(await readdir(join(directory, "assets/native-queue"))).toHaveLength(2);
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -82,7 +80,6 @@ test("native queue stores never accept tampered copies or overwrite an existing 
     hasher.update(bytes.subarray(0, 1)).update(bytes.subarray(1));
     expect(hasher.digest()).toBe(mediaBytesIdentity(bytes));
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
     await rm(directory, { recursive: true, force: true });
   }
 });

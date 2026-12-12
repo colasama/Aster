@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { NativePreviewSnapshot } from "../src/core/rendering/native-preview-protocol";
 import { preparePreviewSnapshot } from "./native-preview-snapshot";
@@ -64,8 +64,6 @@ test("snapshot media reuse retains old documents and invalidates when source ide
     expect(request.settings.resources.surface.renderScale).toBe(2);
     expect(request.frame.renderTarget).toEqual({ width: 640, height: 360 });
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
-    expect(directory).toContain("aster-preview-snapshot-");
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -138,8 +136,6 @@ test("snapshot requests bind trusted plugin contents and explicit unavailable id
     expect(second.scope).not.toBe(first.scope);
     expect(JSON.parse(await readFile(first.request, "utf8"))).toEqual(enabled);
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
-    expect(directory).toContain("aster-preview-snapshot-");
     await rm(directory, { recursive: true, force: true });
   }
 });

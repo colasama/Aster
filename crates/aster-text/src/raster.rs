@@ -170,10 +170,7 @@ impl GlyphRasterRequest {
         if !self.size.is_finite()
             || self.size <= 0.0
             || self.size > 4096.0
-            || self
-                .phase
-                .iter()
-                .any(|v| !v.is_finite() || !(0.0..1.0).contains(v))
+            || self.phase.iter().any(|v| !(0.0..1.0).contains(v))
             || self.glyph_id >= font.font.num_glyphs()
         {
             return Err(GlyphRasterError::Invalid(

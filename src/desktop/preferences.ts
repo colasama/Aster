@@ -84,10 +84,7 @@ export function defaultAppPreferences(): AppPreferences {
   return structuredClone(DEFAULT_PREFERENCES);
 }
 
-/**
- * Normalizes every persisted preferences document through one versioned migration boundary.
- * Version zero represents the unversioned shape used while the Electron shell was still an MVP.
- */
+// Versions 0–5 only added fields with defaults. The normalizer already supplies them.
 export function migrateAppPreferences(value: unknown): AppPreferences {
   if (!isRecord(value)) return defaultAppPreferences();
   const schemaVersion = value.schemaVersion ?? 0;
@@ -96,15 +93,7 @@ export function migrateAppPreferences(value: unknown): AppPreferences {
   if (Number(schemaVersion) > CURRENT_APP_PREFERENCES_VERSION)
     throw new Error(`Application preferences v${String(schemaVersion)} are newer than this build`);
 
-  let document: Record<string, unknown> = structuredClone(value);
-  let version = Number(schemaVersion);
-  while (version < CURRENT_APP_PREFERENCES_VERSION) {
-    const migrate = APP_PREFERENCE_MIGRATIONS.get(version);
-    if (!migrate) throw new Error(`No application preferences migration exists for v${version}`);
-    document = migrate(document);
-    version += 1;
-  }
-  return normalizeCurrentPreferences(document);
+  return normalizeCurrentPreferences(value);
 }
 
 export function applyUserPreferencePatch(current: AppPreferences, value: unknown): AppPreferences {
@@ -153,55 +142,6 @@ export function forgetRecentProject(current: AppPreferences, path: string): AppP
     ...(current.lastProjectPath?.toLocaleLowerCase() === key ? { lastProjectPath: undefined } : {}),
   };
 }
-
-const APP_PREFERENCE_MIGRATIONS = new Map<
-  number,
-  (document: Record<string, unknown>) => Record<string, unknown>
->([
-  [
-    4,
-    (document) => ({
-      ...document,
-      schemaVersion: 5,
-      gpuPreference: normalizeGpuPreference(document.gpuPreference),
-    }),
-  ],
-  [
-    3,
-    (document) => ({
-      ...document,
-      schemaVersion: 4,
-      viewportNavigationMode: document.viewportNavigationMode ?? "smooth",
-    }),
-  ],
-  [
-    2,
-    (document) => ({
-      ...document,
-      schemaVersion: 3,
-      antiAliasing: document.antiAliasing ?? DEFAULT_ANTI_ALIASING,
-    }),
-  ],
-  [
-    0,
-    (document) => ({
-      ...document,
-      schemaVersion: 1,
-      autosaveSeconds: document.autosaveSeconds ?? 30,
-      reducedMotion: document.reducedMotion ?? false,
-      gpuMemoryBudgetMb: document.gpuMemoryBudgetMb ?? "auto",
-      recentProjects: document.recentProjects ?? [],
-    }),
-  ],
-  [
-    1,
-    (document) => ({
-      ...document,
-      schemaVersion: 2,
-      uiScale: document.uiScale ?? "auto",
-    }),
-  ],
-]);
 
 function normalizeCurrentPreferences(value: Record<string, unknown>): AppPreferences {
   const autosaveSeconds = AUTOSAVE_INTERVALS.has(value.autosaveSeconds as AutosaveSeconds)

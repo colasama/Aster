@@ -60,13 +60,6 @@ export class VerifiedMediaPixels {
     };
   }
 
-  static copyResource(value: VerifiedMediaPixels) {
-    return {
-      message: structuredClone(value.#capture.pixels.message),
-      bytes: new Uint8Array(value.#capture.pixels.bytes),
-    };
-  }
-
   /** Own only the pixel view, excluding unrelated bytes in a larger backing buffer. */
   static #snapshot(capture: CapturedMediaPixels): CapturedMediaPixels {
     return {

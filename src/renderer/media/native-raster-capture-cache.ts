@@ -3,7 +3,6 @@ import { contentResourceHashSync } from "../frame-plan/resources";
 import type { PutResource } from "../frame-plan/types";
 import type { MediaGpuLease } from "./media-gpu-registry";
 import { captureMediaPixels } from "./media-pixel-capture";
-import type { CapturedMediaPixels } from "./media-pixel-payload";
 import { VerifiedMediaPixels } from "./verified-media-pixels";
 
 /** Reuse immutable native raster inputs while their exact retained texture generation survives. */
@@ -26,22 +25,10 @@ export class NativeRasterCaptureCache {
     );
   }
 
-  get statistics() {
-    return { bytes: this.#bytes, entries: this.#entries.size };
-  }
-
   clear(): void {
     this.#entries.clear();
     this.#bytes = 0;
     this.#epoch++;
-  }
-
-  async capture(
-    device: GPUDevice,
-    lease: Pick<MediaGpuLease, "textureForHash">,
-    input: readonly PutResource[],
-  ): Promise<CapturedMediaPixels[]> {
-    return (await this.captureVerified(device, lease, input)).map(VerifiedMediaPixels.copy);
   }
 
   async captureVerified(

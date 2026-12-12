@@ -99,12 +99,12 @@ Both preview and export resolve their budget before allocating composition targe
 guide Aster's existing allocation planners and caches; they do not reserve physical VRAM or cap
 Chromium's entire GPU process. Other applications can change memory availability after sampling.
 
-The preferences migration boundary upgrades the previous unversioned shape as version zero. A new
+The preferences loader treats unversioned documents as version zero. It fills missing fields
+with current defaults for versions zero through five and rejects future versions. A new
 desktop profile also imports the renderer's legacy locale, autosave, reduced-motion, and GPU-budget
 keys, anti-aliasing, and preview navigation exactly once before Electron becomes authoritative.
-Future changes must add one deterministic `vN -> vN+1` transform and tests before increasing the
-current version. API keys, access tokens,
-prompts, project contents, and other secrets do not belong in this document.
+Changes to existing field semantics require an explicit migration. API keys, access tokens,
+prompts, project contents and other secrets do not belong in this document.
 
 ## Window and file lifecycle
 
@@ -167,7 +167,7 @@ cancelled and a native Reload and Recover action restarts the renderer.
 
 Three persistence domains have independent version boundaries:
 
-1. Application preferences migrate the legacy unversioned document to version 1.
+1. Application preferences normalize older settings to version 5 on load.
 2. Plugin preferences migrate the legacy unversioned document to version 1 before plugin discovery.
 3. The source compiler produces schema v10 render snapshots. Native document loading validates this boundary before publication.
 

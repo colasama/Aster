@@ -19,11 +19,6 @@ import type {
 } from "./render-queue-manager.js";
 import { AtomicRenderOutputPublisher } from "./render-queue-output.js";
 
-type OutputProcess = Pick<NativeProjectExportProcess, "completion" | "control" | "dispose">;
-interface HostServices {
-  prepare: typeof prepareNativeQueueProject;
-  start: (options: Parameters<typeof startNativeQueueExport>[0]) => Promise<OutputProcess>;
-}
 export interface NativeQueueHostOptions {
   temporaryRoot: string;
   runtime: NativeQueueExportRuntime & PreviewSnapshotRuntime;
@@ -36,13 +31,7 @@ export interface NativeQueueHostOptions {
 export class NativeQueueHostFactory implements RenderQueueHostFactory {
   readonly #workers = new Set<NativeQueueWorker>();
   #closed = false;
-  constructor(
-    readonly options: NativeQueueHostOptions,
-    readonly services: HostServices = {
-      prepare: prepareNativeQueueProject,
-      start: startNativeQueueExport,
-    },
-  ) {}
+  constructor(readonly options: NativeQueueHostOptions) {}
 
   async launch(
     item: RenderQueueItem,
@@ -50,13 +39,8 @@ export class NativeQueueHostFactory implements RenderQueueHostFactory {
     report: (event: RenderHostReport) => Promise<void>,
   ): Promise<RenderQueueHostHandle> {
     if (this.#closed) throw new Error("Native queue host is closed");
-    const worker = new NativeQueueWorker(
-      item.manifest,
-      leaseId,
-      this.options,
-      this.services,
-      report,
-      () => this.#workers.delete(worker),
+    const worker = new NativeQueueWorker(item.manifest, leaseId, this.options, report, () =>
+      this.#workers.delete(worker),
     );
     this.#workers.add(worker);
     // The scheduler must install this lease before preparation can emit any reports.
@@ -81,7 +65,7 @@ class NativeQueueWorker implements RenderQueueHostHandle {
   #cleanup?: Promise<void>;
   #lease?: RenderMediaAuthorizationLease;
   #directory?: string;
-  #process?: OutputProcess;
+  #process?: NativeProjectExportProcess;
   #paused = false;
   #pauseGeneration = 0;
   #acknowledged = -1;
@@ -94,7 +78,6 @@ class NativeQueueWorker implements RenderQueueHostHandle {
     manifest: RenderJobManifest,
     readonly leaseId: string,
     readonly options: NativeQueueHostOptions,
-    readonly services: HostServices,
     readonly report: (event: RenderHostReport) => Promise<void>,
     readonly remove: () => void,
   ) {
@@ -215,10 +198,10 @@ class NativeQueueWorker implements RenderQueueHostHandle {
     this.#directory = await mkdtemp(join(root, "queue-"));
     await this.#publisher.prepare();
     signal.throwIfAborted();
-    const project = await this.services.prepare({
+    const project = await prepareNativeQueueProject({
       directory: join(this.#directory, "project"),
       manifest,
-      authorizedPaths: this.#lease.nativeMediaPaths ?? [],
+      authorizedPaths: this.#lease.nativeMediaPaths,
       runtime: this.options.runtime,
       resolvePlugins: this.options.resolvePlugins,
     });
@@ -236,7 +219,7 @@ class NativeQueueWorker implements RenderQueueHostHandle {
         this.#directory,
         `output-${index}.${output.kind === "mp4" ? "mp4" : output.kind === "still" ? "png" : "frames"}`,
       );
-      const child = await this.services.start({
+      const child = await startNativeQueueExport({
         manifest,
         prepared: project,
         outputId: output.id,

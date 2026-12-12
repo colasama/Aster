@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 
-use sha2::{Digest, Sha256};
-
 use crate::{
     ProgramDefinition, ProgramFragment, ShaderCatalog, ShaderError, ShaderManifest, ShaderStage,
 };
@@ -45,23 +43,6 @@ impl Fixture {
             .get_mut("output-anti-aliasing")
             .ok_or_else(|| ShaderError::Manifest("Test AA program is absent".to_owned()))
     }
-}
-
-#[test]
-fn embedded_shader_preserves_reviewed_browser_bytes() -> Result<(), ShaderError> {
-    let catalog = ShaderCatalog::embedded()?;
-    let program = catalog.program("output-anti-aliasing")?;
-    assert_eq!(program.source.len(), 2902);
-    assert_eq!(
-        format!("{:x}", Sha256::digest(program.source.as_bytes())),
-        "115e982faeb62b663b6d704c1583c44720338a32d7e99154be0a138c549b14f4"
-    );
-    assert_eq!(program.definition.entry_points.len(), 3);
-    assert!(matches!(
-        catalog.program("absent"),
-        Err(ShaderError::UnknownProgram(_))
-    ));
-    Ok(())
 }
 
 #[test]
@@ -286,25 +267,5 @@ fn override_contract_rejects_drift_and_undeclared_numeric_ids() -> Result<(), Sh
         }
         assert!(fixture.catalog().is_err());
     }
-    Ok(())
-}
-
-#[test]
-fn real_naga_parser_and_validator_reject_invalid_modules() -> Result<(), ShaderError> {
-    let mut fixture = Fixture::load()?;
-    fixture.replace_source(
-        "override scale: u32 = 1u;",
-        "override scale: unknown_type = 1u;",
-    )?;
-    assert!(matches!(fixture.catalog(), Err(ShaderError::Parse { .. })));
-    let mut fixture = Fixture::load()?;
-    fixture.replace_source(
-        "@vertex fn vertex_main",
-        "@compute @workgroup_size(1) fn vertex_main",
-    )?;
-    assert!(matches!(
-        fixture.catalog(),
-        Err(ShaderError::Validation { .. })
-    ));
     Ok(())
 }

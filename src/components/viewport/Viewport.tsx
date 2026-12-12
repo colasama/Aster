@@ -31,7 +31,6 @@ import { currentGpuMemory, GPU_MEMORY_CHANGED_EVENT } from "../../desktop/gpu-me
 import { subscribePluginEffectDefinitions } from "../../effects/plugin-registry";
 import { reportUiError } from "../../errors/report-ui-error";
 import { useI18n } from "../../i18n/react";
-import { warmProjectRasterSources } from "../../importers/raster-image-prefetch";
 import { CanvasFallbackRenderer } from "../../renderer/canvas-fallback";
 import { createDefaultBezierPath } from "../../renderer/geometry/vector-path";
 import { calculatePreviewSize } from "../../renderer/gpu/preview-size";
@@ -379,10 +378,6 @@ export function Viewport() {
     window.addEventListener(GPU_MEMORY_CHANGED_EVENT, applyBudget);
     return () => window.removeEventListener(GPU_MEMORY_CHANGED_EVENT, applyBudget);
   }, [rendererReady, state.gpuMemoryBudgetMb, t]);
-
-  useEffect(() => {
-    warmProjectRasterSources(previewProject);
-  }, [previewProject]);
 
   useEffect(() => {
     // Plugin runtimes activate asynchronously after a project opens; repaint once they arrive.

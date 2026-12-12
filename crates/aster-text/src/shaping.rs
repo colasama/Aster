@@ -165,7 +165,7 @@ impl NativeFont {
             ))?;
         let ascent = line.ascender.to_f64();
         let descent = line.descender.to_f64();
-        if !size.is_finite() || !(0.0..=4096.0).contains(&size) || ascent <= descent {
+        if !(0.0..=4096.0).contains(&size) || ascent <= descent {
             return Err(TextShapeError::Invalid("font baseline metrics"));
         }
         Ok(((size * ascent / (ascent - descent) - size / 2.0) * 64.0).floor() / 64.0)

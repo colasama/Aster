@@ -1,4 +1,4 @@
-import { projectDocumentForPersistence, serializeProject } from "../core/project/project-file";
+import { projectDocumentForPersistence } from "../core/project/project-file";
 import {
   type EnqueueRenderJobInput,
   MAX_RENDER_SNAPSHOT_BYTES,
@@ -6,11 +6,7 @@ import {
 } from "../core/rendering/render-queue";
 import { runCpuTask } from "../core/scheduling/cpu-scheduler";
 import { type Composition, createId, type Project } from "../core/types";
-import {
-  captureRenderMediaManifest,
-  serializeRenderMediaManifest,
-  serializeRenderMediaManifestSync,
-} from "./render-media-manifest";
+import { createRenderMediaSnapshot } from "./render-media-manifest";
 
 export type RenderQueueOutputKind = "mp4" | "pngSequence" | "still";
 export type RenderQueueRange = "workArea" | "composition" | "currentFrame" | "custom";
@@ -62,27 +58,17 @@ export interface RenderQueueJobOptions {
   readonly currentTime: number;
 }
 
-export function createRenderQueueJob(options: RenderQueueJobOptions): EnqueueRenderJobInput {
-  const composition = compositionFromProject(options.project, options.composition.id);
-  const renderMediaSnapshot = serializeRenderMediaManifestSync(
-    captureRenderMediaManifest(options.project, composition.id),
-  );
-  return createJobWithSnapshot(
-    { ...options, composition },
-    serializeProject(options.project),
-    renderMediaSnapshot,
-  );
-}
-
 export async function createRenderQueueJobAsync(
   options: RenderQueueJobOptions,
 ): Promise<EnqueueRenderJobInput> {
   // Capture the document and composition descriptor before yielding to the CPU worker. Queue
   // manifests must describe the exact serialized snapshot even if the editor advances meanwhile.
-  const runtimeComposition = compositionFromProject(options.project, options.composition.id);
-  const mediaCapture = captureRenderMediaManifest(options.project, runtimeComposition.id);
   const project = projectDocumentForPersistence(options.project);
-  const composition = compositionFromProject(project, options.composition.id);
+  const composition = project.compositions.find(
+    (candidate) => candidate.id === options.composition.id,
+  );
+  if (!composition)
+    throw new Error("Render queue composition is not present in the captured project snapshot");
   const [projectSnapshot, renderMediaSnapshot] = await Promise.all([
     runCpuTask(
       {
@@ -94,23 +80,10 @@ export async function createRenderQueueJobAsync(
       },
       { priority: "interactive", timeoutMs: 120_000 },
     ),
-    serializeRenderMediaManifest(mediaCapture),
+    createRenderMediaSnapshot(options.project, composition.id),
   ]);
-  return createJobWithSnapshot(
-    { ...options, project, composition },
-    projectSnapshot,
-    renderMediaSnapshot,
-  );
-}
-
-function createJobWithSnapshot(
-  options: RenderQueueJobOptions,
-  projectSnapshot: string,
-  renderMediaSnapshot: string,
-): EnqueueRenderJobInput {
   if (projectSnapshot.length + renderMediaSnapshot.length > MAX_RENDER_SNAPSHOT_BYTES / 2)
     throw new Error("Render project and media snapshots exceed the supported job limit");
-  const composition = compositionFromProject(options.project, options.composition.id);
   const frameRange = resolveFrameRange(
     composition,
     options.range,
@@ -141,13 +114,6 @@ function createJobWithSnapshot(
     endFrameExclusive: frameRange.end,
     outputs: [createOutput(options.output, options.destination, frameRange.start)],
   };
-}
-
-function compositionFromProject(project: Project, compositionId: string): Composition {
-  const composition = project.compositions.find((candidate) => candidate.id === compositionId);
-  if (!composition)
-    throw new Error("Render queue composition is not present in the captured project snapshot");
-  return composition;
 }
 
 export function appendRenderSequenceName(parent: string, compositionName: string): string {

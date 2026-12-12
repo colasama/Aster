@@ -62,7 +62,7 @@ impl FinalOutputSlice {
         }
         for chunk in bytes.chunks_exact(4) {
             let value = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            if !(0.0..=1.0).contains(&value) {
                 return Err(IrError::InvalidHeader("output clear color".to_owned()));
             }
         }

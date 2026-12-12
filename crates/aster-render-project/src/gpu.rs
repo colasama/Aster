@@ -78,10 +78,7 @@ impl NativeProjectGpu {
     ) -> Result<GeneratorDeviceLimits, ProjectRenderError> {
         self.frame = None;
         let memory_mb = memory_budget_mb.unwrap_or(512.);
-        if !memory_mb.is_finite()
-            || !(1.0..=32768.).contains(&memory_mb)
-            || audio.is_some_and(|words| words.len() != 2320)
-        {
+        if !(1.0..=32768.).contains(&memory_mb) || audio.is_some_and(|words| words.len() != 2320) {
             return Err(ProjectRenderError::Invalid(
                 "invalid GPU preferences or audio ABI".into(),
             ));

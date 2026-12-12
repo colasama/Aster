@@ -1,10 +1,7 @@
-import { evaluateLayerTransform } from "../../core/animation/expressions";
-import type { FootageSource, Layer } from "../../core/types";
+import type { FootageSource } from "../../core/types";
 import type { RuntimePsdLayer } from "../../importers/media-import-runtime";
-import { svgTransformedRasterSize } from "../../importers/svg-raster-cache";
 import type { PreparedImagePixels } from "./image-raster-upload";
 import { preparedRasterIdentity } from "./media-frame-identity";
-import { svgPreviewRasterTarget } from "./media-loading";
 
 /** Freezes the decoded plane's crop and byte layout before a GPU consumer sees it. */
 export function preparePsdRaster(
@@ -62,36 +59,6 @@ export function preparePsdRaster(
       y: cropY,
       width,
       height,
-    }),
-  };
-}
-
-/** Evaluation chooses an exact raster request; upload only consumes its completed bitmap. */
-export function prepareSvgRaster(
-  layer: Layer,
-  footage: FootageSource,
-  time: number,
-  locator: string,
-  resolutionScale: number,
-  maximumDimension: number,
-) {
-  const transform = evaluateLayerTransform(layer, time);
-  const size = svgTransformedRasterSize(layer.size, transform.scale);
-  const target = svgPreviewRasterTarget(
-    size.displayWidth,
-    size.displayHeight,
-    resolutionScale,
-    maximumDimension,
-  );
-  const generation = JSON.stringify([footage.contentIdentity, target.width, target.height]);
-  return {
-    source: JSON.stringify([locator, generation]),
-    target,
-    identity: preparedRasterIdentity(footage.id, "svg", generation, {
-      x: 0,
-      y: 0,
-      width: target.width,
-      height: target.height,
     }),
   };
 }

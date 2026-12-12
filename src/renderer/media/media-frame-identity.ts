@@ -1,5 +1,3 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import type { FootageSource } from "../../core/types";
 import { copyWireValue, sameCanonicalValue } from "../frame-plan/canonical";
 import { compositionIdentityFromString } from "../frame-plan/composition-identity";
 import type {
@@ -9,7 +7,6 @@ import type {
 } from "../frame-plan/media-descriptors";
 import { type RasterBounds, type RasterSample, rasterSample } from "../frame-plan/raster-sample";
 import { contentResourceHashSync } from "../frame-plan/resources";
-import { frameTimeFromNumber } from "../frame-plan/time";
 import { FramePlanError, type PutResource, type ResourceContent } from "../frame-plan/types";
 import type { MediaResource } from "./media-resource";
 
@@ -20,24 +17,6 @@ export interface PreparedMediaIdentity {
 
 // One source/frame pair per live owner; returned messages never expose this verified snapshot.
 const identities = new WeakMap<MediaResource, [PutResource, PutResource]>();
-
-export function preparedMediaIdentity(
-  footage: FootageSource,
-  mediaKind: MediaSourceDescriptor["media_kind"],
-  sample: PreparedMediaIdentity["sample"] = { kind: "image" },
-  variant?: string,
-): PreparedMediaIdentity {
-  return {
-    source: {
-      source_id: compositionIdentityFromString(footage.id),
-      content_identity: variant
-        ? JSON.stringify([footage.contentIdentity, variant])
-        : footage.contentIdentity,
-      media_kind: mediaKind,
-    },
-    sample,
-  };
-}
 
 export function preparedRasterIdentity(
   sourceId: string,
@@ -56,16 +35,9 @@ export function preparedRasterIdentity(
   };
 }
 
-/** Hashes only the locator when legacy sequence members have no verified byte identity. */
-export function sequenceMemberIdentity(file: { byteIdentity?: string; url: string }): string {
-  if (file.byteIdentity) return file.byteIdentity;
-  return `locator-sha256:${Array.from(sha256(new TextEncoder().encode(file.url)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
-
 export function mediaFrameMessages(
   resource: MediaResource,
   scope: string,
-  requestedTime?: number,
 ): [PutResource, PutResource] {
   const identity = resource.mediaIdentity;
   if (!identity || !resource.textureWidth || !resource.textureHeight)
@@ -73,40 +45,7 @@ export function mediaFrameMessages(
       "missing_resource",
       "Bound media lacks prepared identity or texture extent",
     );
-  let source: MediaSourceDescriptor = { ...identity.source, authorization_scope: scope };
-  let sample: MediaSample = identity.sample;
-  if (resource.kind === "video") {
-    if (resource.nativeVideoPlan) {
-      if (
-        requestedTime === undefined ||
-        !Number.isFinite(requestedTime) ||
-        resource.lastUploadedTime === undefined
-      )
-        throw new FramePlanError("missing_resource", "Native video target time is missing");
-      sample = {
-        kind: "video",
-        requested_time: frameTimeFromNumber(requestedTime),
-        uploaded_time: frameTimeFromNumber(resource.lastUploadedTime),
-      };
-    } else if (resource.lastUploadedTime === undefined) {
-      // WebGPU initializes a newly allocated texture to transparent black before the first upload.
-      source = {
-        source_id: "aster:builtin-transparent",
-        content_identity: "rgba8:0,0,0,0",
-        authorization_scope: scope,
-        media_kind: "image",
-      };
-      sample = { kind: "image" };
-    } else {
-      if (requestedTime === undefined)
-        throw new FramePlanError("missing_resource", "Video target time is missing");
-      sample = {
-        kind: "video",
-        requested_time: frameTimeFromNumber(requestedTime),
-        uploaded_time: frameTimeFromNumber(resource.lastUploadedTime),
-      };
-    }
-  }
+  const source: MediaSourceDescriptor = { ...identity.source, authorization_scope: scope };
   const sourceContent = { kind: "media_source" as const, descriptor: source };
   const previous = identities.get(resource);
   const sourceMessage: PutResource =
@@ -115,7 +54,7 @@ export function mediaFrameMessages(
       : ownedMediaMessage(sourceContent);
   const descriptor: MediaFrameDescriptor = {
     source: sourceMessage.hash,
-    sample,
+    sample: identity.sample,
     width: resource.textureWidth,
     height: resource.textureHeight,
     format: "rgba8unorm-srgb",

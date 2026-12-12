@@ -294,25 +294,6 @@ export function resizeViewportTransform(
   };
 }
 
-/** Applies pointer-angle delta around the rendered anchor, optionally snapping to fixed degrees. */
-export function rotateViewportTransformFromPointer(
-  transform: ViewportTransform2d,
-  startPointer: Point2,
-  pointer: Point2,
-  snapDegrees = 0,
-): ViewportTransform2d {
-  const center = transform.position;
-  const startAngle = Math.atan2(startPointer[1] - center[1], startPointer[0] - center[0]);
-  const angle = Math.atan2(pointer[1] - center[1], pointer[0] - center[0]);
-  const delta = ((angle - startAngle) * 180) / Math.PI;
-  const unsnapped = transform.rotation + (Number.isFinite(delta) ? delta : 0);
-  const increment = Math.abs(Number.isFinite(snapDegrees) ? snapDegrees : 0);
-  return {
-    ...transform,
-    rotation: increment > 1e-6 ? Math.round(unsnapped / increment) * increment : unsnapped,
-  };
-}
-
 export function viewportSnapTargets(
   compositionSize: Point2,
   guides: { horizontal?: readonly number[]; vertical?: readonly number[] } = {},

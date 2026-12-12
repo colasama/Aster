@@ -32,11 +32,6 @@ export interface ProjectedCameraPoint {
 
 export type CameraProjector = (point: Vector3) => ProjectedCameraPoint;
 
-export interface CameraRay {
-  origin: Vector3;
-  direction: Vector3;
-}
-
 const EPSILON = 1e-6;
 
 /** Creates the default camera: the composition plane is exactly one Zoom away. */
@@ -172,110 +167,6 @@ export function unprojectCameraPoint(
     ],
     pose,
   );
-}
-
-export function cameraRayFromScreen(
-  screen: Vector2,
-  pose: CameraPose,
-  projection: CameraProjection,
-  compositionSize: Vector2,
-): CameraRay {
-  const width = positive(compositionSize[0], 1);
-  const height = positive(compositionSize[1], 1);
-  const basis = evaluateCameraBasis(pose);
-  const cameraOffset: Vector3 = [
-    finite(screen[0]) - width * 0.5,
-    finite(screen[1]) - height * 0.5,
-    0,
-  ];
-  if (projection.kind === "orthographic") {
-    const worldPerPixel = positive(projection.orthographicSize, height) / height;
-    return {
-      origin: add(
-        normalizeVector(pose.position),
-        add(
-          scale(basis.right, cameraOffset[0] * worldPerPixel),
-          scale(basis.down, cameraOffset[1] * worldPerPixel),
-        ),
-      ),
-      direction: basis.forward,
-    };
-  }
-  return {
-    origin: normalizeVector(pose.position),
-    direction: normalize(
-      add(
-        scale(basis.forward, positive(projection.zoom, 1)),
-        add(scale(basis.right, cameraOffset[0]), scale(basis.down, cameraOffset[1])),
-      ),
-      basis.forward,
-    ),
-  };
-}
-
-/** Orbits a two-node camera without changing its point-of-interest distance. */
-export function orbitCamera(
-  pose: CameraPose,
-  yawDegrees: number,
-  pitchDegrees: number,
-): CameraPose {
-  if (pose.mode === "oneNode")
-    return {
-      ...pose,
-      rotation: [
-        finite(pose.rotation[0]) + finite(pitchDegrees),
-        finite(pose.rotation[1]) + finite(yawDegrees),
-        finite(pose.rotation[2]),
-      ],
-    };
-  const point = normalizeVector(pose.pointOfInterest);
-  const initial = subtract(normalizeVector(pose.position), point);
-  const distance = length(initial);
-  if (distance <= EPSILON) return pose;
-  let offset = rotateAroundAxis(initial, [0, 1, 0], finite(yawDegrees));
-  const yawedPose = { ...pose, position: add(point, offset) };
-  offset = rotateAroundAxis(offset, evaluateCameraBasis(yawedPose).right, finite(pitchDegrees));
-  offset = scale(normalize(offset, initial), distance);
-  return { ...pose, position: add(point, offset) };
-}
-
-/** Translates camera and POI in view-plane pixels at a chosen camera-space depth. */
-export function panCamera(
-  pose: CameraPose,
-  deltaPixels: Vector2,
-  depth: number,
-  projection: CameraProjection,
-  compositionHeight: number,
-): CameraPose {
-  const basis = evaluateCameraBasis(pose);
-  const worldPerPixel =
-    projection.kind === "perspective"
-      ? positive(depth, 1) / positive(projection.zoom, 1)
-      : positive(projection.orthographicSize, compositionHeight) / positive(compositionHeight, 1);
-  const translation = add(
-    scale(basis.right, finite(deltaPixels[0]) * worldPerPixel),
-    scale(basis.down, finite(deltaPixels[1]) * worldPerPixel),
-  );
-  return {
-    ...pose,
-    position: add(normalizeVector(pose.position), translation),
-    pointOfInterest: add(normalizeVector(pose.pointOfInterest), translation),
-  };
-}
-
-/** Dollies along the viewing direction and never crosses a two-node point of interest. */
-export function dollyCamera(pose: CameraPose, distance: number): CameraPose {
-  const basis = evaluateCameraBasis(pose);
-  const maximum =
-    pose.mode === "twoNode"
-      ? Math.max(
-          0,
-          length(subtract(normalizeVector(pose.pointOfInterest), normalizeVector(pose.position))) -
-            EPSILON,
-        )
-      : Number.POSITIVE_INFINITY;
-  const movement = Math.min(maximum, finite(distance));
-  return { ...pose, position: add(normalizeVector(pose.position), scale(basis.forward, movement)) };
 }
 
 function rotateBasis(basis: CameraBasis, axis: Vector3, degrees: number): CameraBasis {

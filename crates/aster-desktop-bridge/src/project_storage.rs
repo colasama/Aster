@@ -53,21 +53,28 @@ impl ProjectStorage {
         }
     }
 
+    fn prepare_save(
+        &self,
+        path: &str,
+        project: &mut serde_json::Value,
+    ) -> Result<aster_project::ProjectBundle, String> {
+        aster_project::ProjectBundle::validate_editor(project)
+            .map_err(|error| error.to_string())?;
+        let mut bundle = self.bundle(path);
+        bundle.root = bundle
+            .prepare_directory()
+            .map_err(|error| error.to_string())?;
+        self.media
+            .process(&bundle.root, project, MediaOperation::Materialize)?;
+        Ok(bundle)
+    }
+
     pub(crate) fn save_project(
         &self,
         path: String,
         mut project: serde_json::Value,
     ) -> Result<(), String> {
-        let bundle = PathBuf::from(path);
-        aster_project::ProjectBundle::validate_editor(&project)
-            .map_err(|error| error.to_string())?;
-        let bundle = self
-            .bundle(&bundle)
-            .prepare_directory()
-            .map_err(|error| error.to_string())?;
-        self.media
-            .process(&bundle, &mut project, MediaOperation::Materialize)?;
-        self.bundle(bundle)
+        self.prepare_save(&path, &mut project)?
             .save_editor(&project)
             .map_err(|error| error.to_string())
     }
@@ -123,16 +130,7 @@ impl ProjectStorage {
         path: String,
         mut project: serde_json::Value,
     ) -> Result<(), String> {
-        let bundle = PathBuf::from(path);
-        aster_project::ProjectBundle::validate_editor(&project)
-            .map_err(|error| error.to_string())?;
-        let bundle = self
-            .bundle(&bundle)
-            .prepare_directory()
-            .map_err(|error| error.to_string())?;
-        self.media
-            .process(&bundle, &mut project, MediaOperation::Materialize)?;
-        self.bundle(bundle)
+        self.prepare_save(&path, &mut project)?
             .save_autosave(&project)
             .map_err(|error| error.to_string())
     }

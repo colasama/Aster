@@ -12,7 +12,7 @@ interface SnapshotAuthorization {
 
 export interface RenderMediaAuthorizationLease {
   /** Verified job-owned paths for a main-process native decoder; never exposed over renderer IPC. */
-  readonly nativeMediaPaths?: readonly string[];
+  readonly nativeMediaPaths: readonly string[];
   dispose(): void;
 }
 
@@ -81,7 +81,7 @@ export class RenderMediaSnapshotStore {
   ): Promise<RenderMediaAuthorizationLease> {
     const authorized = await authorizeRenderMediaSnapshotForLaunch(snapshot, {
       ...authorization,
-      expectedSnapshotDirectory: this.directoryFor(jobId),
+      snapshotDirectory: this.directoryFor(jobId),
     });
     const keys: string[] = [];
     for (const grant of authorized) {

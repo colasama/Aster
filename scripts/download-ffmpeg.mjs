@@ -1,18 +1,11 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs, promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
-import { prepareFfmpegBundle } from "./prepare-ffmpeg.mjs";
+import { binaryName, prepareFfmpegBundle } from "./prepare-ffmpeg.mjs";
 
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const manifest = JSON.parse(
@@ -20,9 +13,10 @@ const manifest = JSON.parse(
 );
 
 // Verify cached downloads too: a cache hit must not bypass the pinned digest.
-export async function downloadAsset(url, sha256, cachePath) {
+async function downloadAsset(url, sha256, cachePath) {
+  const matches = (bytes) => createHash("sha256").update(bytes).digest("hex") === sha256;
   let bytes = existsSync(cachePath) ? readFileSync(cachePath) : undefined;
-  if (!bytes || createHash("sha256").update(bytes).digest("hex") !== sha256) {
+  if (!bytes || !matches(bytes)) {
     // curl is present on all three runners and honors the host's proxy settings.
     const { stdout } = await promisify(execFile)(
       "curl",
@@ -42,7 +36,7 @@ export async function downloadAsset(url, sha256, cachePath) {
       { encoding: "buffer", maxBuffer: 128 * 1024 * 1024, windowsHide: true },
     );
     bytes = stdout;
-    if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+    if (!matches(bytes)) {
       throw new Error(`SHA-256 mismatch: ${url}`);
     }
     mkdirSync(dirname(cachePath), { recursive: true });
@@ -51,103 +45,53 @@ export async function downloadAsset(url, sha256, cachePath) {
   return url.endsWith(".gz") ? gunzipSync(bytes) : bytes;
 }
 
-export function validateMediaBinary(bytes) {
-  if (bytes.includes(Buffer.from("--enable-nonfree"))) {
-    throw new Error("Refusing to bundle FFmpeg configured with --enable-nonfree");
-  }
-}
-
-const archiveTypeFor = (target) => (target.startsWith("darwin-") ? "zip" : "gz");
-
 async function main() {
-  const universal = process.argv.includes("--universal");
-  const platform = process.platform;
-  const hostTarget = `${platform}-${process.arch}`;
-  const targetIndex = process.argv.indexOf("--target");
-  const requestedTarget = targetIndex === -1 ? undefined : process.argv[targetIndex + 1];
-  if (targetIndex !== -1 && (!requestedTarget || requestedTarget.startsWith("-")))
-    throw new Error("--target requires a <platform>-<arch> value");
-  if (universal && requestedTarget) throw new Error("--universal and --target cannot be combined");
-  if (requestedTarget && !requestedTarget.startsWith(`${platform}-`))
-    throw new Error("--target must match the host platform");
-  if (universal && platform !== "darwin") throw new Error("Universal builds require macOS");
-  const targets = universal ? ["darwin-x64", "darwin-arm64"] : [requestedTarget ?? hostTarget];
-  for (const target of targets) {
-    if (!manifest.assets[`ffmpeg-${target}.${archiveTypeFor(target)}`])
-      throw new Error(`Unsupported target: ${target}`);
-  }
+  const { values } = parseArgs({ options: { target: { type: "string" } } });
+  const host = `${process.platform}-${process.arch}`;
+  const target = values.target ?? host;
+  const archive = process.platform === "darwin" ? "zip" : "gz";
+  if (!target.startsWith(`${process.platform}-`) || !manifest.assets[`ffmpeg-${target}.${archive}`])
+    throw new Error(`Unsupported target on ${process.platform}: ${target}`);
+
   const cache = join(projectRoot, ".aster-cache", "ffmpeg");
-  const sourceDirectory = join(cache, universal ? "darwin-universal" : targets[0]);
-  mkdirSync(sourceDirectory, { recursive: true });
+  const directory = join(cache, target);
+  mkdirSync(directory, { recursive: true });
   const assets = {};
-  for (const target of targets) {
-    const archiveType = archiveTypeFor(target);
-    for (const name of [
-      `ffmpeg-${target}.${archiveType}`,
-      `ffprobe-${target}.${archiveType}`,
-      `${target}.LICENSE`,
-      `${target}.README`,
-    ]) {
-      const asset = manifest.assets[name];
-      let bytes = await downloadAsset(asset.url, asset.sha256, join(cache, name));
-      const binary = name.startsWith("ffmpeg-")
-        ? "ffmpeg"
-        : name.startsWith("ffprobe-")
-          ? "ffprobe"
-          : undefined;
-      if (name.endsWith(".zip")) {
-        bytes = execFileSync("tar", ["-xOf", join(cache, name), binary], {
-          maxBuffer: 256 * 1024 * 1024,
-        });
-      }
-      if (binary) validateMediaBinary(bytes);
-      const destination = join(sourceDirectory, binary ? `${binary}-${target}` : name);
-      writeFileSync(destination, bytes);
-      assets[name] = asset;
+  for (const tool of ["ffmpeg", "ffprobe"]) {
+    const name = `${tool}-${target}.${archive}`;
+    const asset = manifest.assets[name];
+    const bytes = await downloadAsset(asset.url, asset.sha256, join(cache, name));
+    const executable =
+      archive === "zip"
+        ? execFileSync("tar", ["-xOf", "-", tool], { input: bytes, maxBuffer: 256 * 1024 * 1024 })
+        : bytes;
+    if (executable.includes("--enable-nonfree")) {
+      throw new Error("Refusing to bundle FFmpeg configured with --enable-nonfree");
     }
+    const path = join(directory, binaryName(tool));
+    writeFileSync(path, executable);
+    if (process.platform !== "win32") chmodSync(path, 0o755);
+    assets[name] = asset;
   }
-  for (const binary of ["ffmpeg", "ffprobe"]) {
-    const destination = join(sourceDirectory, platform === "win32" ? `${binary}.exe` : binary);
-    if (universal) {
-      execFileSync("lipo", [
-        "-create",
-        ...targets.map((target) => join(sourceDirectory, `${binary}-${target}`)),
-        "-output",
-        destination,
-      ]);
-      execFileSync("codesign", ["--force", "--sign", "-", destination]);
-    } else {
-      copyFileSync(join(sourceDirectory, `${binary}-${targets[0]}`), destination);
-    }
-    if (platform !== "win32") chmodSync(destination, 0o755);
-  }
-  const binaryName = (name) => join(sourceDirectory, platform === "win32" ? `${name}.exe` : name);
-  const runnable = universal || targets[0] === hostTarget;
-  const prepared = prepareFfmpegBundle({
-    environment: {
-      ...process.env,
-      ASTER_FFMPEG_PATH: binaryName("ffmpeg"),
-      ASTER_FFPROBE_PATH: binaryName("ffprobe"),
-    },
-    runProbes: runnable,
-  });
-  const staging = dirname(prepared.destination);
-  for (const target of targets) {
-    for (const extension of ["LICENSE", "README"]) {
-      const name = `${target}.${extension}`;
-      copyFileSync(join(sourceDirectory, name), join(staging, name));
-    }
+  const staging = prepareFfmpegBundle(
+    join(directory, binaryName("ffmpeg")),
+    join(directory, binaryName("ffprobe")),
+    target === host,
+  );
+  for (const extension of ["LICENSE", "README"]) {
+    const name = `${target}.${extension}`;
+    const asset = manifest.assets[name];
+    writeFileSync(
+      join(staging, name),
+      await downloadAsset(asset.url, asset.sha256, join(cache, name)),
+    );
+    assets[name] = asset;
   }
   writeFileSync(
     join(staging, "ffmpeg-download.json"),
     `${JSON.stringify({ flavor: "gpl-preview", assets }, null, 2)}\n`,
   );
-  process.stdout.write(`Prepared pinned FFmpeg and FFprobe for ${targets.join(" + ")}\n`);
+  process.stdout.write(`Prepared pinned FFmpeg and FFprobe for ${target}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main().catch((error) => {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = 1;
-  });
-}
+await main();

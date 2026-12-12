@@ -47,10 +47,6 @@ export function normalizeViewportZoom(value: number, fallback = DEFAULT_VIEWPORT
   return Math.max(MIN_VIEWPORT_ZOOM, Math.min(MAX_VIEWPORT_ZOOM, finite));
 }
 
-export function viewportZoomPercent(value: number): number {
-  return Math.round(normalizeViewportZoom(value) * 100);
-}
-
 export function viewportWheelZoom(
   zoom: number,
   event: {

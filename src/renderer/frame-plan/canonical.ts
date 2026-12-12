@@ -160,11 +160,6 @@ export function hash(value: unknown): asserts value is string {
   );
 }
 
-export function align16(value: number): number {
-  integer(value, 0, 0xffff_fff0);
-  return Math.ceil(value / 16) * 16;
-}
-
 export function gcd(left: bigint, right: bigint): bigint {
   let a = left < 0n ? -left : left;
   let b = right;

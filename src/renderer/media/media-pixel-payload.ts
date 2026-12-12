@@ -12,45 +12,6 @@ export interface CapturedMediaPixels {
   pixels: BundleResource;
 }
 
-/** Packed installed RGBA bytes; frame identity supplies the sRGB sampling interpretation. */
-export function createMediaPixelPayload(
-  frame: PutResource,
-  input: Uint8Array,
-): CapturedMediaPixels {
-  const bytes = new Uint8Array(input);
-  const content = {
-    kind: "buffer" as const,
-    descriptor: {
-      element_type: "u8" as const,
-      element_count: bytes.length,
-      byte_length: bytes.length,
-    },
-  };
-  const result = {
-    frame: structuredClone(frame),
-    pixels: {
-      message: {
-        type: "put_resource" as const,
-        ...content,
-        hash: contentResourceHashSync(content, bytes),
-      },
-      bytes,
-    },
-  };
-  validateMediaPixelPayload(result);
-  return result;
-}
-
-export function validateMediaPixelPayload({ frame, pixels }: CapturedMediaPixels): void {
-  validateMediaPixelLayout({ frame, pixels });
-  requirePlan(
-    contentResourceHashSync(frame) === frame.hash &&
-      contentResourceHashSync(pixels.message, pixels.bytes) === pixels.message.hash,
-    "hash_mismatch",
-    "Media pixel payload hash differs",
-  );
-}
-
 /** Bind already hash-verified resources to their pixel layout. */
 export function validateMediaPixelLayout({ frame, pixels }: CapturedMediaPixels): void {
   requirePlan(

@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import { configDefaults } from "vitest/config";
-import { appVersion } from "./scripts/electron-builder";
+import { appVersion } from "./scripts/electron-builder.ts";
 
 const DISABLED_BUNDLED_DEV_VALUES = new Set(["0", "false", "no", "off"]);
 const ENABLED_BUNDLED_DEV_VALUES = new Set(["1", "true", "yes", "on"]);
@@ -91,7 +91,6 @@ export default defineConfig(({ command, mode }) => {
         ...configDefaults.exclude,
         ".aster-cache/**",
         ".pnpm-store/**",
-        "scripts/**/*.test.mjs",
         "artifacts/**",
         "artifacts-final/**",
       ],

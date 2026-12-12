@@ -263,19 +263,6 @@ mod tests {
         }
     }
     #[test]
-    fn reuses_matching_released_resources() {
-        let mut pool = ResourcePool::new(1024);
-        let first = pool.acquire_with(ResourceDescriptor::pool_fixture(16), |_| "first".to_owned());
-        assert!(pool.release(first));
-        let second = pool.acquire_with(ResourceDescriptor::pool_fixture(16), |_| {
-            "second".to_owned()
-        });
-        assert_eq!(first, second);
-        assert_eq!(pool.get(second).map(String::as_str), Some("first"));
-        assert_eq!(pool.statistics().hits, 1);
-    }
-
-    #[test]
     fn evicts_oldest_available_resources_to_budget() {
         let mut pool = ResourcePool::new(64);
         let first = pool.acquire_with(ResourceDescriptor::pool_fixture(16), |_| 1);
@@ -302,6 +289,7 @@ mod tests {
         assert!(!pool.release(b));
         assert!(!pool.release(PooledResourceId(99)));
         assert_eq!(pool.acquire_with(descriptor, |_| 4), b);
+        assert_eq!(pool.statistics().hits, 1);
         assert_eq!(pool.statistics().leased_resources, 2);
         assert_eq!(pool.statistics().cached_resources, 1);
         pool.set_budget(0);

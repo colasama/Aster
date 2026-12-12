@@ -120,12 +120,3 @@ export const menuDefinitions = [
 
 export type MenuId = (typeof menuDefinitions)[number]["id"];
 export type MenuItemId = (typeof menuDefinitions)[number]["items"][number]["id"];
-
-export function findMenuEntry(id: MenuItemId): MenuEntry | undefined {
-  for (const menu of menuDefinitions) {
-    for (const item of menu.items) {
-      if (item.id === id) return item;
-    }
-  }
-  return undefined;
-}

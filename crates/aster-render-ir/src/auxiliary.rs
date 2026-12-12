@@ -119,7 +119,7 @@ impl AuxiliarySlice {
         }
         for chunk in bytes[id_bytes..].chunks_exact(4) {
             let value = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            if !value.is_finite() || !(-8.0..=8.0).contains(&value) {
+            if !(-8.0..=8.0).contains(&value) {
                 return Err(IrError::InvalidHeader(
                     "auxiliary motion displacement".to_owned(),
                 ));

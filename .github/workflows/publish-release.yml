@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.event.workflow_run.head_sha }}
-      - name: Verify source and download validated artifacts
+      - name: Match the build to the tag and collect installers
         shell: bash
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -51,14 +51,14 @@ jobs:
           source_sha=$(jq -r .head_sha build-run.json)
           tag_sha=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
           test "$source_sha" = "$tag_sha"
+          mkdir release-assets
           for platform in linux-x64 macos-arm64 macos-x64 windows-x64; do
             gh run download "$BUILD_RUN_ID" --name "aster-$platform-$source_sha" --dir "artifacts/$platform"
-            (cd "artifacts/$platform" && sha256sum --check SHA256SUMS.txt)
+            cp "artifacts/$platform"/Aster-* release-assets/
+            test -s "artifacts/$platform/SHA256SUMS.txt"
+            cat "artifacts/$platform/SHA256SUMS.txt" >> release-assets/SHA256SUMS.txt
           done
-          mkdir release-assets
-          cp artifacts/*/Aster-* release-assets/
-          cat artifacts/*/SHA256SUMS.txt > release-assets/SHA256SUMS.txt
-          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          (cd release-assets && sha256sum --strict --check SHA256SUMS.txt)
           cp "docs/releases/${RELEASE_TAG#v}.md" release-notes.md
           printf '\nBuilt from `%s`; [validated build](https://github.com/%s/actions/runs/%s).\n' "$source_sha" "$GH_REPO" "$BUILD_RUN_ID" >> release-notes.md
       - name: Upload assets and publish release

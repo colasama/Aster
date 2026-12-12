@@ -1,7 +1,6 @@
 import { evaluateLayerTransform } from "../core/animation/expressions";
 import { evaluateLayerSourceTime } from "../core/animation/layer-time";
 import { evaluateEffectParameter } from "../core/animation/timeline";
-import { configurePreviewVideoAudio } from "../core/audio/audio-preview";
 import { solidRenderColor, solidRenderSize } from "../core/layers/solid-layer";
 import { sourceForLayer, sourceLocator } from "../core/media/footage-source";
 import { flattenSceneLayers } from "../core/scene/scene-evaluation";
@@ -415,7 +414,9 @@ export class CanvasFallbackRenderer {
       if (element instanceof HTMLVideoElement) {
         element.preload = "auto";
         element.playsInline = true;
-        configurePreviewVideoAudio(element, layer);
+        // The shared Web Audio graph handles playback and mixing.
+        element.muted = true;
+        element.volume = 0;
       }
       element.src = source;
       resource = { source, element };
@@ -425,7 +426,6 @@ export class CanvasFallbackRenderer {
     }
     if (resource.element instanceof HTMLVideoElement) {
       const video = resource.element;
-      configurePreviewVideoAudio(video, layer);
       const duration = Number.isFinite(video.duration)
         ? video.duration
         : footage && "duration" in footage

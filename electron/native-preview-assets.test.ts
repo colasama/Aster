@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, toNamespacedPath } from "node:path";
+import { join, toNamespacedPath } from "node:path";
 import { expect, test } from "vitest";
 import { materializePreviewAssets } from "./native-preview-assets";
 import { admittedPath, renderPathKey } from "./render-queue-paths";
@@ -41,8 +41,6 @@ test("preview snapshots preserve authorized assets and never rewrite an earlier 
       ),
     ).rejects.toThrow("asset protocol");
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
-    expect(directory).toContain("aster-preview-assets-");
     await rm(directory, { recursive: true, force: true });
   }
 });

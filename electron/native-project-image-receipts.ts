@@ -11,21 +11,13 @@ import {
 export async function* readNativeProjectImages(
   receipt: NativeProjectExportReceipt,
   expected: NativeProjectExportExpectation,
-  cancelled: () => boolean = () => false,
+  cancelled: () => boolean,
 ): AsyncGenerator<NativeProjectImageReceipt> {
   const check = () => {
     if (cancelled()) throw new Error("Native image receipt read cancelled");
   };
-  if (!receipt.image_receipts) {
-    for (const [index, image] of (receipt.images ?? []).entries()) {
-      check();
-      yield parseNativeProjectImage(image, index, expected);
-    }
-    if (receipt.images?.length !== expected.frames)
-      throw new Error("Native image receipts incomplete");
-    return;
-  }
   const identity = receipt.image_receipts;
+  if (!identity) throw new Error("Native image receipt journal missing");
   const before = await lstat(identity.path);
   if (!before.isFile() || before.isSymbolicLink() || before.size !== identity.bytes)
     throw new Error("Native image receipt file metadata differs");

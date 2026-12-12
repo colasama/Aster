@@ -142,13 +142,7 @@ impl ProjectFontSet {
         request: &FontRequest,
         platform: &FontCatalog,
     ) -> Result<ProjectFontResolution, FontCatalogError> {
-        // Validate the complete request even when a project face wins before the platform lookup.
-        if !request.weight.is_finite()
-            || !(1.0..=1000.0).contains(&request.weight)
-            || !request.width_percent.is_finite()
-            || request.width_percent <= 0.0
-            || request.families.len() > self.catalog.config.max_name_records
-        {
+        if !request.is_valid_for(&self.catalog) {
             return Err(FontCatalogError::Invalid("invalid project font request"));
         }
         for family in &request.families {
@@ -159,18 +153,8 @@ impl ProjectFontSet {
                 .enumerate()
                 .filter(|(_, face)| face.family_key == key)
                 .min_by_key(|(index, face)| {
-                    let descriptor = FontSelection {
-                        face: FontFaceId {
-                            sha256: [0; 32],
-                            index: 0,
-                        },
-                        family: family.clone(),
-                        weight: request.weight.clamp(face.range[0], face.range[1]),
-                        width_percent: 100.0,
-                        style: FontStyle::Normal,
-                        variations: Default::default(),
-                    };
-                    (descriptor.rank(request), std::cmp::Reverse(*index))
+                    let weight = request.weight.clamp(face.range[0], face.range[1]);
+                    (request.weight_rank(weight), std::cmp::Reverse(*index))
                 });
             if let Some((_, face)) = candidate {
                 return match face.face {
@@ -201,11 +185,7 @@ impl ProjectFontSet {
                     }
                 };
             }
-            let single = FontRequest {
-                families: vec![family.clone()],
-                ..request.clone()
-            };
-            if let Some(selection) = platform.select(&single)? {
+            if let Some(selection) = platform.select_family(family, request)? {
                 return Ok(ProjectFontResolution::Platform(selection));
             }
         }

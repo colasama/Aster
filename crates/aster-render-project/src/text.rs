@@ -149,7 +149,6 @@ impl NativeProjectText {
     ) -> Result<ProjectTextOutcome, ProjectRenderError> {
         if document.runtime_sha256 != self.project_sha256
             || !request.source_time.is_finite()
-            || !request.resolution_scale.is_finite()
             || !(1.0..=8.0).contains(&request.resolution_scale)
             || request.maximum_dimension == 0
             || request.maximum_dimension > 16384

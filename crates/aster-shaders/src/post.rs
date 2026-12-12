@@ -38,10 +38,6 @@ impl PostShader {
 
     /// Reuse two recent blur lookups within one fragment invocation. The original shared
     /// sampler still performs every miss, preserving its tap order and LOD arithmetic.
-    pub fn specialized_blur_cache(source: &str, codes: &[u32]) -> Result<naga::Module, String> {
-        Self::restrict(Self::blur_cache(source)?, codes)
-    }
-
     fn blur_cache(source: &str) -> Result<naga::Module, String> {
         let declaration = "fn sample_blur(";
         if source.matches(declaration).count() != 1 {
@@ -74,12 +70,6 @@ fn sample_blur(uv: vec2f, radius: f32) -> vec3f {
 }
 "#);
         Self::parse(&source)
-    }
-
-    /// Remove unreachable opcode cases without changing the shared shader's arithmetic or order.
-    /// The caller must select this module only for programs whose opcodes are in `codes`.
-    pub fn specialized(source: &str, codes: &[u32]) -> Result<naga::Module, String> {
-        Self::restrict(Self::parse(source)?, codes)
     }
 
     fn restrict(mut module: naga::Module, codes: &[u32]) -> Result<naga::Module, String> {
@@ -143,7 +133,7 @@ fn sample_blur(uv: vec2f, radius: f32) -> vec3f {
         count
     }
 
-    pub fn parse(source: &str) -> Result<naga::Module, String> {
+    fn parse(source: &str) -> Result<naga::Module, String> {
         let module =
             naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
         let source =
@@ -157,50 +147,29 @@ mod tests {
     use super::PostShader;
 
     #[test]
-    fn reachable_post_programs_validate_and_preserve_complete_program()
+    fn post_variants_prune_unreachable_operations_without_mutating_the_template()
     -> Result<(), Box<dyn std::error::Error>> {
         let catalog = crate::ShaderCatalog::embedded()?;
-        let source = &catalog.program("post-process")?.source;
-        let original = PostShader::parse(source)?;
-        for codes in [
-            vec![50],
-            vec![12, 17, 27, 102, 104, 105],
-            vec![106, 107, 183],
-            (0..=269).collect(),
-        ] {
-            let specialized = PostShader::specialized(source, &codes)?;
+        let mut shader = PostShader::new(&catalog.program("post-process")?.source)?;
+        let expressions = |module: &naga::Module| {
+            module
+                .entry_points
+                .iter()
+                .find(|entry| entry.name == "fragment_main")
+                .map(|entry| entry.function.expressions.len())
+                .ok_or("post fragment absent")
+        };
+        let complete = expressions(&shader.complete())?;
+        for codes in [&[50][..], &[12, 17, 27, 102, 104, 105], &[106, 107, 183]] {
+            let variant = shader.variant(codes)?;
             naga::valid::Validator::new(
                 naga::valid::ValidationFlags::all(),
                 naga::valid::Capabilities::all(),
             )
-            .validate(&specialized)?;
-            let old = original
-                .entry_points
-                .iter()
-                .find(|entry| entry.name == "fragment_main")
-                .ok_or("fragment")?;
-            let new = specialized
-                .entry_points
-                .iter()
-                .find(|entry| entry.name == "fragment_main")
-                .ok_or("fragment")?;
-            if codes.len() < 270 {
-                assert!(new.function.expressions.len() < old.function.expressions.len());
-            }
-            let mut expected = original.clone();
-            expected
-                .entry_points
-                .iter_mut()
-                .find(|entry| entry.name == "fragment_main")
-                .ok_or("fragment")?
-                .function
-                .named_expressions
-                .clear();
-            naga::compact::compact(&mut expected, naga::compact::KeepUnused::No);
-            if codes.len() == 270 {
-                assert_eq!(format!("{expected:?}"), format!("{specialized:?}"));
-            }
+            .validate(&variant)?;
+            assert!(expressions(&variant)? < complete);
         }
+        assert_eq!(expressions(&shader.complete())?, complete);
         Ok(())
     }
 

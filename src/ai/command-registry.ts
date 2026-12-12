@@ -44,7 +44,6 @@ if (descriptorByName.size !== parsedRegistry.commands.length)
 
 export const AI_COMMAND_SCHEMA_VERSION = parsedRegistry.schemaVersion;
 export const AI_COMMAND_DESCRIPTORS = Object.freeze([...descriptorByName.values()]);
-export const AI_COMMAND_TYPES = Object.freeze(AI_COMMAND_DESCRIPTORS.map(({ name }) => name));
 
 export function getCommandDescriptors(names: readonly string[]): CommandDescriptor[] {
   return names.map((name) => {

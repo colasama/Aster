@@ -23,7 +23,7 @@ impl TemporalRasterPass {
             || self
                 .samples
                 .iter()
-                .any(|s| !s.weight.is_finite() || !(0.0..=1.0).contains(&s.weight))
+                .any(|s| !(0.0..=1.0).contains(&s.weight))
         {
             return Err(EvaluationError::InvalidScene(
                 "temporal raster sample budget or weight".into(),

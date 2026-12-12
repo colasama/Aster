@@ -35,16 +35,6 @@ export interface BrowserSequenceInput {
   dispose?: () => void;
 }
 
-export function detectAdvancedImportKind(
-  file: Pick<File, "name" | "type">,
-): "psd" | "svg" | "image" | undefined {
-  const extension = file.name.toLocaleLowerCase();
-  if (file.type === "image/vnd.adobe.photoshop" || extension.endsWith(".psd")) return "psd";
-  if (file.type === "image/svg+xml" || extension.endsWith(".svg")) return "svg";
-  if (file.type.startsWith("image/")) return "image";
-  return undefined;
-}
-
 export async function importSvgFile(
   file: Pick<File, "name" | "text"> & { runtimeUrl?: string },
   composition: Composition,

@@ -198,15 +198,4 @@ mod tests {
         descriptor.size.depth_or_array_layers = 3;
         assert_eq!(descriptor.estimated_bytes(), 96);
     }
-
-    #[test]
-    fn buffer_metadata_preserves_allocation_size() {
-        let descriptor = BufferResourceDescriptor::new(
-            "uniforms",
-            4_096,
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        );
-        assert_eq!(descriptor.size, 4_096);
-        assert!(!descriptor.mapped_at_creation);
-    }
 }

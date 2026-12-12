@@ -57,19 +57,14 @@ impl RegistrationOptions {
     fn validate(&self) -> Result<(), CompareError> {
         if !(16..=1024).contains(&self.upsample_factor)
             || !self.upsample_factor.is_power_of_two()
-            || !self.taper_fraction.is_finite()
             || !(0.0..=1.0).contains(&self.taper_fraction)
-            || !self.relative_spectral_floor.is_finite()
             || !(0.0..1.0).contains(&self.relative_spectral_floor)
             || !self.minimum_rms.is_finite()
             || self.minimum_rms <= 0.0
-            || !self.maximum_sparse_fraction.is_finite()
             || !(0.0..=0.001).contains(&self.maximum_sparse_fraction)
             || self.maximum_sparse_fraction == 0.0
             || self.minimum_sparse_pixels < 32
-            || !self.minimum_sparse_coherence.is_finite()
             || !(0.95..1.0).contains(&self.minimum_sparse_coherence)
-            || !self.minimum_axis_ratio.is_finite()
             || !(0.0..0.5).contains(&self.minimum_axis_ratio)
             || self.minimum_axis_ratio == 0.0
             || self.minimum_active_frequencies == 0
@@ -77,10 +72,8 @@ impl RegistrationOptions {
             || self.minimum_peak_ratio <= 1.0
             || !self.minimum_psr.is_finite()
             || self.minimum_psr <= 0.0
-            || !self.minimum_coherence.is_finite()
             || !(0.0..1.0).contains(&self.minimum_coherence)
             || self.minimum_coherence == 0.0
-            || !self.minimum_window_energy_fraction.is_finite()
             || !(0.0..=1.0).contains(&self.minimum_window_energy_fraction)
             || self.minimum_window_energy_fraction == 0.0
             || self.peak_exclusion_radius == 0
@@ -186,6 +179,8 @@ impl PhaseCorrelation {
         candidate: &RgbaImage,
         options: &RegistrationOptions,
     ) -> Result<RegistrationReport, CompareError> {
+        options.validate()?;
+        reference.validate_pair(candidate)?;
         let report = Self::measure_spectrum(reference, candidate, options)?;
         if report.status != RegistrationStatus::Indeterminate {
             return Ok(report);
@@ -204,26 +199,9 @@ impl PhaseCorrelation {
             relative_spectral_floor: options.relative_spectral_floor * 0.1,
             ..options.clone()
         };
-        let retried = Self::measure_spectrum(reference, candidate, &expanded)?;
-        let Some(tapered_shift) = retried.shift else {
+        let Some(mut verified) = Self::verify_shift(reference, candidate, expanded)? else {
             return Ok(report);
         };
-        // Tapering a clipped feature can bias a real translation toward zero. An expanded
-        // estimate is trusted only when an independently untapered phase estimate agrees.
-        let untapered = RegistrationOptions {
-            taper_fraction: 0.0,
-            ..expanded
-        };
-        let mut verified = Self::measure_spectrum(reference, candidate, &untapered)?;
-        let Some(untapered_shift) = verified.shift else {
-            return Ok(report);
-        };
-        let disagreement =
-            (tapered_shift.dx - untapered_shift.dx).hypot(tapered_shift.dy - untapered_shift.dy);
-        if disagreement > 2.0 / f64::from(options.upsample_factor) {
-            return Ok(report);
-        }
-        verified.quality.support_shift_disagreement = Some(disagreement);
         verified.diagnostic = Some(
             "expanded spectral support agrees across tapered and untapered phase estimates"
                 .to_owned(),
@@ -231,13 +209,34 @@ impl PhaseCorrelation {
         Ok(verified)
     }
 
+    // Tapering clipped features can bias a real translation toward zero. Trust a retry
+    // only when an independent untapered phase estimate agrees.
+    fn verify_shift(
+        reference: &RgbaImage,
+        candidate: &RgbaImage,
+        mut options: RegistrationOptions,
+    ) -> Result<Option<RegistrationReport>, CompareError> {
+        let Some(tapered) = Self::measure_spectrum(reference, candidate, &options)?.shift else {
+            return Ok(None);
+        };
+        options.taper_fraction = 0.0;
+        let mut verified = Self::measure_spectrum(reference, candidate, &options)?;
+        let Some(untapered) = verified.shift else {
+            return Ok(None);
+        };
+        let disagreement = (tapered.dx - untapered.dx).hypot(tapered.dy - untapered.dy);
+        if disagreement > 2.0 / f64::from(options.upsample_factor) {
+            return Ok(None);
+        }
+        verified.quality.support_shift_disagreement = Some(disagreement);
+        Ok(Some(verified))
+    }
+
     fn measure_spectrum(
         reference: &RgbaImage,
         candidate: &RgbaImage,
         options: &RegistrationOptions,
     ) -> Result<RegistrationReport, CompareError> {
-        options.validate()?;
-        Self::validate_images(reference, candidate)?;
         let quality = RegistrationQuality {
             sampling_step_px: 1.0 / f64::from(options.upsample_factor),
             relative_spectral_floor: options.relative_spectral_floor,
@@ -338,29 +337,5 @@ impl PhaseCorrelation {
             diagnostic: None,
             quality,
         })
-    }
-
-    fn validate_images(reference: &RgbaImage, candidate: &RgbaImage) -> Result<(), CompareError> {
-        for image in [reference, candidate] {
-            let length = usize::try_from(image.width)
-                .ok()
-                .and_then(|width| {
-                    usize::try_from(image.height)
-                        .ok()
-                        .and_then(|height| width.checked_mul(height))
-                })
-                .and_then(|pixels| pixels.checked_mul(4));
-            if image.width == 0 || image.height == 0 || length != Some(image.pixels.len()) {
-                return Err(CompareError::InvalidImage(
-                    "registration requires complete, nonempty RGBA images".to_owned(),
-                ));
-            }
-        }
-        if reference.width != candidate.width || reference.height != candidate.height {
-            return Err(CompareError::InvalidImage(
-                "registration image dimensions differ".to_owned(),
-            ));
-        }
-        Ok(())
     }
 }

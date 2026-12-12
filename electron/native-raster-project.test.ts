@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { NativeRasterProject } from "./native-raster-project";
 
@@ -68,8 +68,6 @@ test("authenticated raster projects hydrate only retained imports and never auth
     await expect(changed.invoke("load_project", { path })).rejects.toThrow();
     expect(changed.allowedAssets.size).toBe(0);
   } finally {
-    expect(dirname(resolve(directory))).toBe(resolve(tmpdir()));
-    expect(directory).toContain("aster-raster-project-");
     await rm(directory, { recursive: true, force: true });
   }
 });

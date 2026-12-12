@@ -59,7 +59,6 @@ impl SceneProject {
             / Self::number(&composition.frame_rate.denominator)?;
         if !frame_rate.is_finite()
             || frame_rate <= 0.0
-            || !context.resolution_scale.is_finite()
             || !(0.0..=64.0).contains(&context.resolution_scale)
             || !(1..=8192).contains(&context.maximum_dimension)
             || !(1..=67_108_864).contains(&context.maximum_pixels)

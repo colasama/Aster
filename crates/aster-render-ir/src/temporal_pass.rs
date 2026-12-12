@@ -65,7 +65,7 @@ impl TemporalTextPassesSlice {
                 .try_into()
                 .map_err(|_| IrError::ElementCountMismatch)?;
             let weight = f64::from_le_bytes(lane);
-            if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
+            if !(0.0..=1.0).contains(&weight) {
                 return Err(IrError::InvalidTemporalText(
                     "pass exposure weight".to_owned(),
                 ));

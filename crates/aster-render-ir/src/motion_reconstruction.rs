@@ -67,9 +67,7 @@ impl MotionReconstructionSlice {
             || height != header.render_target.height as f32
             || !(2..=64).contains(&samples)
             || !(samples..=128).contains(&adaptive)
-            || !radius.is_finite()
             || !(0.0..=256.0).contains(&radius)
-            || !position.is_finite()
             || !(-4.0..=4.0).contains(&position)
             || word(24) != 0
             || word(28) != 0

@@ -67,7 +67,6 @@ impl NativeProjectAudio {
             || limits.project_audio_source_bytes == 0
             || limits.project_audio_source_bytes > 2_147_483_648
             || !(1..=300_000).contains(&limits.project_audio_timeout_ms)
-            || !limits.project_audio_max_seconds.is_finite()
             || !(0.0..=86_400.0).contains(&limits.project_audio_max_seconds)
             || limits.project_audio_max_seconds == 0.
         {

@@ -24,29 +24,59 @@ pub struct FontSelection {
 impl FontCatalog {
     /// Selects a physical face without synthesizing glyphs or claiming script/layout support.
     pub fn select(&self, request: &FontRequest) -> Result<Option<FontSelection>, FontCatalogError> {
-        if !request.weight.is_finite()
-            || !(1.0..=1000.0).contains(&request.weight)
-            || !request.width_percent.is_finite()
-            || request.width_percent <= 0.0
-            || request.families.len() > self.config.max_name_records
-        {
+        if !request.is_valid_for(self) {
             return Err(FontCatalogError::Invalid(
                 "font selection request is invalid",
             ));
         }
         for family in &request.families {
-            let key = FontFaceMetadata::family_key(family, self.config.max_name_chars)?;
-            let candidate = self
-                .faces
-                .values()
-                .filter(|face| face.families.contains_key(&key))
-                .map(|face| FontSelection::for_face(face, family, request))
-                .min_by_key(|selection| selection.rank(request));
-            if candidate.is_some() {
-                return Ok(candidate);
+            if let Some(selection) = self.select_family(family, request)? {
+                return Ok(Some(selection));
             }
         }
         Ok(None)
+    }
+
+    pub(crate) fn select_family(
+        &self,
+        family: &str,
+        request: &FontRequest,
+    ) -> Result<Option<FontSelection>, FontCatalogError> {
+        let key = FontFaceMetadata::family_key(family, self.config.max_name_chars)?;
+        Ok(self
+            .faces
+            .values()
+            .filter(|face| face.families.contains_key(&key))
+            .map(|face| FontSelection::for_face(face, family, request))
+            .min_by_key(|selection| selection.rank(request)))
+    }
+}
+
+impl FontRequest {
+    pub(crate) fn is_valid_for(&self, catalog: &FontCatalog) -> bool {
+        (1.0..=1000.0).contains(&self.weight)
+            && self.width_percent.is_finite()
+            && self.width_percent > 0.0
+            && self.families.len() <= catalog.config.max_name_records
+    }
+
+    pub(crate) fn weight_rank(&self, candidate: f32) -> (u8, u32) {
+        let weight_side = if (400.0..=500.0).contains(&self.weight) {
+            if candidate >= self.weight && candidate <= 500.0 {
+                0
+            } else if candidate < self.weight {
+                1
+            } else {
+                2
+            }
+        } else {
+            u8::from(if self.weight < 400.0 {
+                candidate > self.weight
+            } else {
+                candidate < self.weight
+            })
+        };
+        (weight_side, (candidate - self.weight).abs().to_bits())
     }
 }
 
@@ -78,7 +108,7 @@ impl FontSelection {
         }
     }
 
-    pub(crate) fn rank(&self, request: &FontRequest) -> (u8, u32, u8, u8, u32, FontFaceId) {
+    fn rank(&self, request: &FontRequest) -> (u8, u32, u8, (u8, u32), FontFaceId) {
         let width_side = u8::from(if request.width_percent <= 100.0 {
             self.width_percent > request.width_percent
         } else {
@@ -93,27 +123,11 @@ impl FontSelection {
         } else {
             1
         };
-        let weight_side = if (400.0..=500.0).contains(&request.weight) {
-            if self.weight >= request.weight && self.weight <= 500.0 {
-                0
-            } else if self.weight < request.weight {
-                1
-            } else {
-                2
-            }
-        } else {
-            u8::from(if request.weight < 400.0 {
-                self.weight > request.weight
-            } else {
-                self.weight < request.weight
-            })
-        };
         (
             width_side,
             (self.width_percent - request.width_percent).abs().to_bits(),
             style,
-            weight_side,
-            (self.weight - request.weight).abs().to_bits(),
+            request.weight_rank(self.weight),
             self.face,
         )
     }

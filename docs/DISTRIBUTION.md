@@ -11,10 +11,10 @@ stable release.
 Preview CI downloads checksum-pinned FFmpeg and FFprobe, explicitly identifies the media payload as
 `gpl-preview`, and includes upstream notices, download digests, and actual build configurations in
 `resources/bin`. macOS compiles the four native tools per architecture and applies ad-hoc
-signatures. Each platform smoke-tests the packaged tools and H.264/AAC export before upload; the
-macOS x64 build is the exception — it ships checksums without executing its binaries. Only
-installers and SHA-256 checksums are uploaded. This workflow never publishes a GitHub release; stable signing,
-notarization, source-distribution obligations, and codec review remain release-promotion gates.
+signatures. CI uploads the installers and SHA-256 manifests. The separate preview publisher
+matches the successful build to its tag and verifies the combined manifest before uploading
+release assets. Stable signing, notarization, source-distribution obligations and codec review
+remain release-promotion gates.
 
 Desktop packages include Electron's Chromium runtime, so they do not depend on a system webview.
 The stable application identifier is `io.github.aster-mograph.aster`; it

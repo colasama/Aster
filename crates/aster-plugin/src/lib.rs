@@ -283,9 +283,7 @@ impl Parameter {
                 Err(PluginError::InvalidParameter(name.clone()))
             }
             Self::Color { name, default, .. }
-                if default
-                    .iter()
-                    .any(|channel| !channel.is_finite() || !(0.0..=1.0).contains(channel)) =>
+                if default.iter().any(|channel| !(0.0..=1.0).contains(channel)) =>
             {
                 Err(PluginError::InvalidParameter(name.clone()))
             }

@@ -54,10 +54,7 @@ impl GlyphTextPlan {
                     .iter()
                     .chain(&draw.transform)
                     .any(|n| !n.is_finite() || n.abs() > 1_048_576.0)
-                || draw
-                    .color
-                    .iter()
-                    .any(|n| !n.is_finite() || !(0.0..=1.0).contains(n))
+                || draw.color.iter().any(|n| !(0.0..=1.0).contains(n))
                 || draw.clip[0]
                     .checked_add(draw.clip[2])
                     .is_none_or(|n| n > self.size.width)

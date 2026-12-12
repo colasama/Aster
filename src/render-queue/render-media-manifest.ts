@@ -200,43 +200,6 @@ export async function serializeRenderMediaManifest(
   return snapshot;
 }
 
-/** Synchronous compatibility path for callers whose captured resources contain no Blob URLs. */
-export function serializeRenderMediaManifestSync(captured: CapturedRenderMediaManifest): string {
-  const entries = captured.entries.map((entry): RenderMediaEntry => {
-    if (entry.kind === "locator") {
-      if (entry.locator.kind === "inline-pending")
-        throw new Error("Blob-backed render media requires asynchronous queue capture");
-      return { ...entry, locator: entry.locator };
-    }
-    if (entry.kind === "imageSequence") {
-      return {
-        ...entry,
-        selection: {
-          ...entry.selection,
-          frames: entry.selection.frames.map((frame) => {
-            if (frame.file.locator.kind === "inline-pending")
-              throw new Error("Blob-backed image sequences require asynchronous queue capture");
-            return { ...frame, file: { ...frame.file, locator: frame.file.locator } };
-          }),
-        },
-      };
-    }
-    return entry;
-  });
-  const snapshot = JSON.stringify({
-    version: CURRENT_RENDER_MEDIA_MANIFEST_VERSION,
-    entries,
-    payloads: captured.payloads.map((payload) => ({
-      id: payload.id,
-      kind: payload.kind,
-      identity: mediaBytesIdentity(payload.bytes),
-      bytes: bytesToBase64(payload.bytes),
-    })),
-  } satisfies RenderMediaManifestV1);
-  parseRenderMediaManifest(snapshot);
-  return snapshot;
-}
-
 export async function createRenderMediaSnapshot(
   project: Project,
   compositionId: string,

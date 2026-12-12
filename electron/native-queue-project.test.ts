@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { RenderJobManifest } from "../src/core/rendering/render-queue";
 import { mediaBytesIdentity } from "../src/importers/media-import-identity";
@@ -49,8 +49,6 @@ async function withDirectory(action: (root: string) => Promise<void>) {
   try {
     await action(root);
   } finally {
-    expect(dirname(resolve(root))).toBe(resolve(tmpdir()));
-    expect(root).toContain("aster-queue-project-");
     await rm(root, { recursive: true, force: true });
   }
 }

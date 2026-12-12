@@ -804,17 +804,6 @@ export function applyOperation(project: Project, operation: Operation): void {
   }
 }
 
-export function cloneProjectSnapshot(project: Project): Project {
-  return {
-    ...project,
-    compositions: project.compositions.map((composition) => structuredClone(composition)),
-    sources: [...project.sources],
-    folders: project.folders.map((folder) => ({ ...folder })),
-    itemFolderIds: { ...project.itemFolderIds },
-    commandLog: project.commandLog.map((entry) => ({ ...entry })),
-  };
-}
-
 export { collectLayerPropertyPaths, getProperty } from "./layer-properties";
 export { canToggleLayer } from "./operation-guards";
 export type { LayerToggleField, Operation, PropertyPath } from "./operation-types";

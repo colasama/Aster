@@ -60,9 +60,7 @@ impl PlanComparison {
         b_resources: &ResourceRegistry,
         limits: &DecodeLimits,
     ) -> Result<PlanComparisonReport, IrError> {
-        if !self.relative.is_finite()
-            || !(0.0..=1e-5).contains(&self.relative)
-            || !self.absolute.is_finite()
+        if !(0.0..=1e-5).contains(&self.relative)
             || !(0.0..=1e-6).contains(&self.absolute)
             || self.max_plans == 0
             || self.max_plans > 65536

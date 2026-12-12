@@ -40,7 +40,7 @@ export function uploadTemporalTextRasters(
   let resolveBindGroup: GPUBindGroup | undefined;
   let bindGroup: GPUBindGroup | undefined;
   const sampleTextures: GPUTexture[] = [];
-  const sampleBindGroups: GPUBindGroup[] = [];
+
   const sampleResources: MediaResource[] = [];
   try {
     output ??= destination.device.createTexture({
@@ -79,24 +79,22 @@ export function uploadTemporalTextRasters(
           GPUTextureUsage.RENDER_ATTACHMENT,
       });
       sampleTextures.push(texture);
-      sampleBindGroups.push(
-        destination.device.createBindGroup({
-          label: `Temporal text sample binding · ${prepared.sourceId} · ${sample.timeBucket}`,
-          layout: destination.sampleLayout,
-          entries: [
-            { binding: 0, resource: texture.createView() },
-            { binding: 1, resource: destination.mediaSampler },
-            {
-              binding: 2,
-              resource: {
-                buffer: weights as GPUBuffer,
-                offset: index * WEIGHT_UNIFORM_STRIDE,
-                size: 16,
-              },
+      const bindGroup = destination.device.createBindGroup({
+        label: `Temporal text sample binding · ${prepared.sourceId} · ${sample.timeBucket}`,
+        layout: destination.sampleLayout,
+        entries: [
+          { binding: 0, resource: texture.createView() },
+          { binding: 1, resource: destination.mediaSampler },
+          {
+            binding: 2,
+            resource: {
+              buffer: weights as GPUBuffer,
+              offset: index * WEIGHT_UNIFORM_STRIDE,
+              size: 16,
             },
-          ],
-        }),
-      );
+          },
+        ],
+      });
       const source = JSON.stringify([
         "temporal-text-sample-v1",
         prepared.source,
@@ -118,7 +116,7 @@ export function uploadTemporalTextRasters(
         textureWidth: width,
         textureHeight: height,
         textureBytes: pixelBytes,
-        bindGroup: sampleBindGroups[index],
+        bindGroup,
         textBounds: { ...prepared.bounds },
       });
     }
@@ -160,8 +158,7 @@ export function uploadTemporalTextRasters(
     weights,
     resolveBindGroup,
     bindGroup,
-    sampleTextures,
-    sampleBindGroups,
+
     sampleResources,
     sampleWeights: samples.map((sample) => sample.weight),
     transientBytes,

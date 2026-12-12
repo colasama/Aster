@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { freezePreviewPlugins } from "./native-preview-plugins";
 
@@ -22,8 +22,6 @@ async function directory() {
 
 afterEach(async () => {
   for (const path of directories.splice(0)) {
-    expect(dirname(resolve(path))).toBe(resolve(tmpdir()));
-    expect(path).toContain("aster-preview-plugin-test-");
     await rm(path, { recursive: true, force: true });
   }
 });

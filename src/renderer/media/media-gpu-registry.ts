@@ -7,7 +7,6 @@ import {
   sameCanonicalValue,
 } from "../frame-plan/canonical";
 import { contentResourceHashSync, validateResourceMessage } from "../frame-plan/resources";
-import { frameTimeToNumber } from "../frame-plan/time";
 import type { PutResource, ResourceMessage } from "../frame-plan/types";
 import { mediaFrameMessages } from "./media-frame-identity";
 import { type MediaResource, mediaResourceRetired, retainMediaResources } from "./media-resource";
@@ -16,7 +15,7 @@ interface BindingVersion {
   owner: MediaResource;
   binding: GPUBindGroup;
   source: string;
-  uploadedTime?: number;
+
   pins: number;
 }
 
@@ -125,15 +124,7 @@ export class MediaGpuRegistry {
         "missing_resource",
         "Frame source is not registered",
       );
-      const requestedTime =
-        message.descriptor.sample.kind === "video"
-          ? frameTimeToNumber(message.descriptor.sample.requested_time)
-          : undefined;
-      const expected = mediaFrameMessages(
-        owner,
-        source.message.descriptor.authorization_scope,
-        requestedTime,
-      );
+      const expected = mediaFrameMessages(owner, source.message.descriptor.authorization_scope);
       requirePlan(
         expected[0].hash === message.descriptor.source && expected[1].hash === message.hash,
         "resource_generation_mismatch",
@@ -160,7 +151,7 @@ export class MediaGpuRegistry {
         owner,
         binding,
         source: owner.bindingGeneration ?? owner.source,
-        uploadedTime: owner.lastUploadedTime,
+
         pins: 0,
       };
     } else
@@ -236,11 +227,6 @@ export class MediaGpuRegistry {
       bindingForHash: (hash) => selectedVersion(hash).binding,
       textureForHash: (hash) => {
         const owner = selectedVersion(hash).owner;
-        requirePlan(
-          !owner.nativeVideoPlan,
-          "missing_resource",
-          "Native video plans contain no browser pixels",
-        );
         const texture = owner.texture;
         requirePlan(texture, "missing_resource", "Pinned media texture is absent");
         return texture;
@@ -308,7 +294,6 @@ export class MediaGpuRegistry {
   #current(version: BindingVersion): boolean {
     return (
       (version.owner.bindingGeneration ?? version.owner.source) === version.source &&
-      Object.is(version.owner.lastUploadedTime, version.uploadedTime) &&
       version.owner.bindGroup === version.binding
     );
   }

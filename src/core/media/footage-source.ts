@@ -2,7 +2,6 @@ import type { FootageSource, Id, Layer, Project, SourceInterpretation } from "..
 
 export const MAX_SOURCE_DIMENSION = 30_000;
 export const MAX_SOURCE_DURATION = 86_400;
-export const MAX_SOURCE_NAME_LENGTH = 512;
 export const DEFAULT_SOURCE_INTERPRETATION: SourceInterpretation = {
   alpha: "straight",
   colorSpace: "srgb",

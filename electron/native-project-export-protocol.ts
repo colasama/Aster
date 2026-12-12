@@ -35,7 +35,6 @@ export interface NativeProjectExportReceipt {
   status: "passed";
   project: { authored_sha256: string; runtime_sha256: string };
   report: { frames: number; elapsed_ms: number; output_bytes?: number; audio_frames?: number };
-  images?: NativeProjectImageReceipt[];
   image_receipts?: { path: string; sha256: string; bytes: number; frames: number };
 }
 
@@ -131,28 +130,17 @@ export function parseNativeProjectReceipt(
       throw new Error("Native encoder did not complete the requested output");
   } else {
     if (row.format !== expected.format) throw new Error("Native image format differs");
-    if (row.image_receipts !== undefined) {
-      const file = record(row.image_receipts);
-      if (
-        row.images !== undefined ||
-        typeof file.path !== "string" ||
-        resolve(file.path) !== resolve(`${expected.output}.receipts.jsonl`) ||
-        !hash(file.sha256) ||
-        !integer(file.bytes, 1) ||
-        file.bytes > expected.frames * 1024 ||
-        file.frames !== expected.frames
-      )
-        throw new Error("Native image receipt file differs from its job");
-    } else {
-      if (
-        !Array.isArray(row.images) ||
-        row.images.length !== expected.frames ||
-        expected.frames > 65536
-      )
-        throw new Error("Native image output is incomplete");
-      for (const [index, image] of row.images.entries())
-        parseNativeProjectImage(image, index, expected);
-    }
+    const file = record(row.image_receipts);
+    if (
+      row.images !== undefined ||
+      typeof file.path !== "string" ||
+      resolve(file.path) !== resolve(`${expected.output}.receipts.jsonl`) ||
+      !hash(file.sha256) ||
+      !integer(file.bytes, 1) ||
+      file.bytes > expected.frames * 1024 ||
+      file.frames !== expected.frames
+    )
+      throw new Error("Native image receipt file differs from its job");
   }
   return row as unknown as NativeProjectExportReceipt;
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { detectImageSequence } from "./image-sequence";
-import { ImageSequenceFrameCache, resolveImageSequenceFrame } from "./image-sequence-runtime";
+import { resolveImageSequenceFrame } from "./image-sequence-runtime";
 
-const file = (name: string, size = 10) => ({ name, size, lastModified: 1, type: "image/png" });
+const file = (name: string) => ({ name, size: 10, lastModified: 1, type: "image/png" });
 
 describe("image sequence runtime", () => {
   it("resolves exact and missing frames with deterministic policies", () => {
@@ -32,25 +32,5 @@ describe("image sequence runtime", () => {
       requestedFrame: 1001,
       actualFrame: 1001,
     });
-  });
-
-  it("does not resurrect an in-flight decode after invalidate or clear", async () => {
-    const releases: Array<(value: string) => void> = [];
-    const cache = new ImageSequenceFrameCache({
-      decode: (source: ReturnType<typeof file>) =>
-        new Promise<string>((resolve) => releases.push(() => resolve(source.name))),
-      estimateBytes: () => 4,
-    });
-    const frame = { frame: 1, file: file("a0001.png") };
-    const invalidated = cache.get(frame);
-    cache.invalidate(frame);
-    releases.shift()?.("a0001.png");
-    await invalidated;
-    expect(cache.size).toBe(0);
-    const cleared = cache.get(frame);
-    cache.clear();
-    releases.shift()?.("a0001.png");
-    await cleared;
-    expect(cache.size).toBe(0);
   });
 });

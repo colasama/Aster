@@ -2,21 +2,19 @@ import { sourceLocator } from "../../core/media/footage-source";
 import type { Project } from "../../core/types";
 import { mediaImportRuntime } from "../../importers/media-import-runtime";
 import { rasterizeSvgToImageBitmap, SvgRasterCache } from "../../importers/svg-raster-cache";
-import { readTemporalPassSlice } from "../frame-plan/temporal-pass-plan";
 import type { FrameHeaderSlice } from "../frame-plan/types";
 import { uploadImageRaster } from "../media/image-raster-upload";
 import { preparePsdRaster } from "../media/imported-raster-preparation";
 import { MediaBindingLease } from "../media/media-binding-lease";
 import { preparedRasterIdentity } from "../media/media-frame-identity";
 import { destroyMediaResource, type MediaResource } from "../media/media-resource";
-import { MediaTextureCache } from "../media/media-texture-cache";
 import { NativeRasterCaptureCache } from "../media/native-raster-capture-cache";
-import { VerifiedMediaPixels } from "../media/verified-media-pixels";
+import { TextTextureCache } from "../media/text-texture-cache";
 import type { RetainedRasterRequest } from "./retained-raster-types";
 
 /** Retains the existing font/import raster boundary without invoking a scene or effect evaluator. */
 export class RetainedRasterProvider {
-  readonly #text: MediaTextureCache;
+  readonly #text: TextTextureCache;
   readonly #images = new Map<string, MediaResource>();
   readonly #pixels = new NativeRasterCaptureCache();
   readonly #svg = new SvgRasterCache<ImageBitmap>({
@@ -34,16 +32,7 @@ export class RetainedRasterProvider {
     readonly sampler: GPUSampler,
     readonly maximumImageBytes = 384 * 1024 * 1024,
   ) {
-    this.#text = new MediaTextureCache(device, layout, sampler, () => {});
-  }
-
-  async acquire(
-    project: Project,
-    requests: readonly RetainedRasterRequest[],
-    header: FrameHeaderSlice,
-  ) {
-    const frame = await this.acquireVerified(project, requests, header);
-    return { ...frame, pixels: frame.pixels.map(VerifiedMediaPixels.copy) };
+    this.#text = new TextTextureCache(device, layout, sampler);
   }
 
   async acquireVerified(
@@ -60,7 +49,7 @@ export class RetainedRasterProvider {
       const textIds = new Set<string>(),
         imageIds = new Set<string>();
       const previousTextBounds = Object.fromEntries(this.#text.snapshotTextBounds());
-      this.#text.beginFrame(true);
+      this.#text.beginFrame();
       for (const request of requests) {
         const layer = project.compositions
           .find((c) => c.id === request.compositionId)
@@ -177,8 +166,8 @@ export class RetainedRasterProvider {
       }
       if ([...textIds].some((id) => imageIds.has(id)))
         throw new Error("Conflicting native raster instances");
-      await this.#text.waitForFrameResources();
-      textLease = this.#text.acquireFrameBindings([...textIds], header.snapshot_scope);
+
+      textLease = this.#text.acquireFrameBindings(textIds, header.snapshot_scope);
       imageLease = new MediaBindingLease(
         [...imageIds].map((instanceId) => ({
           instanceId,
@@ -187,11 +176,11 @@ export class RetainedRasterProvider {
         })),
         header.snapshot_scope,
       );
-      const temporal = this.#text.planTemporalPasses(header, textLease);
+
       const encoder = this.device.createCommandEncoder({
         label: "Retained native raster resources",
       });
-      this.#text.flush(encoder, header, temporal);
+      const temporal = this.#text.encode(encoder, header);
       this.device.queue.submit([encoder.finish()]);
       // A cache miss maps its readback after these writes; immutable cache hits need no GPU wait.
       const resources = [...textLease.resourceMessages, ...imageLease.resourceMessages];
@@ -233,8 +222,7 @@ export class RetainedRasterProvider {
         pixels,
         textBounds,
         previousTextBounds,
-        temporal: temporal.map((slice) => {
-          const p = readTemporalPassSlice(slice);
+        temporal: temporal.map((p) => {
           return { width: p.width, height: p.height, output: p.output, samples: p.samples };
         }),
       };

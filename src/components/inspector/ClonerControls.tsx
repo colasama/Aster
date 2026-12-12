@@ -1,9 +1,8 @@
-import {
-  type ClonerEffector,
-  type ClonerSettings,
-  type GridClonerDistribution,
-  normalizeClonerSettings,
-  type RadialClonerDistribution,
+import type {
+  ClonerEffector,
+  ClonerSettings,
+  GridClonerDistribution,
+  RadialClonerDistribution,
 } from "../../core/scene/cloner";
 import type { Layer } from "../../core/types";
 import { createId } from "../../core/types";
@@ -532,10 +531,6 @@ export function createClonerEffector(kind: EffectorKind): ClonerEffector {
     scale: [20, 20, 20],
     rotation: [0, 0, 45],
   };
-}
-
-export function normalizedDefaultCloner(): ClonerSettings {
-  return normalizeClonerSettings(structuredClone(DEFAULT_CLONER));
 }
 
 function effectorLabel(t: Translate, kind: EffectorKind): string {
