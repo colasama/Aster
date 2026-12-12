@@ -37,7 +37,7 @@ export interface AppPreferences {
   autosaveSeconds: AutosaveSeconds;
   reducedMotion: boolean;
   gpuMemoryBudgetMb: GpuMemoryBudgetMb;
-  /** RAM for finished preview frames; zero disables the cache. */
+  /** Combined GPU and RAM budget for finished preview frames; zero disables the cache. */
   frameCacheBudgetMb: number;
   gpuPreference: GpuPreference;
   antiAliasing: AntiAliasingMode;

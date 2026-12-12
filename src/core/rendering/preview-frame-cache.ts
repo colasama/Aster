@@ -11,7 +11,15 @@ export interface CachedPreviewFrame {
   pixelFormat: "bgra" | "rgba";
 }
 
+export interface ResidentPreviewFrame {
+  device: GPUDevice;
+  texture: GPUTexture;
+}
+
+export type PreviewFrame = CachedPreviewFrame | ResidentPreviewFrame;
+
 export interface PreviewFrameCacheUsage {
+  gpuBytes: number;
   usedBytes: number;
   budgetBytes: number;
   frameCount: number;
@@ -26,11 +34,12 @@ interface Entry {
   compositionId: string;
   scope: string;
   frame: number;
-  data: CachedPreviewFrame;
+  data: PreviewFrame;
+  bytes: number;
 }
 
 /**
- * Finished preview frames in RAM, least recently used first. A scope names every input of a
+ * Finished preview frames on the GPU or in RAM, least recently used first. A scope names every input of a
  * frame except its index; each composition has one active scope, so the first lookup after an
  * edit drops frames that can never be shown again.
  */
@@ -41,6 +50,7 @@ export class PreviewFrameCache {
   readonly #schedule: (notify: () => void) => void;
   #budgetBytes: number;
   #usedBytes = 0;
+  #gpuBytes = 0;
   #revision = 0;
   #notifyPending = false;
   #framesMemo = new Map<string, { revision: number; frames: readonly number[] }>();
@@ -66,6 +76,7 @@ export class PreviewFrameCache {
   usage(): PreviewFrameCacheUsage {
     return {
       usedBytes: this.#usedBytes,
+      gpuBytes: this.#gpuBytes,
       budgetBytes: this.#budgetBytes,
       frameCount: this.#entries.size,
     };
@@ -92,7 +103,7 @@ export class PreviewFrameCache {
     if (removed) this.#changed();
   }
 
-  lookup(compositionId: string, scope: string, frame: number): CachedPreviewFrame | undefined {
+  lookup(compositionId: string, scope: string, frame: number): PreviewFrame | undefined {
     this.activate(compositionId, scope);
     const key = entryKey(scope, frame);
     const entry = this.#entries.get(key);
@@ -103,24 +114,33 @@ export class PreviewFrameCache {
   }
 
   /** Stores a finished frame; captures that finish after an edit changed the scope are dropped. */
-  store(compositionId: string, scope: string, frame: number, data: CachedPreviewFrame): boolean {
-    const bytes = data.pixels.byteLength;
+  store(compositionId: string, scope: string, frame: number, data: PreviewFrame): boolean {
+    const bytes =
+      "texture" in data ? data.texture.width * data.texture.height * 4 : data.pixels.byteLength;
     if (!this.enabled || bytes > this.#budgetBytes) return false;
     if (this.#activeScopes.get(compositionId) !== scope) return false;
     const key = entryKey(scope, frame);
     const existing = this.#entries.get(key);
     if (existing) this.#remove(key, existing);
-    this.#entries.set(key, { compositionId, scope, frame, data });
+    this.#entries.set(key, { compositionId, scope, frame, data, bytes });
+    if ("texture" in data) this.#gpuBytes += bytes;
     this.#usedBytes += bytes;
     this.#evictToBudget();
     this.#changed();
     return true;
   }
 
+  releaseDevice(device: GPUDevice): void {
+    const before = this.#gpuBytes;
+    for (const [key, entry] of this.#entries)
+      if ("texture" in entry.data && entry.data.device === device) this.#remove(key, entry);
+    if (this.#gpuBytes !== before) this.#changed();
+  }
+
   clear(): void {
+    this.#activeScopes.clear();
     if (this.#entries.size === 0) return;
-    this.#entries.clear();
-    this.#usedBytes = 0;
+    for (const [key, entry] of this.#entries) this.#remove(key, entry);
     this.#changed();
   }
 
@@ -151,7 +171,11 @@ export class PreviewFrameCache {
 
   #remove(key: string, entry: Entry): void {
     this.#entries.delete(key);
-    this.#usedBytes -= entry.data.pixels.byteLength;
+    this.#usedBytes -= entry.bytes;
+    if ("texture" in entry.data) {
+      this.#gpuBytes -= entry.bytes;
+      entry.data.texture.destroy();
+    }
   }
 
   #changed(): void {

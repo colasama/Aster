@@ -1,6 +1,7 @@
 import {
   compositionFrameIndex,
   compositionFrameTime,
+  previewTextureBudgetMb,
 } from "../../core/rendering/frame-cache-policy";
 import {
   type GpuMemoryBudgetMb,
@@ -17,14 +18,16 @@ import { previewFrameCache } from "../../core/rendering/preview-frame-cache";
 import type { SceneObservation } from "../../core/rendering/scene-protocol";
 import { getSceneGeneratorRegistryRevision } from "../../core/scene/scene-generator-registry";
 import type { GpuDiagnostics, Project, RendererMetrics } from "../../core/types";
-import { previewFramePlan } from "../frame-cache/cached-beauty-presenter";
-import { idleSlot } from "../frame-cache/preview-prerenderer";
+import { idleSlot, previewFramePlan } from "../frame-cache/preview-frame-plan";
 import type { RawVideoFrame } from "../gpu/frame-readback";
 import type { BeautyFrameRequest } from "../presentation/beauty-frame";
+import { presentCachedPreview } from "./preview-cache";
 import { NativePreviewCanvas } from "./preview-canvas";
 import { continuesPreview, type PreviewGesture, type PreviewStream } from "./preview-continuity";
 import { previewDocument } from "./preview-document";
 import { sceneUpdate } from "./scene-update";
+
+const memoryFailure = /GPU.*budget|budget.*GPU|out of memory/i;
 
 export interface NativeViewOptions {
   visualization: string;
@@ -59,6 +62,8 @@ export class NativePreviewView {
   #capturing?: Promise<unknown>;
   #disposed = false;
   #exclusive = false;
+  #textureBudgetMb = 0;
+  #disableTextures = false;
   #memoryPreference: GpuMemoryBudgetMb = "auto";
   #epoch = 0;
   #stream?: PreviewStream;
@@ -226,6 +231,17 @@ export class NativePreviewView {
     observe.receive(result);
   }
 
+  #cacheBudget({ request, options }: Work): number {
+    return this.#disableTextures || options.visualization !== "beauty"
+      ? 0
+      : previewTextureBudgetMb(
+          request.target.width,
+          request.target.height,
+          options.memoryBudgetMb,
+          previewFrameCache.usage().budgetBytes,
+        );
+  }
+
   #configuration(work: Work): string {
     return JSON.stringify([work.request.snapshot, this.#outputKey(work)]);
   }
@@ -239,6 +255,7 @@ export class NativePreviewView {
       purpose === "frame" ? options.editingLayerId : undefined,
       options.visualization === "beauty" ? undefined : options.selectedLayerId,
       options.memoryBudgetMb,
+      this.#cacheBudget({ request, options }),
       getSceneGeneratorRegistryRevision(),
     ]);
   }
@@ -246,6 +263,8 @@ export class NativePreviewView {
   async #ensure({ request, options }: Work): Promise<void> {
     const key = this.#configuration({ request, options });
     if (this.#project === request.project && this.#key === key) return;
+    previewFrameCache.releaseDevice(this.canvas.device);
+    this.#textureBudgetMb = this.#cacheBudget({ request, options });
     const residentKey = JSON.stringify([
       options.documentScope ?? request.snapshot.snapshotScope,
       this.#outputKey({ request, options }, "resident"),
@@ -302,7 +321,7 @@ export class NativePreviewView {
       visualization: options.visualization,
       editingLayerId: options.editingLayerId,
       selectedLayerId: options.visualization === "beauty" ? undefined : options.selectedLayerId,
-      memoryBudgetMb: options.memoryBudgetMb,
+      memoryBudgetMb: options.memoryBudgetMb - this.#textureBudgetMb,
     };
     return this.#id
       ? { id: this.#id, ready: await this.api.replace(this.#id, snapshot) }
@@ -319,7 +338,7 @@ export class NativePreviewView {
     if (!current()) return;
     if (display) this.caretChanged(this.#ready?.caretLayout);
     const plan = previewFramePlan(work.request),
-      scope = `native:${plan.scope}`;
+      scope = `native:${plan.scope}:${this.#key}`;
     const cacheable =
       !work.options.gesture &&
       work.options.visualization === "beauty" &&
@@ -327,25 +346,29 @@ export class NativePreviewView {
       plan.frame >= 0 &&
       (work.options.playing || plan.onFrame);
     if (cacheable) {
-      const cached = previewFrameCache.lookup(plan.compositionId, scope, plan.frame);
-      if (cached) {
-        if (display) {
-          await this.canvas.presentCached(cached);
-          this.presented(this.#metrics(work, started, 0, 1), this.diagnostics);
-        }
-        return;
-      }
+      const presented = await presentCachedPreview(
+        this.canvas,
+        previewFrameCache,
+        { ...plan, scope },
+        work.request.target,
+        this.#textureBudgetMb,
+        current,
+        display,
+      );
+      if (display && current() && presented)
+        this.presented(
+          this.#metrics(
+            work,
+            started,
+            presented.result?.render_and_share_ms ?? 0,
+            presented.hit ? 1 : 0,
+          ),
+          this.diagnostics,
+        );
+      return;
     }
-    const result = await this.canvas.present(
-      cacheable ? plan.frameTime : work.request.time,
-      cacheable,
-      current,
-      display,
-    );
-    if (!current() || result.skipped) return;
-    if (result.pixels)
-      previewFrameCache.store(plan.compositionId, scope, plan.frame, result.pixels);
-    if (display)
+    const result = await this.canvas.present(work.request.time, false, current, display);
+    if (display && current() && !result.skipped)
       this.presented(this.#metrics(work, started, result.render_and_share_ms, 0), this.diagnostics);
   }
 
@@ -362,11 +385,13 @@ export class NativePreviewView {
       } catch (error) {
         if (this.#disposed) throw error;
         const message = String(error);
+        const reclaim = this.#textureBudgetMb > 0 && memoryFailure.test(message);
         const retry =
           !restarted &&
           current() &&
-          (this.canvas.loss || /Native preview exited \(|\bEPIPE\b/.test(message));
+          (reclaim || this.canvas.loss || /Native preview exited \(|\bEPIPE\b/.test(message));
         if (!retry && !message.includes(PREVIEW_TERMINATED)) throw error;
+        if (reclaim) this.#disableTextures = true;
         await this.#restart();
         if (!retry || this.#disposed || !current()) throw error;
         restarted = true;
@@ -377,6 +402,7 @@ export class NativePreviewView {
   async #restart(): Promise<void> {
     const id = this.#id;
     this.#id = undefined;
+    previewFrameCache.releaseDevice(this.canvas.device);
     this.#key = undefined;
     this.#ready = undefined;
     this.#sample = undefined;
@@ -386,7 +412,11 @@ export class NativePreviewView {
         await this.api.close(id);
       } catch (error) {
         // Closing a failed producer can report its original failure after retiring the store.
-        if (!String(error).includes(PREVIEW_TERMINATED)) throw error;
+        if (
+          !String(error).includes(PREVIEW_TERMINATED) &&
+          !(this.#disableTextures && memoryFailure.test(String(error)))
+        )
+          throw error;
       }
     }
     if (this.canvas.loss && !this.#disposed) {
@@ -404,6 +434,7 @@ export class NativePreviewView {
 
   #metrics(work: Work, started: number, nativeMs: number, cacheHitRate: number): RendererMetrics {
     const elapsed = performance.now() - started;
+    const gpuBytes = previewFrameCache.usage().gpuBytes;
     const metrics: RendererMetrics = {
       fps: 1000 / Math.max(0.001, elapsed),
       frameMs: elapsed,
@@ -412,14 +443,15 @@ export class NativePreviewView {
       passCount: 0,
       dirtyNodes: 0,
       cacheHitRate,
-      estimatedVramMb: (work.request.target.width * work.request.target.height * 12) / 1048576,
+      estimatedVramMb:
+        (work.request.target.width * work.request.target.height * 12 + gpuBytes) / 1048576,
       transientTextureCount: 3,
       memoryBudgetMb: work.options.memoryBudgetMb,
     };
     return metrics;
   }
 
-  /** The exclusive editor benchmark measures evaluation and GPU presentation without RAM hits. */
+  /** The exclusive editor benchmark measures evaluation and GPU presentation without cache hits. */
   async presentUncached(
     request: BeautyFrameRequest,
     memoryBudgetMb: number,

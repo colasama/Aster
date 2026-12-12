@@ -4,13 +4,17 @@ import type {
   NativePreviewDelivery,
   NativePreviewDescriptor,
 } from "../../core/rendering/native-preview-protocol";
-import type { CachedPreviewFrame } from "../../core/rendering/preview-frame-cache";
+import {
+  type CachedPreviewFrame,
+  type PreviewFrame,
+  previewFrameCache,
+} from "../../core/rendering/preview-frame-cache";
 import { detectGpuMemory } from "../../desktop/gpu-memory";
 
 interface PendingFrame {
   request: number;
   time: number;
-  capture: boolean;
+  capture: boolean | GPUTexture;
   display: boolean;
   current(): boolean;
   resolve(value: { skipped: boolean; pixels?: CachedPreviewFrame }): void;
@@ -59,6 +63,7 @@ export class NativePreviewCanvas {
     }
     void device.lost.then((info) => {
       if (!this.#disposed) {
+        previewFrameCache.releaseDevice(device);
         this.#loss = new Error(`Preview GPU device lost: ${info.message}`);
         this.#pending?.reject(this.#loss);
       }
@@ -97,7 +102,12 @@ export class NativePreviewCanvas {
     });
   }
 
-  async present(time: number, capture: boolean, current: () => boolean, display = true) {
+  async present(
+    time: number,
+    capture: boolean | GPUTexture,
+    current: () => boolean,
+    display = true,
+  ) {
     if (this.#loss) throw this.#loss;
     const identity = this.#identity;
     if (!identity || this.#disposed || this.#pending)
@@ -156,17 +166,18 @@ export class NativePreviewCanvas {
       }
       this.device.pushErrorScope("validation");
       scoped = true;
+      const retained = typeof pending.capture === "boolean" ? undefined : pending.capture;
       if (pending.display) {
         if (this.canvas.width !== delivery.width) this.canvas.width = delivery.width;
         if (this.canvas.height !== delivery.height) this.canvas.height = delivery.height;
-      } else
+      } else if (!retained)
         offscreen = this.device.createTexture({
           size: [delivery.width, delivery.height],
           format: this.format,
           usage:
             GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
         });
-      const texture = offscreen ?? this.context.getCurrentTexture();
+      const texture = retained ?? offscreen ?? this.context.getCurrentTexture();
       this.device.queue.copyExternalImageToTexture(
         { source: video },
         { texture, premultipliedAlpha: true, colorSpace: "srgb" },
@@ -175,7 +186,16 @@ export class NativePreviewCanvas {
       let pixels: CachedPreviewFrame | undefined;
       let completion: Promise<void>;
       const stride = Math.ceil((delivery.width * 4) / 256) * 256;
-      if (pending.capture) {
+      if (retained && pending.display) {
+        const encoder = this.device.createCommandEncoder();
+        encoder.copyTextureToTexture(
+          { texture: retained },
+          { texture: this.context.getCurrentTexture() },
+          [delivery.width, delivery.height],
+        );
+        this.device.queue.submit([encoder.finish()]);
+      }
+      if (pending.capture === true) {
         readback = this.device.createBuffer({
           size: stride * delivery.height,
           usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
@@ -220,29 +240,41 @@ export class NativePreviewCanvas {
     }
   }
 
-  async presentCached(frame: CachedPreviewFrame): Promise<void> {
+  async presentCached(frame: PreviewFrame): Promise<void> {
     if (this.#loss) throw this.#loss;
     if (this.#disposed || this.#pending) throw new Error("Preview canvas is busy");
-    const expected = this.format === "bgra8unorm" ? "bgra" : "rgba";
-    if (
-      frame.pixelFormat !== expected ||
-      frame.pixels.byteLength !== frame.width * frame.height * 4
-    )
-      throw new Error("Cached preview format differs");
-    if (this.canvas.width !== frame.width) this.canvas.width = frame.width;
-    if (this.canvas.height !== frame.height) this.canvas.height = frame.height;
-    this.device.queue.writeTexture(
-      { texture: this.context.getCurrentTexture() },
-      frame.pixels,
-      { bytesPerRow: frame.width * 4 },
-      [frame.width, frame.height],
-    );
+    const resident = "texture" in frame;
+    const { width, height } = resident ? frame.texture : frame;
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+    if (resident) {
+      if (frame.device !== this.device || frame.texture.format !== this.format)
+        throw new Error("Cached preview device or format differs");
+      const encoder = this.device.createCommandEncoder();
+      encoder.copyTextureToTexture(
+        { texture: frame.texture },
+        { texture: this.context.getCurrentTexture() },
+        [width, height],
+      );
+      this.device.queue.submit([encoder.finish()]);
+    } else {
+      const expected = this.format === "bgra8unorm" ? "bgra" : "rgba";
+      if (frame.pixelFormat !== expected || frame.pixels.byteLength !== width * height * 4)
+        throw new Error("Cached preview format differs");
+      this.device.queue.writeTexture(
+        { texture: this.context.getCurrentTexture() },
+        frame.pixels,
+        { bytesPerRow: width * 4 },
+        [width, height],
+      );
+    }
     await this.device.queue.onSubmittedWorkDone();
   }
 
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    previewFrameCache.releaseDevice(this.device);
     if (this.#identity) receivers.delete(this.#identity.id);
     this.#pending?.reject(new Error("Preview canvas disposed"));
     this.context.unconfigure();

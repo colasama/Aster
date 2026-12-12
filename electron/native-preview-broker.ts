@@ -64,15 +64,24 @@ export class NativePreviewBroker {
     }
     if (this.#closing || this.#failure) throw this.#failure ?? new Error("Preview is closing");
     const reply = await this.#client.present(time);
+    const presentation = {
+      sequence: reply.sequence,
+      time: reply.time,
+      render_and_share_ms: reply.render_and_share_ms,
+      timings: reply.timings,
+    };
+    // The window can close while Rust is rendering. With no receiver left, return
+    // the producer slot directly instead of importing a texture into a dead frame.
+    if (frame.isDestroyed() || frame.detached) {
+      await this.#client.release(reply.sequence);
+      return presentation;
+    }
     if (reply.rgba) {
       // The pipe transfer owns a complete copy, independent of the producer's slot.
       // Only the invocation's trusted main frame receives these bytes in its preload.
       await this.#client.release(reply.sequence);
       return {
-        sequence: reply.sequence,
-        time: reply.time,
-        render_and_share_ms: reply.render_and_share_ms,
-        timings: reply.timings,
+        ...presentation,
         readback: {
           rgba: reply.rgba,
           width: ready.width,
@@ -147,12 +156,7 @@ export class NativePreviewBroker {
     // Electron retains VideoFrame resources through GPU completion. A presentation is
     // complete only after every import reference and the producer's lease have drained.
     await this.#released(completion);
-    return {
-      sequence: reply.sequence,
-      time: reply.time,
-      render_and_share_ms: reply.render_and_share_ms,
-      timings: reply.timings,
-    };
+    return presentation;
   }
 
   async #released(completion: Promise<void>): Promise<void> {
