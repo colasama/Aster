@@ -283,8 +283,8 @@ impl NativeProjectSession {
             visualization: context.visualization,
             text_bounds: rasters.text_bounds,
             motion_text_bounds: rasters.motion_text_bounds,
-            text_layouts: context.layouts.clone(),
-            locale: context.locale.clone(),
+            text_layouts: context.layouts,
+            locale: context.locale,
         };
         let output = FrameOutputContext {
             visualization: context.visualization,
