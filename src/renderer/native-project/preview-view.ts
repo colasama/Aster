@@ -30,6 +30,7 @@ export interface NativeViewOptions {
   visualization: string;
   selectedLayerId?: string;
   editingLayerId?: string;
+  documentScope?: string;
   memoryBudgetMb: number;
   playing: boolean;
   gesture?: PreviewGesture;
@@ -196,7 +197,7 @@ export class NativePreviewView {
     const id = this.#id;
     const ready = this.#ready;
     if (!id || !ready) return;
-    const { time, composition, snapshot } = request;
+    const { time, composition } = request;
     const boxes =
       this.#sample?.ready === ready && this.#sample.result.time === time
         ? this.#sample.result.pickBoxes
@@ -215,7 +216,7 @@ export class NativePreviewView {
       this.#ready !== ready ||
       this.#id !== id ||
       sample.generation !== ready.generation ||
-      sample.revision !== snapshot.projectRevision ||
+      sample.revision !== ready.source.revision ||
       sample.composition_id !== composition.id ||
       sample.time !== time
     )
@@ -229,13 +230,13 @@ export class NativePreviewView {
     return JSON.stringify([work.request.snapshot, this.#outputKey(work)]);
   }
 
-  #outputKey({ request, options }: Work): string {
+  #outputKey({ request, options }: Work, purpose: "frame" | "resident" = "frame"): string {
     return JSON.stringify([
       request.composition.id,
       request.target,
       request.antiAliasing,
       options.visualization,
-      options.editingLayerId,
+      purpose === "frame" ? options.editingLayerId : undefined,
       options.visualization === "beauty" ? undefined : options.selectedLayerId,
       options.memoryBudgetMb,
       getSceneGeneratorRegistryRevision(),
@@ -246,8 +247,8 @@ export class NativePreviewView {
     const key = this.#configuration({ request, options });
     if (this.#project === request.project && this.#key === key) return;
     const residentKey = JSON.stringify([
-      request.snapshot.snapshotScope,
-      this.#outputKey({ request, options }),
+      options.documentScope ?? request.snapshot.snapshotScope,
+      this.#outputKey({ request, options }, "resident"),
     ]);
     const update =
       this.#key && this.#residentKey === residentKey && this.#ready && this.#project
@@ -255,7 +256,7 @@ export class NativePreviewView {
             this.#project,
             request.project,
             this.#ready,
-            request.snapshot.projectRevision,
+            this.#ready.source.revision + 1,
             options.editingLayerId,
             options.visualization === "beauty" ? undefined : options.selectedLayerId,
           )
@@ -272,6 +273,8 @@ export class NativePreviewView {
       this.#id = undefined;
       return;
     }
+    if (opened.ready.caretLayout && opened.ready.caretLayout.layerId !== options.editingLayerId)
+      throw new Error("Native preview returned a caret for a different layer");
     this.canvas.bind(opened.id, opened.ready);
     if (this.#ready?.fontGeneration && opened.ready.fontGeneration !== this.#ready.fontGeneration)
       previewFrameCache.clear();
@@ -286,7 +289,10 @@ export class NativePreviewView {
 
   async #admit({ request, options }: Work) {
     const snapshot: NativePreviewSnapshot = {
-      ...request.snapshot,
+      // One native revision sequence spans document edits, temporary drafts and cancellation.
+      // Logical snapshot identities stay separate in the frame cache and selection callbacks.
+      snapshotScope: `preview:${crypto.randomUUID()}`,
+      projectRevision: request.snapshot.projectRevision,
       ...(await previewDocument(request.project, request.composition.id)),
       compositionId: request.composition.id,
       width: request.target.width,

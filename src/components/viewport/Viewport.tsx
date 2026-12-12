@@ -450,6 +450,7 @@ export function Viewport() {
               visualization: bufferView,
               selectedLayerId: state.selection[0],
               editingLayerId: textEditSession?.layerId,
+              documentScope: projectSnapshot.snapshotScope,
               observe: time === state.currentTime ? observe : undefined,
               playing: state.playing,
               gesture: state.playing
@@ -521,6 +522,7 @@ export function Viewport() {
     previewComposition,
     previewProject,
     previewSnapshot,
+    projectSnapshot.snapshotScope,
     observe,
     textEditSession,
     state.previewBase,

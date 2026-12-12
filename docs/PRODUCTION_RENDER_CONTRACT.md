@@ -52,6 +52,13 @@ payload. The authored digest continues to identify the last full document. A `re
 retains the previous generation. The caller can submit a newly authorized full document once
 all leases have drained. A wire failure retires the producer.
 
+Desktop gives each full admission a private resource scope. Its revision starts at the
+opening snapshot revision and advances once per acknowledged change, including a caret-only
+request with an empty layer list. Entering, submitting or cancelling a text draft can reuse
+the document's admitted resources. Draft IDs and editor revisions still identify separate
+cached frames and selections. A different document load, missing change history or changed
+resource grants requires a full admission.
+
 `query` addresses one generation, composition and time. A request can select up to 64 IDs.
 Visibility, local and source time, transforms and projected corners come from the scene evaluator.
 Optional picking boxes are ordered front to back. A missing list permits local picking when
