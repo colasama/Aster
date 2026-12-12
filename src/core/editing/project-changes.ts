@@ -1,13 +1,13 @@
 import type { Id, Project } from "../types";
 
-export class LayerWrites {
-  readonly indexes = new Map<Id, Map<Id, number>>();
-
+/** "order" invalidates all cached positions within this composition only. */
+export class LayerWrites extends Map<Id, Map<Id, number> | "order"> {
   add(composition: Id, layer: Id, index: number) {
-    let layers = this.indexes.get(composition);
+    let layers = this.get(composition);
+    if (layers === "order") return;
     if (!layers) {
       layers = new Map();
-      this.indexes.set(composition, layers);
+      this.set(composition, layers);
     }
     layers.set(layer, index);
   }
@@ -20,7 +20,7 @@ interface Revision {
 }
 
 // History owns document lifetimes. If an ancestor was collected or a transaction
-// changed topology, the two paths will not meet and the renderer must resync.
+// changed document resources, the two paths will not meet and the renderer must resync.
 const revisions = new WeakMap<Project, Revision>();
 
 function revision(project: Project): Revision {
@@ -43,7 +43,7 @@ export function recordRestoration(project: Project, restored: Project) {
 }
 
 /** Union writes up to the shared ancestor, including sibling gesture samples.
- * Layer indexes are stable along both paths. */
+ * Structural writes supersede positional indexes in either direction. */
 export function changesBetween(base: Project, project: Project): LayerWrites | undefined {
   let left: Revision | undefined = revision(base);
   let right: Revision | undefined = revision(project);
@@ -52,8 +52,10 @@ export function changesBetween(base: Project, project: Project): LayerWrites | u
     if (left === right) return result;
     const step: Revision = left.depth > right.depth ? left : right;
     if (!step.writes) return;
-    for (const [composition, layers] of step.writes.indexes)
-      for (const [id, index] of layers) result.add(composition, id, index);
+    for (const [composition, layers] of step.writes) {
+      if (layers === "order") result.set(composition, "order");
+      else for (const [id, index] of layers) result.add(composition, id, index);
+    }
     if (step === left) left = step.parent?.deref();
     else right = step.parent?.deref();
   }

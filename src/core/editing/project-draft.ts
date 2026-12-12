@@ -22,12 +22,7 @@ export class ProjectDraft {
 
   prepare(operation: Operation) {
     const { base, project } = this;
-    if (
-      !("layerId" in operation) ||
-      operation.type === "reorderLayer" ||
-      operation.type === "removeLayer"
-    )
-      this.#writes = undefined;
+    if (!("layerId" in operation) && operation.type !== "addLayer") this.#writes = undefined;
     switch (operation.type) {
       case "setActiveComposition":
       case "addProjectFont":
@@ -80,9 +75,11 @@ export class ProjectDraft {
       case "addLayer":
       case "precomposeLayers":
       case "reorderLayer":
-      case "removeLayer":
-        this.#composition(activeComposition(project));
+      case "removeLayer": {
+        const composition = this.#composition(activeComposition(project));
+        this.#writes?.set(composition.id, "order");
         return;
+      }
       default: {
         const composition = this.#composition(activeComposition(project));
         const index = composition.layers.findIndex((layer) => layer.id === operation.layerId);

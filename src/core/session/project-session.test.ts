@@ -35,16 +35,14 @@ it("rejects out-of-order proposals, retries exactly once, and preserves writes a
     [committed, undone],
     [undone, redone],
   ]) {
-    expect(changesBetween(left, right)?.indexes.get(composition.id)).toEqual(
-      new Map([[layerId, 0]]),
-    );
+    expect(changesBetween(left, right)?.get(composition.id)).toEqual(new Map([[layerId, 0]]));
   }
   session.commit({
     requestId: "4",
     baseRevision: 3,
     operations: [{ type: "removeLayer", layerId }],
   });
-  expect(changesBetween(base, session.state.project)).toBeUndefined();
+  expect(changesBetween(base, session.state.project)?.get(composition.id)).toBe("order");
 });
 
 it("keeps invalid, cancelled and read-only operations out of history", () => {
