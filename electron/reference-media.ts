@@ -20,10 +20,11 @@ export function runMediaProcess(
   args: string[],
   signal: AbortSignal,
   maxBytes = 12 * 1024 * 1024,
+  input?: Buffer,
 ): Promise<{ stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn(executable, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(executable, args, { windowsHide: true });
     const chunks: Buffer[] = [];
     let bytes = 0;
     let stderr = "";
@@ -32,6 +33,8 @@ export function runMediaProcess(
       failure ??= error;
       child.kill();
     };
+    child.stdin.on("error", stop);
+    child.stdin.end(input);
     const abort = () => stop(new Error("Reference media request cancelled"));
     signal.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(() => stop(new Error("Reference media request timed out")), 60_000);
