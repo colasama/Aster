@@ -133,6 +133,15 @@ impl NativeProjectDocument {
         Ok(Some(engine))
     }
 
+    pub fn query(
+        &self,
+        composition_id: &str,
+        time: f64,
+        ids: &[String],
+    ) -> Result<aster_eval::SceneQuery, ProjectRenderError> {
+        Ok(self.scene.query(composition_id, time, ids)?)
+    }
+
     pub fn resource_requests(
         &self,
         frame: &FramePlanRequest,

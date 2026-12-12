@@ -141,6 +141,23 @@ impl PreviewProducer for PreviewProjectSession {
             .clone())
     }
 
+    fn query(
+        &self,
+        composition_id: &str,
+        time: f64,
+        ids: &[String],
+    ) -> Result<aster_eval::SceneQuery, Box<dyn std::error::Error>> {
+        let state = self.state.as_ref().ok_or("preview snapshot is not open")?;
+        if ids.len() > 64 {
+            return Err("selection query exceeds 64 layers".into());
+        }
+        let result = state.session.query(composition_id, time, ids)?;
+        if serde_json::to_vec(&result)?.len() > 1_800_000 {
+            return Err("selection reply exceeds transport budget".into());
+        }
+        Ok(result)
+    }
+
     fn replace(
         &mut self,
         project: &Path,

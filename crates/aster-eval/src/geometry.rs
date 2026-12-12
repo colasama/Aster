@@ -177,10 +177,34 @@ impl GeometryProjection {
             point.0[1] * self.size[1] + self.anchor[1],
             self.anchor[2],
         ];
-        let position = self.transform.position;
-        let (world, clip) = if self.three_dimensional {
+        let (world, clip) = self
+            .transform
+            .project_point(local, self.three_dimensional, camera);
+        paint.vertex(
+            SceneVertex {
+                clip,
+                world,
+                uv: [point.0[0] + 0.5, point.0[1] + 0.5],
+                normal: self.normal,
+                tangent: [self.tangent[0], self.tangent[1], self.tangent[2], 1.0],
+                media_type: self.media_type,
+            },
+            self.composition_size,
+        )
+    }
+}
+
+impl EvaluatedTransform {
+    pub(crate) fn project_point(
+        &self,
+        local: [f64; 3],
+        three_dimensional: bool,
+        camera: &CameraProjector,
+    ) -> ([f64; 3], [f64; 3]) {
+        let position = self.position;
+        if three_dimensional {
             let world = Vector3(local)
-                .rotate_euler(self.transform.rotation)
+                .rotate_euler(self.rotation)
                 .add(Vector3(position))
                 .0;
             let projected = camera.project(world);
@@ -193,24 +217,13 @@ impl GeometryProjection {
                 ],
             )
         } else {
-            let angle = self.transform.rotation[2] * std::f64::consts::PI / 180.0;
+            let angle = self.rotation[2] * std::f64::consts::PI / 180.0;
             let world = [
                 position[0] + local[0] * angle.cos() - local[1] * angle.sin(),
                 position[1] + local[0] * angle.sin() + local[1] * angle.cos(),
                 position[2] + local[2],
             ];
             (world, [world[0], world[1], 1.0])
-        };
-        paint.vertex(
-            SceneVertex {
-                clip,
-                world,
-                uv: [point.0[0] + 0.5, point.0[1] + 0.5],
-                normal: self.normal,
-                tangent: [self.tangent[0], self.tangent[1], self.tangent[2], 1.0],
-                media_type: self.media_type,
-            },
-            self.composition_size,
-        )
+        }
     }
 }

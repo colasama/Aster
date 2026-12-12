@@ -101,6 +101,15 @@ impl NativeProjectSession {
         }
     }
 
+    pub fn query(
+        &self,
+        composition_id: &str,
+        time: f64,
+        ids: &[String],
+    ) -> Result<aster_eval::SceneQuery, ProjectRenderError> {
+        self.files.document.query(composition_id, time, ids)
+    }
+
     pub fn prepare(
         &mut self,
         frame: &FramePlanRequest,

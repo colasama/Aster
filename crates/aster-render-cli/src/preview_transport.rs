@@ -65,6 +65,14 @@ pub(crate) trait PreviewProducer {
         time: Option<f64>,
         capture: bool,
     ) -> Result<PreviewProducedFrame, Box<dyn std::error::Error>>;
+    fn query(
+        &self,
+        _composition_id: &str,
+        _time: f64,
+        _ids: &[String],
+    ) -> Result<aster_eval::SceneQuery, Box<dyn std::error::Error>> {
+        Err("fixed preview source cannot be queried".into())
+    }
     fn replace(
         &mut self,
         _project: &Path,
@@ -202,6 +210,13 @@ enum PreviewCommand {
         sequence: u64,
         generation: u64,
         time: Option<f64>,
+        query: Option<Vec<String>>,
+    },
+    Query {
+        generation: u64,
+        time: f64,
+        composition_id: Option<String>,
+        query: Vec<String>,
     },
     Replace {
         generation: u64,
@@ -240,6 +255,20 @@ enum PreviewReply<'a> {
         render_and_share_ms: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         timings: Option<PreviewFrameTimings>,
+        #[serde(flatten)]
+        query: Option<aster_eval::SceneQuery>,
+    },
+    Geometry {
+        generation: u64,
+        revision: u64,
+        composition_id: String,
+        time: f64,
+        #[serde(flatten)]
+        query: aster_eval::SceneQuery,
+    },
+    Resync {
+        generation: u64,
+        reason: String,
     },
     Released {
         sequence: u64,
@@ -307,10 +336,45 @@ impl PreviewTransportArgs {
                 return Err("preview control exceeds limit or is incomplete".into());
             }
             match serde_json::from_slice::<PreviewCommand>(&bytes)? {
+                PreviewCommand::Query {
+                    generation: requested,
+                    time,
+                    composition_id,
+                    query,
+                } => {
+                    let reply = match &description.source {
+                        PreviewSource::Project {
+                            composition_id: current,
+                            revision,
+                            ..
+                        } if generation == requested => {
+                            let composition_id = composition_id.unwrap_or_else(|| current.clone());
+                            match producer.query(&composition_id, time, &query) {
+                                Ok(query) => PreviewReply::Geometry {
+                                    generation,
+                                    time,
+                                    composition_id,
+                                    revision: *revision,
+                                    query,
+                                },
+                                Err(error) => PreviewReply::Resync {
+                                    generation,
+                                    reason: error.to_string(),
+                                },
+                            }
+                        }
+                        _ => PreviewReply::Resync {
+                            generation,
+                            reason: "query requires the current project generation".into(),
+                        },
+                    };
+                    reply.write(&mut output)?;
+                }
                 PreviewCommand::Present {
                     sequence,
                     generation: requested,
                     time,
+                    query,
                 } => {
                     if requested != generation
                         || sequence <= latest
@@ -323,6 +387,13 @@ impl PreviewTransportArgs {
                         );
                     }
                     let started = Instant::now();
+                    let query = match (&description.source, time, query) {
+                        (PreviewSource::Project { composition_id, .. }, Some(time), Some(ids)) => {
+                            Some(producer.query(composition_id, time, &ids)?)
+                        }
+                        (_, _, None) => None,
+                        _ => return Err("frame query requires a timed project frame".into()),
+                    };
                     let produced = producer.render(time, false)?;
                     let extent = Extent2d {
                         width: description.width,
@@ -390,6 +461,7 @@ impl PreviewTransportArgs {
                         transfer,
                         render_and_share_ms: started.elapsed().as_secs_f64() * 1000.0,
                         timings: produced.timings,
+                        query,
                     }
                     .write(&mut output)?;
                     if let Some(bytes) = pixels {

@@ -222,26 +222,7 @@ impl SceneProject {
                     "nested adjustment requires a texture surface wrapper".into(),
                 ));
             }
-            // Hold the source, transforms and effects at the same timeline address.
-            // Visibility and trimming remain tied to the composition clock.
-            let mut layer_time = input.time;
-            for effect in &compiled.effects {
-                if effect.enabled && effect.effect_type == "posterize-time" {
-                    let rate = effect
-                        .evaluate(layer_time)?
-                        .value("frameRate", 12.0)
-                        .clamp(1.0, 240.0);
-                    let frame = layer_time * rate;
-                    // Preserve exact frame boundaries after division by a fractional rate.
-                    let nearest = frame.round();
-                    let held = if (frame - nearest).abs() <= frame.abs() * f64::EPSILON * 2.0 {
-                        nearest
-                    } else {
-                        frame.floor()
-                    };
-                    layer_time = held / rate;
-                }
-            }
+            let layer_time = compiled.sample_time(input.time)?;
             let shared_time = (layer_time == input.time).then_some(&mut *evaluation);
             let local =
                 self.resolve_transform(input.composition, index, layer_time, shared_time)?;
@@ -322,5 +303,146 @@ impl SceneProject {
             }
         }
         Ok(output)
+    }
+}
+
+impl super::CompiledLayer {
+    fn sample_time(&self, time: f64) -> Result<f64, EvaluationError> {
+        // Hold the source, transforms and effects at the same timeline address.
+        // Visibility and trimming remain tied to the composition clock.
+        let mut layer_time = time;
+        for effect in &self.effects {
+            if effect.enabled && effect.effect_type == "posterize-time" {
+                let rate = effect
+                    .evaluate(layer_time)?
+                    .value("frameRate", 12.0)
+                    .clamp(1.0, 240.0);
+                let frame = layer_time * rate;
+                // Preserve exact frame boundaries after division by a fractional rate.
+                let nearest = frame.round();
+                let held = if (frame - nearest).abs() <= frame.abs() * f64::EPSILON * 2.0 {
+                    nearest
+                } else {
+                    frame.floor()
+                };
+                layer_time = held / rate;
+            }
+        }
+
+        Ok(layer_time)
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneQuery {
+    pub visible_layer_ids: Vec<String>,
+    pub geometry: Vec<LayerSelection>,
+}
+
+/// Selection uses the authored layer box, before clones, glyph cropping and post effects.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerSelection {
+    pub id: String,
+    pub visible: bool,
+    pub local_time: f64,
+    pub source_time: f64,
+    pub transform: EvaluatedTransform,
+    pub width: f64,
+    pub height: f64,
+    pub corners: [[f64; 2]; 4],
+}
+
+impl SceneProject {
+    pub fn query(
+        &self,
+        composition_id: &str,
+        time: f64,
+        ids: &[String],
+    ) -> Result<SceneQuery, EvaluationError> {
+        if !time.is_finite() {
+            return Err(EvaluationError::InvalidTime);
+        }
+        let index = self.composition_index(composition_id)?;
+        let composition = &self.compositions[index];
+        let layers = &self.project.compositions[index].layers;
+        let visible = self.visible_indices(index, time);
+        let mut result = SceneQuery {
+            visible_layer_ids: visible.iter().map(|i| layers[*i].id.clone()).collect(),
+            geometry: Vec::with_capacity(ids.len()),
+        };
+        if ids.is_empty() {
+            return Ok(result);
+        }
+        let camera = match self.camera(composition_id, time)? {
+            Some(camera) => camera,
+            None => crate::CameraTrack::default_evaluated(
+                composition.size,
+                &crate::EvaluationLimits::default(),
+            )?,
+        };
+        let projector =
+            crate::CameraProjector::new(&camera.pose, &camera.projection, composition.size);
+        let mut evaluation = Evaluation::default();
+        for id in ids {
+            let Some(&i) = composition.layer_indices.get(id) else {
+                continue;
+            };
+            let layer = &layers[i];
+            let compiled = &composition.layers[i];
+            let local_time = compiled.sample_time(time)?;
+            let transform = self.resolve_transform(
+                index,
+                i,
+                local_time,
+                (local_time == time).then_some(&mut evaluation),
+            )?;
+            let duration = if let Some(nested) = compiled.nested {
+                self.compositions[nested].duration
+            } else {
+                layer
+                    .source_id
+                    .value()
+                    .and_then(|id| self.project.sources.iter().find(|s| &s.id == id))
+                    .and_then(|source| source.duration.value())
+                    .map(Self::number)
+                    .transpose()?
+                    .unwrap_or(f64::INFINITY)
+            };
+            let source_time = compiled.clock.evaluate(local_time, duration)?;
+            let [width, height] = if layer.kind == "solid"
+                && let Some(solid) = layer.solid.value()
+            {
+                [Self::number(&solid.width)?, Self::number(&solid.height)?]
+            } else if layer.three_dimensional
+                && let Some(nested) = compiled.nested
+            {
+                self.compositions[nested].size
+            } else {
+                compiled.size
+            };
+            let corners = [[0., 0.], [width, 0.], [width, height], [0., height]].map(|[x, y]| {
+                let local = [
+                    (x - transform.anchor[0]) * transform.scale[0] / 100.,
+                    (y - transform.anchor[1]) * transform.scale[1] / 100.,
+                    -transform.anchor[2] * transform.scale[2] / 100.,
+                ];
+                let (_, [x, y, _]) =
+                    transform.project_point(local, layer.three_dimensional, &projector);
+                [x, y]
+            });
+            result.geometry.push(LayerSelection {
+                id: id.clone(),
+                visible: visible.binary_search(&i).is_ok(),
+                local_time,
+                source_time,
+                transform,
+                width,
+                height,
+                corners,
+            });
+        }
+        Ok(result)
     }
 }

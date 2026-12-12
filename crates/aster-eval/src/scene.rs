@@ -9,6 +9,7 @@ mod generators;
 pub use generators::GeneratorFrameSettings;
 mod evaluate;
 pub use auxiliary::AuxiliaryBudget;
+pub use evaluate::{LayerSelection, SceneQuery};
 mod material_identity;
 mod materials;
 pub use material_identity::RenderIdentity;

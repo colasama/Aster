@@ -85,3 +85,42 @@ fn native_scene_budgets_cycles_and_cloner_instances_are_bounded() -> Result<(), 
     );
     Ok(())
 }
+
+#[test]
+fn selection_shares_posterized_time_parent_transform_and_half_open_visibility()
+-> Result<(), Box<dyn Error>> {
+    let mut project: Project = serde_json::from_str(include_str!(
+        "../../../examples/projects/minimal-golden.aster.json"
+    ))?;
+    let composition = &mut project.compositions[0];
+    let root = composition.id.clone();
+    composition.layers.truncate(1);
+    let mut child = composition.layers[0].clone();
+    child.id = "child".into();
+    child.parent_id = Field::Value(composition.layers[0].id.clone());
+    child.solo = true;
+    child.effects = serde_json::from_str(
+        r#"[{"id":"hold","type":"posterize-time","name":"Hold","enabled":true,"parameters":{"frameRate":2}}]"#,
+    )?;
+    child.expressions = Field::Value([("position.0".into(), "time * 20".into())].into());
+    child.time_offset = Field::Value(1.into());
+    composition.layers.push(child);
+    let scene = SceneProject::compile(
+        project,
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    )?;
+    let ids = ["child".into(), "stale".into()];
+    let query = scene.query(&root, 0.97, &ids)?;
+    assert_eq!(query.visible_layer_ids, ["child"]);
+    assert_eq!(query.geometry.len(), 1);
+    let sample = &query.geometry[0];
+    assert_eq!(sample.local_time, 0.5);
+    assert_eq!(sample.source_time, 1.5);
+    assert_eq!(sample.transform, scene.evaluate(&root, 0.97)?[0].transform);
+    assert_eq!(sample.corners[0], [10., 90.]);
+    assert!(!scene.query(&root, 2., &ids)?.geometry[0].visible);
+    assert!(scene.query(&root, 0., &ids)?.geometry[0].visible);
+    Ok(())
+}
