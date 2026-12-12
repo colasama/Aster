@@ -10,12 +10,12 @@ describe("editorPermissionAllowed", () => {
   const contents = {} as WebContents;
   const window = () => editorWindow(contents);
 
-  it("allows local fonts and sanitized clipboard writes for the editor", () => {
-    expect(editorPermissionAllowed(contents, "local-fonts", window)).toBe(true);
+  it("allows sanitized clipboard writes for the editor", () => {
     expect(editorPermissionAllowed(contents, "clipboard-sanitized-write", window)).toBe(true);
   });
 
   it("denies clipboard reads and unlisted permissions", () => {
+    expect(editorPermissionAllowed(contents, "local-fonts", window)).toBe(false);
     expect(editorPermissionAllowed(contents, "clipboard-read", window)).toBe(false);
     expect(editorPermissionAllowed(contents, "media", window)).toBe(false);
     expect(editorPermissionAllowed(contents, "unknown", window)).toBe(false);

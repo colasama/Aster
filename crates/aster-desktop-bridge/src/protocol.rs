@@ -76,6 +76,12 @@ struct BridgeRuntime {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FontInventoryArgs {
+    known_generation: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct PathArgs {
     path: String,
 }
@@ -261,6 +267,13 @@ impl BridgeRuntime {
         match command.as_str() {
             "renderer_capabilities" => serde_json::to_value(RendererCapabilities::default())
                 .map_err(|error| error.to_string()),
+            "list_system_fonts" => {
+                let args: FontInventoryArgs = serde_json::from_value(args)
+                    .map_err(|error| format!("invalid font inventory request: {error}"))?;
+                let inventory = aster_text::SystemFontInventory::refresh(args.known_generation)
+                    .map_err(|error| error.to_string())?;
+                serde_json::to_value(inventory).map_err(|error| error.to_string())
+            }
             "save_project" => {
                 let args: ProjectArgs = serde_json::from_value(args)
                     .map_err(|error| format!("invalid command arguments: {error}"))?;

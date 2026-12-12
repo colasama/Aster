@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld(
     getGpuMemoryDevices: () => ipcRenderer.invoke("aster:gpu-memory-devices"),
     fonts: Object.freeze({
       list: () => ipcRenderer.invoke("aster:fonts-list"),
+      names: () => ipcRenderer.invoke("aster:font-family-names"),
     }),
     updatePreferences: (preferences: Record<string, unknown>) =>
       ipcRenderer.invoke("aster:preferences-update", preferences),

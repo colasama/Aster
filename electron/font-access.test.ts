@@ -6,36 +6,24 @@ vi.mock("electron", () => ({ ipcMain: { handle } }));
 
 import { registerFontAccess } from "./font-access";
 
-it("restricts inventory to the editor, coalesces requests and restores background throttling on error", async () => {
-  let reject!: (error: Error) => void;
-  const contents = {
-    id: 1,
-    mainFrame: {},
-    getBackgroundThrottling: () => true,
-    setBackgroundThrottling: vi.fn(),
-    isDestroyed: () => false,
-    executeJavaScript: vi.fn(
-      () =>
-        new Promise((_resolve, fail) => {
-          reject = fail;
-        }),
-    ),
-  };
-  registerFontAccess(() => ({ webContents: contents }) as unknown as BrowserWindow);
-  const listener = handle.mock.calls.at(-1)?.[1] as (event: IpcMainInvokeEvent) => Promise<unknown>;
-  await expect(
-    listener({ sender: contents, senderFrame: {} } as unknown as IpcMainInvokeEvent),
-  ).rejects.toThrow("restricted");
+it("restricts both native font inventory views to the primary editor frame", async () => {
+  const contents = { mainFrame: {} };
+  const read = vi.fn(async () => ({ generation: 1, fonts: [], names: ["Family"] }));
+  registerFontAccess(() => ({ webContents: contents }) as unknown as BrowserWindow, read);
+  for (const [, listener] of handle.mock.calls) {
+    await expect(
+      listener({ sender: contents, senderFrame: {} } as unknown as IpcMainInvokeEvent),
+    ).rejects.toThrow("restricted");
+    await expect(
+      listener({ sender: {}, senderFrame: contents.mainFrame } as unknown as IpcMainInvokeEvent),
+    ).rejects.toThrow("restricted");
+  }
+  expect(read).not.toHaveBeenCalled();
   const event = {
     sender: contents,
     senderFrame: contents.mainFrame,
   } as unknown as IpcMainInvokeEvent;
-  const first = listener(event);
-  const second = listener(event);
-  expect(contents.executeJavaScript).toHaveBeenCalledTimes(1);
-  expect(contents.setBackgroundThrottling).toHaveBeenCalledWith(false);
-  reject(new Error("inventory unavailable"));
-  const results = await Promise.allSettled([first, second]);
-  expect(results.every((result) => result.status === "rejected")).toBe(true);
-  expect(contents.setBackgroundThrottling.mock.calls).toEqual([[false], [true]]);
+  const results = await Promise.all(handle.mock.calls.map(([, listener]) => listener(event)));
+  expect(results).toEqual([[], ["Family"]]);
+  expect(read).toHaveBeenCalledTimes(1);
 });

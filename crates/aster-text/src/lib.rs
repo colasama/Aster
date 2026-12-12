@@ -51,6 +51,7 @@ pub use face::{FontAxis, FontFaceId, FontFaceMetadata, FontStyle};
 pub use glyph_generations::{
     GlyphGeneration, GlyphGenerationConfig, GlyphGenerations, GlyphPage, GlyphPlacement,
 };
+pub use platform_fonts::SystemFontInventory;
 pub use project_font_input::ProjectFontConfig;
 pub use project_fonts::{ProjectFontResolution, ProjectFontSet};
 pub use raster::{

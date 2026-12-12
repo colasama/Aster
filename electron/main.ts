@@ -1403,7 +1403,13 @@ if (hasSingleInstanceLock)
         });
         nativePreviewHost.registerIpc();
       }
-      registerFontAccess(() => primaryWindow);
+      registerFontAccess(
+        () => primaryWindow,
+        async (knownGeneration) => {
+          if (!desktopBridge) throw new Error("Aster desktop bridge is unavailable");
+          return desktopBridge.invoke("list_system_fonts", { knownGeneration });
+        },
+      );
       registerEditorPermissions(session.defaultSession, () => primaryWindow);
       await renderQueueManager.startScheduler(
         nativeQueueHost ?? {

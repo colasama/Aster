@@ -3,7 +3,7 @@ import type { BrowserWindow, Session, WebContents } from "electron";
 // Installing permission handlers makes Chromium route every renderer permission through them.
 // Anything not listed here is denied, including clipboard writes the web platform grants by
 // default with a user gesture.
-const EDITOR_PERMISSIONS = new Set(["local-fonts", "clipboard-sanitized-write"]);
+const EDITOR_PERMISSIONS = new Set(["clipboard-sanitized-write"]);
 
 export function editorPermissionAllowed(
   contents: WebContents | null,

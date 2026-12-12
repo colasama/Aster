@@ -1,11 +1,10 @@
-import { listSystemFonts } from "../../desktop/fonts";
+import { installedFontNames } from "../../desktop/fonts";
 import { isGenericFontFamily } from "../layers/text-style";
 import type { Project } from "../types";
 
-/** Detect native fallback by comparing multiple generic faces. This is not a font-file inventory. */
+/** The standalone web editor can estimate fallback when local font access is denied. */
 export function checkFontAvailability(family: string) {
-  if (["serif", "sans-serif", "monospace", "system-ui", "cursive", "fantasy"].includes(family))
-    return { family, available: true, method: "generic-family" };
+  if (isGenericFontFamily(family)) return { family, available: true, method: "generic-family" };
   const context = document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("Font measurement is unavailable");
   const sample = "mmmmWWWWii0123456789汉字";
@@ -20,23 +19,20 @@ export function checkFontAvailability(family: string) {
 
 export type FontAvailability = (family: string) => boolean;
 
-/**
- * Resolves whether a single family name renders as itself. Embedded project fonts and the system
- * inventory answer first; fallback metrics cover localized and alias names (for example 微软雅黑)
- * that the inventory reports under another name, and runtimes without an inventory.
- */
+/** Native names include localized aliases recognized by the renderer's font index. */
 export async function resolveFontAvailability(project: Project): Promise<FontAvailability> {
   const embedded = new Set((project.fonts ?? []).map((font) => font.family.toLowerCase()));
   let installed: ReadonlySet<string> = new Set();
   try {
-    installed = new Set((await listSystemFonts()).map((font) => font.family.toLowerCase()));
-  } catch {
-    // Fallback metrics alone still detect missing families.
+    installed = await installedFontNames();
+  } catch (error) {
+    if (window.asterDesktop) throw error;
   }
   const measured = new Map<string, boolean>();
   return (family) => {
     const key = family.trim().toLowerCase();
     if (!key || isGenericFontFamily(key) || embedded.has(key) || installed.has(key)) return true;
+    if (window.asterDesktop) return false;
     let available = measured.get(key);
     if (available === undefined) {
       try {

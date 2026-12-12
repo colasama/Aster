@@ -1,3 +1,7 @@
+mod inventory;
+
+pub use inventory::SystemFontInventory;
+
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},

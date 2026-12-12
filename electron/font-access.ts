@@ -1,30 +1,59 @@
 import { type BrowserWindow, ipcMain } from "electron";
 
-// Fixed code and a user gesture let external automation use Chromium's native font inventory.
-const FONT_INVENTORY_SCRIPT = `window.queryLocalFonts().then(fonts => fonts.map(({family, fullName, postscriptName, style}) => ({family, fullName, postscriptName, style})))`;
+interface FontInventory {
+  generation: number;
+  fonts: unknown[];
+  names: string[];
+}
 
-export function registerFontAccess(window: () => BrowserWindow | undefined) {
-  let pending: { ownerId: number; result: Promise<unknown> } | undefined;
-  ipcMain.handle("aster:fonts-list", async (event) => {
-    if (event.sender !== window()?.webContents || event.senderFrame !== event.sender.mainFrame)
-      throw new Error("Font inventory is restricted to the editor");
-    if (pending?.ownerId === event.sender.id) return pending.result;
-    const result = (async () => {
-      // Chromium requires a visible page even with permission. Keep background MCP calls working
-      // without focusing the editor, then restore its normal power-saving policy.
-      const throttling = event.sender.getBackgroundThrottling();
-      event.sender.setBackgroundThrottling(false);
-      try {
-        return await event.sender.executeJavaScript(FONT_INVENTORY_SCRIPT, true);
-      } finally {
-        if (!event.sender.isDestroyed()) event.sender.setBackgroundThrottling(throttling);
-      }
-    })();
-    pending = { ownerId: event.sender.id, result };
-    try {
-      return await result;
-    } finally {
-      if (pending?.result === result) pending = undefined;
+interface InventoryCache {
+  snapshot?: FontInventory;
+  pending?: Promise<FontInventory>;
+}
+
+let current: InventoryCache = {};
+
+/** Preview and desktop bridge generations belong to separate native processes. */
+export function invalidateFontInventory() {
+  // An in-flight response may finish, but can only populate its old cache.
+  current = {};
+}
+
+export function registerFontAccess(
+  window: () => BrowserWindow | undefined,
+  read: (knownGeneration?: number) => Promise<unknown>,
+) {
+  const inventory = async (cache: InventoryCache): Promise<FontInventory> => {
+    const value = await read(cache.snapshot?.generation);
+    if (value === null && cache.snapshot) return cache.snapshot;
+    const result = value as Partial<FontInventory> | null;
+    if (
+      !result ||
+      typeof result.generation !== "number" ||
+      !Number.isSafeInteger(result.generation) ||
+      !Array.isArray(result.fonts) ||
+      !Array.isArray(result.names)
+    ) {
+      throw new Error("Invalid native font inventory");
     }
-  });
+    cache.snapshot = { generation: result.generation, fonts: result.fonts, names: result.names };
+    return cache.snapshot;
+  };
+  for (const [channel, field] of [
+    ["aster:fonts-list", "fonts"],
+    ["aster:font-family-names", "names"],
+  ] as const) {
+    ipcMain.handle(channel, async (event) => {
+      if (event.sender !== window()?.webContents || event.senderFrame !== event.sender.mainFrame)
+        throw new Error("Font inventory is restricted to the editor");
+      const cache = current;
+      cache.pending ??= inventory(cache);
+      const request = cache.pending;
+      try {
+        return (await request)[field];
+      } finally {
+        if (cache.pending === request) cache.pending = undefined;
+      }
+    });
+  }
 }
