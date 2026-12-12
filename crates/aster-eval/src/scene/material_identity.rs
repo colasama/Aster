@@ -7,7 +7,7 @@ use serde::{
     Deserialize, Deserializer, Serialize,
     de::{MapAccess, Visitor},
 };
-use serde_json::Number;
+use serde_json::{Number, value::RawValue};
 use std::{collections::BTreeMap, fmt};
 
 /// Render IDs deliberately retain ECMAScript JSON property order rather than canonical IR order.
@@ -129,12 +129,14 @@ impl RenderIdentity {
 }
 
 #[derive(Deserialize)]
-struct MaterialDocument {
-    compositions: Vec<MaterialComposition>,
+struct MaterialDocument<'a> {
+    #[serde(borrow)]
+    compositions: Vec<MaterialComposition<'a>>,
 }
 #[derive(Deserialize)]
-struct MaterialComposition {
-    layers: Vec<MaterialLayer>,
+struct MaterialComposition<'a> {
+    #[serde(borrow)]
+    layers: Vec<&'a RawValue>,
 }
 #[derive(Deserialize)]
 struct MaterialLayer {
@@ -167,15 +169,25 @@ impl SceneProject {
             .zip(identities.compositions)
         {
             for (layer, source) in composition.layers.iter_mut().zip(source.layers) {
-                let value = source
-                    .material
-                    .or_else(|| source.mesh.and_then(|m| m.source_material))
-                    .unwrap_or(OrderedJson::String(source.kind));
-                let mut key = String::from("material:");
-                value.write(&mut key)?;
-                layer.material_id = RenderIdentity::encode(&key);
+                layer.document_bytes = source.get().len();
+                layer.material_id = RenderIdentity::from_document(source)?;
             }
         }
+        compiled.document_bytes = Some(bytes.len());
         Ok(compiled)
+    }
+}
+
+impl RenderIdentity {
+    pub(super) fn from_document(raw: &RawValue) -> Result<u32, EvaluationError> {
+        let source: MaterialLayer = serde_json::from_str(raw.get())
+            .map_err(|e| EvaluationError::InvalidScene(e.to_string()))?;
+        let value = source
+            .material
+            .or_else(|| source.mesh.and_then(|m| m.source_material))
+            .unwrap_or(OrderedJson::String(source.kind));
+        let mut key = String::from("material:");
+        value.write(&mut key)?;
+        Ok(RenderIdentity::encode(&key))
     }
 }

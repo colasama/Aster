@@ -4,6 +4,8 @@ pub use audio_mix::{
     AudioComposition, AudioMix, AudioMixLimits, AudioMixRequest, AudioPcm, AudioSourceRequest,
     ClipProtection, CompositionAudioReader,
 };
+mod changes;
+pub use changes::LayerReplacement;
 mod effects;
 mod generators;
 pub use generators::GeneratorFrameSettings;
@@ -126,6 +128,9 @@ pub struct SceneProject {
     compositions: Vec<CompiledComposition>,
     composition_indices: BTreeMap<String, usize>,
     limits: SceneLimits,
+    evaluation_limits: EvaluationLimits,
+    expression_limits: ExpressionLimits,
+    document_bytes: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -140,6 +145,7 @@ struct CompiledComposition {
 #[derive(Clone, Debug)]
 struct CompiledLayer {
     material_id: u32,
+    document_bytes: usize,
     cloner: Option<crate::ClonerTrack>,
     effects: Vec<crate::EffectTrack>,
     text: Option<crate::TextAnimatorTrack>,
@@ -253,94 +259,15 @@ impl SceneProject {
             }
             let mut layers = Vec::with_capacity(composition.layers.len());
             for layer in &composition.layers {
-                if layer.effects.len() > limits.effects.max_layer_effects {
-                    return Err(EvaluationError::InvalidScene(
-                        "layer effect budget exceeded".into(),
-                    ));
-                }
-                layers.push(CompiledLayer {
-                    material_id: RenderIdentity::material(layer)?,
-                    cloner: layer
-                        .cloner
-                        .value()
-                        .map(|settings| crate::ClonerTrack::compile(settings, &limits.cloners))
-                        .transpose()?,
-                    effects: layer
-                        .effects
-                        .iter()
-                        .map(|effect| {
-                            crate::EffectTrack::compile(
-                                effect,
-                                &limits.effects,
-                                evaluation_limits,
-                                expression_limits,
-                            )
-                        })
-                        .collect::<Result<_, _>>()?,
-                    text: layer
-                        .text_animator
-                        .value()
-                        .map(|settings| {
-                            crate::TextAnimatorTrack::compile(
-                                settings,
-                                &limits.text,
-                                evaluation_limits,
-                                expression_limits,
-                            )
-                        })
-                        .transpose()?,
-                    geometry: crate::LayerGeometry::compile(
-                        layer,
-                        &limits.geometry,
-                        &limits.paths,
-                        evaluation_limits,
-                        expression_limits,
-                    )?,
-                    shape_graph: layer
-                        .shape_graph
-                        .value()
-                        .map(|graph| {
-                            crate::ShapeGraphTrack::compile(
-                                graph,
-                                &limits.shape_graphs,
-                                &limits.paths,
-                                evaluation_limits,
-                            )
-                        })
-                        .transpose()?,
-                    camera: if layer.kind == "camera" {
-                        Some(crate::CameraTrack::compile(
-                            layer.camera.value(),
-                            size,
-                            evaluation_limits,
-                        )?)
-                    } else {
-                        None
-                    },
-                    transform: TransformTrack::compile_layer(
-                        layer,
-                        evaluation_limits,
-                        expression_limits,
-                    )?,
-                    clock: LayerClock::compile(layer, evaluation_limits)?,
-                    size: [Self::number(&layer.size[0])?, Self::number(&layer.size[1])?],
-                    parent: layer
-                        .parent_id
-                        .value()
-                        .and_then(|id| layer_indices.get(id))
-                        .copied(),
-                    nested: if layer.kind == "precomposition" {
-                        layer
-                            .source_composition_id
-                            .value()
-                            .and_then(|id| composition_indices.get(id))
-                            .copied()
-                    } else {
-                        None
-                    },
-                    surface: layer.three_dimensional || layer.effects.iter().any(|e| e.enabled),
-                    out_point: Self::number(&layer.out_point)?,
-                });
+                layers.push(CompiledLayer::compile(
+                    layer,
+                    size,
+                    &layer_indices,
+                    &composition_indices,
+                    limits,
+                    evaluation_limits,
+                    expression_limits,
+                )?);
             }
             compositions.push(CompiledComposition {
                 size,
@@ -355,6 +282,9 @@ impl SceneProject {
             compositions,
             composition_indices,
             limits: limits.clone(),
+            evaluation_limits: evaluation_limits.clone(),
+            expression_limits: expression_limits.clone(),
+            document_bytes: None,
         })
     }
 
@@ -379,5 +309,106 @@ impl SceneProject {
             .as_f64()
             .filter(|n| n.is_finite())
             .ok_or_else(|| EvaluationError::InvalidScene("scene numbers must be finite".into()))
+    }
+}
+
+impl CompiledLayer {
+    fn compile(
+        layer: &Layer,
+        size: [f64; 2],
+        layer_indices: &BTreeMap<String, usize>,
+        composition_indices: &BTreeMap<String, usize>,
+        limits: &SceneLimits,
+        evaluation_limits: &EvaluationLimits,
+        expression_limits: &ExpressionLimits,
+    ) -> Result<Self, EvaluationError> {
+        if layer.effects.len() > limits.effects.max_layer_effects {
+            return Err(EvaluationError::InvalidScene(
+                "layer effect budget exceeded".into(),
+            ));
+        }
+        Ok(Self {
+            document_bytes: 0,
+            material_id: RenderIdentity::material(layer)?,
+            cloner: layer
+                .cloner
+                .value()
+                .map(|settings| crate::ClonerTrack::compile(settings, &limits.cloners))
+                .transpose()?,
+            effects: layer
+                .effects
+                .iter()
+                .map(|effect| {
+                    crate::EffectTrack::compile(
+                        effect,
+                        &limits.effects,
+                        evaluation_limits,
+                        expression_limits,
+                    )
+                })
+                .collect::<Result<_, _>>()?,
+            text: layer
+                .text_animator
+                .value()
+                .map(|settings| {
+                    crate::TextAnimatorTrack::compile(
+                        settings,
+                        &limits.text,
+                        evaluation_limits,
+                        expression_limits,
+                    )
+                })
+                .transpose()?,
+            geometry: crate::LayerGeometry::compile(
+                layer,
+                &limits.geometry,
+                &limits.paths,
+                evaluation_limits,
+                expression_limits,
+            )?,
+            shape_graph: layer
+                .shape_graph
+                .value()
+                .map(|graph| {
+                    crate::ShapeGraphTrack::compile(
+                        graph,
+                        &limits.shape_graphs,
+                        &limits.paths,
+                        evaluation_limits,
+                    )
+                })
+                .transpose()?,
+            camera: if layer.kind == "camera" {
+                Some(crate::CameraTrack::compile(
+                    layer.camera.value(),
+                    size,
+                    evaluation_limits,
+                )?)
+            } else {
+                None
+            },
+            transform: TransformTrack::compile_layer(layer, evaluation_limits, expression_limits)?,
+            clock: LayerClock::compile(layer, evaluation_limits)?,
+            size: [
+                SceneProject::number(&layer.size[0])?,
+                SceneProject::number(&layer.size[1])?,
+            ],
+            parent: layer
+                .parent_id
+                .value()
+                .and_then(|id| layer_indices.get(id))
+                .copied(),
+            nested: if layer.kind == "precomposition" {
+                layer
+                    .source_composition_id
+                    .value()
+                    .and_then(|id| composition_indices.get(id))
+                    .copied()
+            } else {
+                None
+            },
+            surface: layer.three_dimensional || layer.effects.iter().any(|e| e.enabled),
+            out_point: SceneProject::number(&layer.out_point)?,
+        })
     }
 }

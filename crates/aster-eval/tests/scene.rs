@@ -124,3 +124,76 @@ fn selection_shares_posterized_time_parent_transform_and_half_open_visibility()
     assert!(scene.query(&root, 0., &ids)?.geometry[0].visible);
     Ok(())
 }
+
+#[test]
+fn layer_transaction_checks_the_entire_parent_graph_and_rolls_back_on_admission_failure()
+-> Result<(), Box<dyn Error>> {
+    use aster_eval::{EvaluationError, LayerReplacement};
+    use aster_types::editor::Layer;
+    let bytes = include_bytes!("../../../examples/projects/minimal-golden.aster.json");
+    let mut scene = SceneProject::compile_document(
+        bytes,
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    )?;
+    let source: Project = serde_json::from_slice(bytes)?;
+    let composition = &source.compositions[0];
+    let root = &composition.id;
+    let mut a = composition.layers[0].clone();
+    let mut b = composition.layers[1].clone();
+    let replace = |layer: &Layer| -> Result<LayerReplacement, serde_json::Error> {
+        Ok(LayerReplacement {
+            composition_id: root.clone(),
+            id: layer.id.clone(),
+            layer: serde_json::value::to_raw_value(layer)?,
+        })
+    };
+    let accept = |_: &SceneProject, _: &std::collections::BTreeSet<(String, String)>| {
+        Ok::<_, EvaluationError>(())
+    };
+    a.parent_id = Field::Value(b.id.clone());
+    b.parent_id = Field::Value(a.id.clone());
+    assert!(
+        scene
+            .apply_layer_changes(vec![replace(&a)?, replace(&b)?], bytes.len(), accept)
+            .is_err()
+    );
+    b.parent_id = Field::Absent;
+    a.visible = false;
+    assert!(
+        scene
+            .apply_layer_changes(vec![replace(&a)?], bytes.len(), |_, _| Err::<(), _>(
+                EvaluationError::InvalidTime
+            ))
+            .is_err()
+    );
+    assert_eq!(scene.layer(root, &a.id)?, &composition.layers[0]);
+    assert!(
+        scene
+            .apply_layer_changes(vec![replace(&a)?], 1, accept)
+            .is_err()
+    );
+    scene.apply_layer_changes(vec![replace(&a)?, replace(&b)?], bytes.len(), accept)?;
+    assert_eq!(scene.layer(root, &a.id)?, &a);
+    let mut updated = source.clone();
+    updated.compositions[0].layers[0] = a.clone();
+    updated.compositions[0].layers[1] = b;
+    let compiled = SceneProject::compile(
+        updated,
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    )?;
+    for time in [1.75, 0., 0.125] {
+        assert_eq!(
+            scene.world_transform(root, &a.id, time)?,
+            compiled.world_transform(root, &a.id, time)?
+        );
+        assert_eq!(
+            scene.visible_layer_ids(root, time)?,
+            compiled.visible_layer_ids(root, time)?
+        );
+    }
+    Ok(())
+}
