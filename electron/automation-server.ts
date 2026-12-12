@@ -3,6 +3,16 @@ import { Check } from "typebox/value";
 import { automationToolDefinitions } from "../src/ai/automation-protocol.js";
 import { editErrorData } from "../src/ai/edit-limits.js";
 
+export const AUTOMATION_TIMEOUT_MS = 120000;
+export const MAX_AUTOMATION_REQUEST_BYTES = 1024 * 1024;
+
+export function encodeAutomationResult(result: unknown) {
+  const encoded = JSON.stringify({ result });
+  if (Buffer.byteLength(encoded) > 48 * 1024 * 1024)
+    throw new Error("Automation result exceeds 48 MiB");
+  return encoded;
+}
+
 export interface AutomationCall {
   clientId: string;
   name: string;
@@ -74,7 +84,7 @@ export async function startAutomationServer(options: {
     request.setEncoding("utf8");
     for await (const chunk of request) {
       body += chunk.toString();
-      if (Buffer.byteLength(body) > 1024 * 1024)
+      if (Buffer.byteLength(body) > MAX_AUTOMATION_REQUEST_BYTES)
         throw new Error("Automation request exceeds 1 MiB");
     }
     const value = JSON.parse(body) as AutomationCall;
@@ -109,13 +119,11 @@ export async function startAutomationServer(options: {
     const timer = setTimeout(() => {
       controller.abort();
       options.cancel(value.clientId);
-    }, 120_000);
+    }, AUTOMATION_TIMEOUT_MS);
     try {
       const result = await options.execute(value, controller.signal);
       controller.signal.throwIfAborted();
-      const encoded = JSON.stringify({ result });
-      if (Buffer.byteLength(encoded) > 48 * 1024 * 1024)
-        throw new Error("Automation result exceeds 48 MiB");
+      const encoded = encodeAutomationResult(result);
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       response.end(encoded);
     } finally {

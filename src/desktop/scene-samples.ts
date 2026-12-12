@@ -1,6 +1,7 @@
 import type { ContactSheetRequest } from "../ai/contact-sheet-spec";
+import { EditError } from "../ai/edit-limits";
 import type { PreviewOptions } from "../ai/preview-options";
-import type { DesktopSamples, SceneInspection } from "../ai/render-preview";
+import type { DesktopSamples, SampleReply, SceneInspection } from "../ai/render-preview";
 import type { RenderSnapshotIdentity } from "../core/rendering/render-snapshot";
 import type { Project } from "../core/types";
 import { previewDocument } from "../renderer/native-project/preview-document";
@@ -25,7 +26,7 @@ export function queryAgentScene(input: SceneInspection, signal: AbortSignal) {
 
 async function observe<T>(
   signal: AbortSignal,
-  run: (api: DesktopSamples, id: string) => Promise<T>,
+  run: (api: DesktopSamples, id: string) => Promise<SampleReply<T>>,
 ) {
   const api = window.asterDesktop?.samples;
   if (!api) throw new Error("Native sampling is unavailable");
@@ -36,7 +37,11 @@ async function observe<T>(
   try {
     const result = await run(api, id);
     signal.throwIfAborted();
-    return result;
+    if ("error" in result) {
+      const { code, message, details } = result.error;
+      throw new EditError(code, message, details);
+    }
+    return result.result;
   } finally {
     signal.removeEventListener("abort", cancel);
   }

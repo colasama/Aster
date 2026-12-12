@@ -1,5 +1,6 @@
 import type { NativePreviewDocument } from "../core/rendering/native-preview-protocol.js";
 import type { ContactSheet, ContactSheetRequest } from "./contact-sheet-spec.js";
+import type { editErrorData } from "./edit-limits.js";
 import type { PreviewOptions } from "./preview-options.js";
 
 export type SampleRequest = NativePreviewDocument & {
@@ -13,12 +14,14 @@ export interface SceneInspection {
   time: number;
 }
 
+export type SampleReply<T> = { result: T } | { error: ReturnType<typeof editErrorData> };
+
 export interface DesktopSamples {
-  inspect(id: string, request: SceneInspection): Promise<unknown[]>;
+  inspect(id: string, request: SceneInspection): Promise<SampleReply<unknown[]>>;
   sample(
     id: string,
     request: SampleRequest,
-  ): Promise<AgentRenderedPreviewFrame[] | AgentContactSheet>;
+  ): Promise<SampleReply<AgentRenderedPreviewFrame[] | AgentContactSheet>>;
   cancel(id: string): Promise<void>;
 }
 

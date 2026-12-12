@@ -11,7 +11,13 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { automationToolDefinitions } from "../src/ai/automation-protocol.js";
 import { editErrorData } from "../src/ai/edit-limits.js";
-import { type AutomationCall, validateAutomationCall } from "./automation-server.js";
+import {
+  AUTOMATION_TIMEOUT_MS,
+  type AutomationCall,
+  encodeAutomationResult,
+  MAX_AUTOMATION_REQUEST_BYTES,
+  validateAutomationCall,
+} from "./automation-server.js";
 
 interface LocalSession {
   execute(call: AutomationCall, signal: AbortSignal): Promise<unknown>;
@@ -107,15 +113,14 @@ export async function startAsterMcp(
           name: request.params.name,
           arguments: request.params.arguments ?? {},
         };
-        if (Buffer.byteLength(JSON.stringify(call)) > 1024 * 1024)
+        if (Buffer.byteLength(JSON.stringify(call)) > MAX_AUTOMATION_REQUEST_BYTES)
           throw new Error("Automation request exceeds 1 MiB");
         validateAutomationCall(call, definitions);
         const result = await local.execute(
           call,
-          AbortSignal.any([extra.signal, AbortSignal.timeout(120000)]),
+          AbortSignal.any([extra.signal, AbortSignal.timeout(AUTOMATION_TIMEOUT_MS)]),
         );
-        if (Buffer.byteLength(JSON.stringify({ result })) > 48 * 1024 * 1024)
-          throw new Error("Automation result exceeds 48 MiB");
+        encodeAutomationResult(result);
         return mediaToolResult(result);
       }
       const response = await fetch(`${base}/call`, {

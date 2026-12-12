@@ -35,7 +35,7 @@ import { type PreviewOptions, parsePreviewOptions } from "./preview-options";
 import type {
   AgentContactSheet,
   AgentRenderedPreviewFrame,
-  DesktopSamples,
+  SceneInspection,
 } from "./render-preview";
 import { RequestReceipts } from "./request-receipts";
 import { SCRIPT_API_DOCS } from "./script-api";
@@ -83,10 +83,7 @@ export interface AgentApplicationContext {
   validateFonts?: (project: Project) => Promise<void>;
   /** Script modules exposed to aster.require(); owned by the embedding adapter. */
   scriptModules?: () => Record<string, string>;
-  inspectScene?: (
-    input: Parameters<DesktopSamples["inspect"]>[1],
-    signal: AbortSignal,
-  ) => Promise<unknown[]>;
+  inspectScene?: (input: SceneInspection, signal: AbortSignal) => Promise<unknown[]>;
   renderPreview?: (
     project: Project,
     snapshot: RenderSnapshotIdentity,

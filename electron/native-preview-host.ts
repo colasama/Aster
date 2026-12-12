@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { type IpcMainInvokeEvent, ipcMain, type WebContents, type WebFrameMain } from "electron";
+import { editErrorData } from "../src/ai/edit-limits.js";
 import type { SampleRequest, SceneInspection } from "../src/ai/render-preview.js";
 import type {
   NativePreviewDescriptor,
@@ -77,7 +78,9 @@ export class NativePreviewHost {
         });
         this.#samples.set(id, { owner: event.sender, controller, done });
         try {
-          return await done;
+          return { result: await done };
+        } catch (error) {
+          return { error: editErrorData(error) };
         } finally {
           this.#samples.delete(id);
         }

@@ -41,10 +41,13 @@ export function limitExceeded(resource: string, used: number, limit: number): ne
   });
 }
 
+// Studio workers and the stdio entry can load separate copies of this module.
 export function editErrorData(error: unknown) {
+  const edit =
+    error instanceof Error && error.name === "EditError" ? (error as EditError) : undefined;
   return {
-    code: error instanceof EditError ? error.code : "execution_failed",
+    code: edit?.code ?? "execution_failed",
     message: (error instanceof Error ? error.message : String(error)).slice(0, 2000),
-    details: error instanceof EditError ? error.details : {},
+    details: edit?.details ?? {},
   };
 }
