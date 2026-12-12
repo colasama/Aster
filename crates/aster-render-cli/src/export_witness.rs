@@ -166,7 +166,12 @@ impl ProjectExportObserver for ExportWitness {
             Some(input) => (input, "exact-encoder-memory-input"),
             None => {
                 mirror = renderer.read_nv12(rendered)?;
-                (mirror.as_slice(), "same-frame-shared-conversion-mirror")
+                let binding = if cfg!(target_os = "macos") {
+                    "same-frame-diagnostic-nv12-mirror"
+                } else {
+                    "same-frame-shared-conversion-mirror"
+                };
+                (mirror.as_slice(), binding)
             }
         };
         let rgb = self

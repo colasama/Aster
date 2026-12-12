@@ -335,6 +335,12 @@ impl ExportProjectArgs {
                 println!("{message}");
             }
         };
+        // VideoToolbox receives BGRA surfaces. A diagnostic NV12 mirror must reserve
+        // its own conversion buffers before even the first warm-up frame.
+        #[cfg(target_os = "macos")]
+        if witness.is_some() {
+            export.session.gpu.renderer.prepare_nv12(video.size)?;
+        }
         export.warm_up(self.benchmark_warmup_frames, &mut progress)?;
         let report = export.run(
             &mut progress,
