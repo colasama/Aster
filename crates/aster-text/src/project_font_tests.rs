@@ -7,8 +7,7 @@ use flate2::{Compression, write::ZlibEncoder};
 
 use crate::{
     FontAxis, FontCatalog, FontCatalogConfig, FontRequest, FontStyle, ProjectFontConfig,
-    ProjectFontFallback, ProjectFontResolution, ProjectFontSet, catalog_test_font::TestFont,
-    woff::WoffDecoder,
+    ProjectFontResolution, ProjectFontSet, catalog_test_font::TestFont, woff::WoffDecoder,
 };
 
 impl TestFont {
@@ -157,34 +156,6 @@ fn variable_descriptors_select_and_constrain_physical_axes()
 }
 
 #[test]
-fn unsupported_project_font_blocks_silent_system_substitution()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut platform = FontCatalog::new(FontCatalogConfig::default())?;
-    platform.insert(TestFont::loaded(TestFont::new("Alias", 400).bytes()))?;
-    let mut font = TestFont::new("Physical", 400).embedded("compressed", "Alias", 400);
-    font.data_url = format!(
-        "data:font/woff2;base64,{}",
-        STANDARD.encode(b"wOF2 opaque decoder input")
-    );
-    let mut set = ProjectFontSet::new(ProjectFontConfig::default())?;
-    set.replace(&[font])?;
-    let request = FontRequest {
-        families: vec!["Missing".into(), "Alias".into()],
-        weight: 400.0,
-        width_percent: 100.0,
-        style: FontStyle::Normal,
-    };
-    assert!(matches!(
-        set.resolve(&request, &platform)?,
-        ProjectFontResolution::RetainedRaster {
-            reason: ProjectFontFallback::Woff2DecoderUnavailable,
-            ..
-        }
-    ));
-    Ok(())
-}
-
-#[test]
 fn embedded_schema_and_aggregate_budgets_are_checked_before_publication()
 -> Result<(), Box<dyn std::error::Error>> {
     let font = TestFont::new("Physical", 400).embedded("one", "Alias", 400);
@@ -255,5 +226,25 @@ fn bounded_woff_reconstruction_checks_checksums_lengths_and_overlaps()
     embedded.data_url = format!("data:font/woff;base64,{}", STANDARD.encode(&bytes));
     let mut set = ProjectFontSet::new(ProjectFontConfig::default())?;
     assert!(set.replace(&[embedded])?);
+    Ok(())
+}
+
+#[test]
+fn embedded_woff2_checks_bounds_and_replaces_atomically() -> Result<(), Box<dyn std::error::Error>>
+{
+    // TestFont("Test", 400) with its four untransformed tables Brotli compressed.
+    let encoded = "d09GMgABAAAAAACAAAQAAAAAAPgAAABFAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABk4BNgQGBRobowD4j9RizRjvxPPk7f3bdrdNuss4CDDIo4CKIBAs6mEDTjDmDFYZQAa9AEBgAfJpeofIXstG+X0HE7EqUofo9On2eAEAAAA=";
+    let bytes = STANDARD.decode(encoded)?;
+    let decoded = WoffDecoder::decode_woff2(&bytes, 4096, 512)?;
+    assert!(WoffDecoder::decode_woff2(&bytes, decoded.len() - 1, 512).is_err());
+    assert!(WoffDecoder::decode_woff2(&bytes, 4096, 3).is_err());
+    let mut font = TestFont::new("Test", 400).embedded("web", "Alias", 400);
+    font.data_url = format!("data:font/woff2;base64,{encoded}");
+    let mut set = ProjectFontSet::new(Default::default())?;
+    set.replace(std::slice::from_ref(&font))?;
+    let revision = set.revision();
+    font.data_url = format!("data:font/woff2;base64,{}", STANDARD.encode(&bytes[..64]));
+    assert!(set.replace(&[font]).is_err());
+    assert_eq!(set.revision(), revision);
     Ok(())
 }

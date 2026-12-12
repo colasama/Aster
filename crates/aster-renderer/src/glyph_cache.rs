@@ -11,14 +11,26 @@ use crate::{
 use aster_render_ir::ResourceHash;
 
 /// Frame-bounded immutable atlas/output generations. No CPU composite or readback is involved.
-#[derive(Default)]
 pub(crate) struct GlyphCache {
-    pipeline: Option<GlyphTextPipeline>,
+    pipeline: GlyphTextPipeline,
+    pending: BTreeSet<ResourceHash>,
     atlases: BTreeMap<ResourceHash, Arc<GlyphTextAtlas>>,
     outputs: BTreeMap<ResourceHash, GlyphTextPass>,
 }
 
 impl GlyphCache {
+    pub fn new(
+        device: &wgpu::Device,
+        catalog: &aster_shaders::ShaderCatalog,
+    ) -> Result<Self, RenderError> {
+        Ok(Self {
+            pipeline: GlyphTextPipeline::new(device, catalog)?,
+            pending: BTreeSet::new(),
+            atlases: BTreeMap::new(),
+            outputs: BTreeMap::new(),
+        })
+    }
+
     pub fn diagnostic_output(
         &self,
         input: &crate::NativeGlyphInput,
@@ -54,6 +66,7 @@ impl GlyphCache {
                     timeout: Some(timeout),
                 })
                 .map_err(|e| RenderError::Gpu(e.to_string()))?;
+            self.pending.retain(|k| outputs.contains(k));
             self.outputs.retain(|k, _| outputs.contains(k));
             self.atlases.retain(|k, _| atlases.contains(k));
         }
@@ -67,12 +80,6 @@ impl GlyphCache {
         images: &mut ImageCache,
     ) -> Result<(), RenderError> {
         let (device, queue) = gpu;
-        if !frame.inputs.is_empty() && self.pipeline.is_none() {
-            self.pipeline = Some(GlyphTextPipeline::new(
-                device,
-                &aster_shaders::ShaderCatalog::embedded()?,
-            )?);
-        }
         for input in frame.inputs.values() {
             if !self.atlases.contains_key(&input.atlas_identity) {
                 let atlas = GlyphTextAtlas::upload(
@@ -89,17 +96,18 @@ impl GlyphCache {
                     .atlases
                     .get(&input.atlas_identity)
                     .ok_or_else(|| RenderError::Invalid("native glyph atlas absent".into()))?;
-                let pipeline = self
-                    .pipeline
-                    .as_ref()
-                    .ok_or_else(|| RenderError::Invalid("native glyph pipeline absent".into()))?;
-                let output =
-                    pipeline.prepare(device, Arc::clone(atlas), &input.plan, input.output_bytes)?;
+                let output = self.pipeline.prepare(
+                    device,
+                    Arc::clone(atlas),
+                    &input.plan,
+                    input.output_bytes,
+                )?;
                 if output.generation != input.generation {
                     return Err(RenderError::Invalid(
                         "native glyph output identity differs".into(),
                     ));
                 }
+                self.pending.insert(input.generation.clone());
                 self.outputs.insert(input.generation.clone(), output);
             }
         }
@@ -125,14 +133,18 @@ impl GlyphCache {
     }
 
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
-        if let Some(pipeline) = &self.pipeline {
-            for output in self.outputs.values() {
-                pipeline.record(encoder, output);
-            }
+        for generation in &self.pending {
+            self.pipeline.record(encoder, &self.outputs[generation]);
         }
     }
 
+    /// Reuse immutable results only after the command stream was successfully submitted.
+    pub fn commit(&mut self) {
+        self.pending.clear();
+    }
+
     pub fn invalidate(&mut self) {
+        self.pending.clear();
         self.outputs.clear();
         self.atlases.clear();
     }

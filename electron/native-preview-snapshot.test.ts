@@ -28,7 +28,6 @@ test("snapshot media reuse retains old documents and invalidates when source ide
     };
     const options = {
       directory,
-      runtime: { executable: "electron", host: "host", bundle: "bundle", bridge: "bridge" },
       save: async (path: string, document: unknown) => {
         saves++;
         const value = document as typeof project;
@@ -91,7 +90,6 @@ test("snapshot requests bind trusted plugin contents and explicit unavailable id
     };
     const options = {
       directory,
-      runtime: { executable: "electron", host: "host", bundle: "bundle", bridge: "bridge" },
       save: async (path: string, document: unknown) => {
         await writeFile(join(path, "project.json"), JSON.stringify(document));
       },

@@ -1,7 +1,6 @@
 use crate::{
-    NativeProjectSession, NativeRasterProvider, ProjectExportControl, ProjectExportFormat,
-    ProjectExportProgress, ProjectExportSchedule, ProjectFrameSettings, ProjectRasterFrame,
-    ProjectRenderError,
+    NativeProjectSession, ProjectExportControl, ProjectExportFormat, ProjectExportProgress,
+    ProjectExportSchedule, ProjectFrameSettings, ProjectRenderError,
 };
 use aster_eval::FramePlanRequest;
 use serde::Serialize;
@@ -22,7 +21,6 @@ pub struct NativeProjectImageExport {
     pub session: NativeProjectSession,
     pub schedule: ProjectExportSchedule,
     pub settings: ProjectFrameSettings,
-    pub raster_provider: Option<NativeRasterProvider>,
     pub control: ProjectExportControl,
 }
 
@@ -50,15 +48,9 @@ impl NativeProjectImageExport {
         let started = Instant::now();
         for (index, frame) in self.schedule.frames.iter().enumerate() {
             self.control.wait()?;
-            let prepared = self.session.prepare(
-                &frame,
-                &self.settings,
-                &self.control.cancellation,
-                |requests| match &mut self.raster_provider {
-                    Some(provider) => provider.acquire(requests, &self.control.cancellation),
-                    None => Ok(ProjectRasterFrame::default()),
-                },
-            )?;
+            let prepared =
+                self.session
+                    .prepare(&frame, &self.settings, &self.control.cancellation, None)?;
             let rendered = self.session.render(&prepared, &self.control.cancellation)?;
             // Lossless file delivery requires readback; pixels never cross the host IPC boundary.
             let rgba = self.session.gpu.renderer.read_rgba(&rendered)?;

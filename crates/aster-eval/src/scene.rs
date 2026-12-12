@@ -173,6 +173,21 @@ impl SceneProject {
         (layers, fonts)
     }
 
+    /// Motion sampling needs selector indices after line wrapping, including nested compositions.
+    pub fn motion_text_layers(&self) -> impl Iterator<Item = (&str, &Layer)> {
+        self.project.compositions.iter().flat_map(|composition| {
+            composition
+                .layers
+                .iter()
+                .filter(|layer| {
+                    layer.kind == "text"
+                        && layer.motion_blur.value() == Some(&true)
+                        && layer.text_animator.value().is_some_and(|a| a.enabled)
+                })
+                .map(|layer| (composition.id.as_str(), layer))
+        })
+    }
+
     pub fn composition(
         &self,
         id: &str,

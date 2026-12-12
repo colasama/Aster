@@ -26,7 +26,7 @@ impl Default for FontCatalogConfig {
     fn default() -> Self {
         Self {
             max_catalog_faces: 8192,
-            max_catalog_bytes: 256 * 1024 * 1024,
+            max_catalog_bytes: 512 * 1024 * 1024,
             max_catalog_family_names: 16_384,
             max_name_records: 4096,
             max_name_chars: 512,
@@ -51,6 +51,7 @@ pub enum FontCatalogError {
 pub struct FontCatalog {
     pub(crate) config: FontCatalogConfig,
     pub(crate) faces: BTreeMap<FontFaceId, FontFaceMetadata>,
+    pub(crate) platform: Option<crate::platform_fonts::PlatformFonts>,
     fonts: BTreeMap<[u8; 32], LoadedFont>,
     bytes: u64,
     family_names: usize,
@@ -70,6 +71,7 @@ impl FontCatalog {
         Ok(Self {
             config,
             faces: BTreeMap::new(),
+            platform: None,
             fonts: BTreeMap::new(),
             bytes: 0,
             family_names: 0,
@@ -84,6 +86,15 @@ impl FontCatalog {
         if digest != loaded.sha256 {
             return Err(FontCatalogError::Invalid("font content hash differs"));
         }
+        self.insert_authenticated(loaded)
+    }
+
+    /// Only freshly hashed files and immutable process-cache entries may bypass rehashing here.
+    pub(crate) fn insert_authenticated(
+        &mut self,
+        loaded: LoadedFont,
+    ) -> Result<Vec<FontFaceId>, FontCatalogError> {
+        let digest = loaded.sha256;
         if self.fonts.contains_key(&digest) {
             return Ok(self
                 .faces

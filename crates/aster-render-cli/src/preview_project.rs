@@ -9,8 +9,7 @@ use crate::{
 use aster_eval::FramePlanRequest;
 use aster_render_ir::DecodeLimits;
 use aster_render_project::{
-    NativeProjectDocument, NativeProjectSession, NativeRasterProvider, ProjectFrameSettings,
-    ProjectRasterFrame, RasterProviderOptions,
+    NativeProjectDocument, NativeProjectSession, NativeProjectText, ProjectFrameSettings,
 };
 use aster_renderer::NativeRenderer;
 use aster_video::CancellationToken;
@@ -26,7 +25,7 @@ use std::{
 pub(crate) struct PreviewProjectArgs {
     #[arg(long)]
     project: PathBuf,
-    /// Immutable composition identity, target, rendering settings and optional retained raster host.
+    /// Immutable composition identity, target and rendering settings.
     #[arg(long)]
     request: PathBuf,
     #[arg(long, default_value_t = 4096)]
@@ -46,15 +45,11 @@ struct PreviewConfiguration {
     plugins: Vec<PathBuf>,
     #[serde(default, rename = "unavailableGenerators")]
     unavailable_generators: Vec<aster_eval::UnavailableGenerator>,
-    #[serde(rename = "rasterProvider")]
-    raster_provider: Option<RasterProviderOptions>,
 }
 
 struct ProjectPreviewState {
     session: NativeProjectSession,
     configuration: PreviewConfiguration,
-    provider: Option<NativeRasterProvider>,
-    raster_options: Option<RasterProviderOptions>,
     description: PreviewDescription,
 }
 
@@ -90,53 +85,21 @@ impl PreviewProjectSession {
         project: &Path,
         mut configuration: PreviewConfiguration,
         renderer: Option<NativeRenderer>,
-        retained: Option<(RasterProviderOptions, NativeRasterProvider)>,
+        text: Option<NativeProjectText>,
     ) -> Result<ProjectPreviewState, Box<dyn std::error::Error>> {
         let document = NativeProjectDocument::open(project, self.runtime.project.clone())?;
-        let raster_options = configuration.raster_provider.take();
-        // Booting a raster host costs hundreds of milliseconds; edits reload the running one.
-        let reused = match (&raster_options, retained) {
-            (Some(options), Some((previous, mut provider)))
-                if *options == previous && options.retained_media.is_none() =>
-            {
-                provider
-                    .switch_project(project, &document.authored_sha256, &self.cancellation)
-                    .is_ok()
-                    .then_some(provider)
-            }
-            _ => None,
-        };
-        let provider = match (&raster_options, reused) {
-            (_, Some(provider)) => Some(provider),
-            (Some(options), None) => Some(NativeRasterProvider::start(
-                options.clone(),
-                project,
-                &document.authored_sha256,
-                self.runtime.project.clone(),
-                &self.cancellation,
-            )?),
-            (None, None) => None,
-        };
-        if let Some(provider) = &provider {
-            configuration.settings.resources.locale = provider.ready.locale.clone();
-            configuration.settings.resources.layouts = provider.ready.layouts.clone();
-            configuration.settings.resources.maximum_raster_dimension = configuration
-                .settings
-                .resources
-                .maximum_raster_dimension
-                .min(provider.ready.maximum_dimension);
-        }
         let (mut session, identity) = self.runtime.open_preview(
             document,
             ProjectPreviewAdmission {
                 frame: configuration.frame.clone(),
                 unavailable_generators: configuration.unavailable_generators.clone(),
             },
-            &configuration.settings,
+            &mut configuration.settings,
             &configuration.plugins,
             renderer,
             &self.cancellation,
         )?;
+        session.reuse_preview_glyphs(text);
         let size = configuration.frame.target;
         session
             .gpu
@@ -157,8 +120,6 @@ impl PreviewProjectSession {
         Ok(ProjectPreviewState {
             session,
             configuration,
-            provider,
-            raster_options,
             description,
         })
     }
@@ -197,18 +158,18 @@ impl PreviewProducer for PreviewProjectSession {
         {
             return Err("preview plugin count exceeds limit".into());
         }
-        let (renderer, retained) = match self.state.take() {
+        let (renderer, text) = match self.state.take() {
             Some(state) => {
-                let retained = state.raster_options.zip(state.provider);
+                let (device, text) = state.session.take_preview_resources();
                 // Drained same-size snapshots retain the device, shader caches and shared pool.
                 // Resizing retires the entire old allocation generation before admitting a new one.
                 let renderer = (state.configuration.frame.target == configuration.frame.target)
-                    .then_some(state.session.gpu.renderer);
-                (renderer, retained)
+                    .then_some(device);
+                (renderer, text)
             }
             None => (None, None),
         };
-        self.state = Some(self.open(project, configuration, renderer, retained)?);
+        self.state = Some(self.open(project, configuration, renderer, text)?);
         Ok(())
     }
 
@@ -220,21 +181,13 @@ impl PreviewProducer for PreviewProjectSession {
         let mut frame = state.configuration.frame.clone();
         frame.time = time.ok_or("project preview requires an explicit time")?;
         let started = Instant::now();
-        let mut raster_ms = 0.0;
         let prepared = state.session.prepare(
             &frame,
             &state.configuration.settings,
             &self.cancellation,
-            |requests| {
-                let raster_started = Instant::now();
-                let result = match &mut state.provider {
-                    Some(provider) => provider.acquire(requests, &self.cancellation),
-                    None => Ok(ProjectRasterFrame::default()),
-                };
-                raster_ms = raster_started.elapsed().as_secs_f64() * 1000.0;
-                result
-            },
+            None,
         )?;
+        let raster_ms = prepared.timings.raster_text_ms;
         let prepare_ms = started.elapsed().as_secs_f64() * 1000.0;
         let started = Instant::now();
         let rendered = state.session.render(&prepared, &self.cancellation)?;

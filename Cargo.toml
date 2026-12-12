@@ -38,6 +38,7 @@ glam = { version = "0.33.5", features = ["serde"] }
 harfrust = "=0.14.0"
 indexmap = { version = "2.14.0", features = ["serde"] }
 image-webp = "=0.2.4"
+imagesize = { version = "=0.15.0", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 icu_collator = "=2.3.1"
 icu_casemap = "=2.3.0"
 icu_locale_core = "=2.3.0"
@@ -47,6 +48,7 @@ parking_lot = "0.12.5"
 pollster = "1.0.1"
 png = "=0.18.1"
 read-fonts = "=0.45.1"
+resvg = { version = "=0.51.0", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 rustfft = "=6.4.1"
 ryu-js = "=1.0.3"
 schemars = { version = "1.2.2", features = ["uuid1"] }
@@ -59,6 +61,7 @@ zeno = "=0.3.3"
 toml = "1.1.4"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }
+unicode-bidi = "=0.3.18"
 uuid = { version = "1.24.1", features = ["serde", "v4"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 wgpu = "30.0.0"

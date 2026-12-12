@@ -9,11 +9,16 @@ mod catalog;
 mod discovery;
 mod face;
 mod glyph_generations;
+mod platform_changes;
+mod platform_fallback;
+mod platform_fonts;
 mod project_font_input;
 mod project_fonts;
 mod raster;
 mod raster_bitmap;
+mod raster_color;
 mod raster_coverage;
+mod raster_filter;
 mod raster_outline;
 #[cfg(windows)]
 mod raster_windows;
@@ -47,7 +52,7 @@ pub use glyph_generations::{
     GlyphGeneration, GlyphGenerationConfig, GlyphGenerations, GlyphPage, GlyphPlacement,
 };
 pub use project_font_input::ProjectFontConfig;
-pub use project_fonts::{ProjectFontFallback, ProjectFontResolution, ProjectFontSet};
+pub use project_fonts::{ProjectFontResolution, ProjectFontSet};
 pub use raster::{
     GlyphCoverage, GlyphHinting, GlyphImage, GlyphImageFormat, GlyphPaint, GlyphRasterConfig,
     GlyphRasterError, GlyphRasterKey, GlyphRasterRequest, GlyphRasterizer,

@@ -41,15 +41,14 @@ export async function materializeNativeQueueMedia(
   document: NativeQueueDocument,
   manifest: RenderMediaManifestV1,
   assets: NativeQueueAssetStore,
-): Promise<RenderMediaManifestV1 | undefined> {
+): Promise<void> {
   const sources = new Map(document.sources.map((source) => [source.id, source]));
   if (sources.size !== document.sources.length) throw new Error("Duplicate native queue source");
   const captured = new Map(manifest.entries.map((entry) => [entry.sourceId, entry]));
   const payloads = new Map(manifest.payloads.map((payload) => [payload.id, payload]));
   const entries: Record<string, unknown>[] = [],
     persisted: Record<string, unknown>[] = [];
-  const retained: RenderMediaManifestV1 = { version: 1, entries: [], payloads: [] };
-  const retainedPayloads = new Set<string>();
+  const documents = new Map<string, string>();
   for (const entry of manifest.entries) {
     const source = sources.get(entry.sourceId);
     if (
@@ -104,31 +103,44 @@ export async function materializeNativeQueueMedia(
     } else if (entry.kind === "psd") {
       const payload = payloads.get(entry.payloadId);
       if (!payload) throw new Error("Queue PSD payload is missing");
-      const bytes = Buffer.from(payload.bytes, "base64");
-      if (mediaBytesIdentity(bytes) !== payload.identity)
-        throw new Error("Queue PSD payload identity differs");
-      if (entry.fallback) {
-        if (bytes.length !== entry.decodedWidth * entry.decodedHeight * 4)
+      const original = !entry.fallback && documents.get(entry.documentIdentity);
+      entries.push({
+        ...base,
+        payloadId: original || payloadId,
+        documentIdentity: entry.documentIdentity,
+        importMode: entry.importMode,
+        layerKey: entry.layerKey,
+      });
+      if (payload.identity !== entry.documentIdentity && !entry.fallback)
+        throw new Error("Queue PSD document identity differs from its payload");
+      if (!original) {
+        const bytes = Buffer.from(payload.bytes, "base64");
+        if (mediaBytesIdentity(bytes) !== payload.identity)
+          throw new Error("Queue PSD payload identity differs");
+        if (entry.fallback && bytes.length !== entry.decodedWidth * entry.decodedHeight * 4)
           throw new Error("Queue PSD fallback dimensions differ from its pixels");
-        retained.entries.push(structuredClone(entry));
-        if (!retainedPayloads.has(payload.id)) {
-          retained.payloads.push(structuredClone(payload));
-          retainedPayloads.add(payload.id);
-        }
-      } else {
-        const storage = await assets.inline(bytes, ".psd", entry.documentIdentity);
-        entries.push({
-          ...base,
-          documentIdentity: entry.documentIdentity,
-          importMode: entry.importMode,
-          layerKey: entry.layerKey,
-        });
+        const storage = await assets.inline(
+          bytes,
+          entry.fallback ? ".rgba" : ".psd",
+          payload.identity,
+        );
         persisted.push({
           id: payloadId,
           kind: "psd",
           documentIdentity: entry.documentIdentity,
           storage,
+          ...(entry.fallback
+            ? {
+                rgba: {
+                  decodedWidth: entry.decodedWidth,
+                  decodedHeight: entry.decodedHeight,
+                  crop: entry.crop,
+                  byteIdentity: payload.identity,
+                },
+              }
+            : {}),
         });
+        if (!entry.fallback) documents.set(entry.documentIdentity, payloadId);
       }
     } else {
       const frames = [];
@@ -166,7 +178,6 @@ export async function materializeNativeQueueMedia(
     delete source.relativePath;
   }
   document.mediaImports = { version: 1, entries, payloads: persisted };
-  return retained.entries.length ? retained : undefined;
 }
 
 function mediaExtension(name: string, mime: string): string {

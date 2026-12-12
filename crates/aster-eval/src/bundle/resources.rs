@@ -136,11 +136,19 @@ impl BundleResources {
                 "captured media identity has wrong kind".into(),
             ));
         };
+        let matches_frame = match &pixels.request().descriptor {
+            ResourceDescriptor::RasterPixels(image) => {
+                &image.frame == frame && image.validate_frame(descriptor).is_ok()
+            }
+            ResourceDescriptor::Buffer(buffer) => {
+                buffer.element_type == ElementType::U8 && pixels.bytes().len() <= 67108864
+            }
+            _ => false,
+        };
         if descriptor.format != MediaTextureFormat::Rgba8UnormSrgb
-            || !matches!(&pixels.request().descriptor, ResourceDescriptor::Buffer(buffer) if buffer.element_type == ElementType::U8)
+            || !matches_frame
             || pixels.bytes().len() as u64
                 != u64::from(descriptor.width) * u64::from(descriptor.height) * 4
-            || pixels.bytes().len() > 67108864
         {
             return Err(EvaluationError::InvalidScene(
                 "media pixels differ from their frame layout".into(),

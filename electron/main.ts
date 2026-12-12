@@ -1361,14 +1361,6 @@ if (hasSingleInstanceLock)
         temporaryDirectory: app.getPath("temp"),
         ffmpeg: previewFfmpeg,
       });
-      const rasterRuntime = {
-        executable: process.execPath,
-        host: join(dirname(fileURLToPath(import.meta.url)), "native-raster-host.js"),
-        bundle: app.isPackaged
-          ? join(process.resourcesPath, "native-raster/native-raster.html")
-          : join(app.getAppPath(), "dist/native-raster/native-raster.html"),
-        bridge: bridgeExecutable(),
-      };
       const resolveNativePlugins: ResolvePreviewPlugins = async (references) => {
         if (!desktopBridge) throw new Error("Aster desktop bridge is unavailable");
         return desktopBridge.invoke("prepare_native_preview_plugins", { references });
@@ -1377,7 +1369,6 @@ if (hasSingleInstanceLock)
         nativeQueueHost = new NativeQueueHostFactory({
           temporaryRoot: previewRuntime.temporaryRoot,
           runtime: {
-            ...rasterRuntime,
             renderer: previewRuntime.binary,
             compiler: previewRuntime.compiler,
             ffmpeg: previewFfmpeg,
@@ -1401,7 +1392,6 @@ if (hasSingleInstanceLock)
           compiler: previewRuntime.compiler,
           ffmpeg: previewFfmpeg,
           ffprobe: previewRuntime.ffprobe,
-          raster: rasterRuntime,
           trusted: (contents) => contents === primaryWindow?.webContents,
           resolvePlugins: resolveNativePlugins,
           save: async (directory, document, assets) => {

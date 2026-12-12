@@ -79,7 +79,7 @@ impl ProjectRuntimeArgs {
         &self,
         document: NativeProjectDocument,
         frames: &[FramePlanRequest],
-        settings: &ProjectFrameSettings,
+        settings: &mut ProjectFrameSettings,
         plugins: &[PathBuf],
         renderer: Option<NativeRenderer>,
         cancellation: &CancellationToken,
@@ -101,7 +101,7 @@ impl ProjectRuntimeArgs {
         &self,
         document: NativeProjectDocument,
         admission: ProjectExportAdmission,
-        settings: &ProjectFrameSettings,
+        settings: &mut ProjectFrameSettings,
         plugins: &[PathBuf],
         renderer: Option<NativeRenderer>,
         cancellation: &CancellationToken,
@@ -121,7 +121,7 @@ impl ProjectRuntimeArgs {
         &self,
         document: NativeProjectDocument,
         admission: ProjectPreviewAdmission,
-        settings: &ProjectFrameSettings,
+        settings: &mut ProjectFrameSettings,
         plugins: &[PathBuf],
         renderer: Option<NativeRenderer>,
         cancellation: &CancellationToken,
@@ -140,7 +140,7 @@ impl ProjectRuntimeArgs {
         &self,
         document: NativeProjectDocument,
         admission: ProjectAdmission,
-        settings: &ProjectFrameSettings,
+        settings: &mut ProjectFrameSettings,
         plugins: &[PathBuf],
         renderer: Option<NativeRenderer>,
         cancellation: &CancellationToken,
@@ -187,6 +187,12 @@ impl ProjectRuntimeArgs {
             self.audio.clone(),
             cancellation,
         )?;
+        let freeze_fonts = match &admission {
+            #[cfg(any(windows, target_os = "macos"))]
+            ProjectAdmission::Preview(_) => false,
+            _ => true,
+        };
+        let text = document.prepare_text(&mut settings.resources, freeze_fonts)?;
         let files = match &admission {
             ProjectAdmission::Schedule(admission) => NativeProjectFileMedia::new(
                 document,
@@ -269,6 +275,7 @@ impl ProjectRuntimeArgs {
                 audio,
                 NativeProjectGpu::new(renderer),
                 catalog,
+                text,
             )?,
             identity,
         ))

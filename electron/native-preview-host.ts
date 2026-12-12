@@ -12,7 +12,6 @@ import { NativePreviewClient } from "./native-preview-client.js";
 import type { ResolvePreviewPlugins } from "./native-preview-plugins.js";
 import {
   type PreviewSnapshotMediaCache,
-  type PreviewSnapshotRuntime,
   parsePreviewSnapshot,
   preparePreviewSnapshot,
 } from "./native-preview-snapshot.js";
@@ -24,7 +23,6 @@ interface HostOptions {
   compiler?: string;
   ffmpeg: string;
   ffprobe: string;
-  raster: PreviewSnapshotRuntime;
   resolvePlugins?: ResolvePreviewPlugins;
   trusted(contents: WebContents): boolean;
   save(
@@ -119,9 +117,6 @@ export class NativePreviewHost {
         ...(this.options.compiler ? [this.options.compiler] : []),
         this.options.ffmpeg,
         this.options.ffprobe,
-        this.options.raster.bundle,
-        this.options.raster.host,
-        this.options.raster.bridge,
       ].every(existsSync)
     );
   }
@@ -196,7 +191,6 @@ class PreviewHostSession {
         directory: this.#directory,
         index: this.#index,
         snapshot,
-        runtime: this.options.raster,
         mediaCache: this.#mediaCache,
         resolvePlugins: this.options.resolvePlugins,
         save: this.options.save,

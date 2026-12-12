@@ -1,5 +1,5 @@
+use crate::text_preparation::TextPaintPreparation;
 use crate::{ProjectRenderError, ProjectTextPaint, TextAffine};
-use aster_render_ir::Extent2d;
 use aster_renderer::{GlyphTextDraw, GlyphTextPlan};
 use aster_text::{
     GlyphGeneration, GlyphGenerations, GlyphHinting, GlyphImageFormat, GlyphPaint,
@@ -72,14 +72,13 @@ impl TextRasterPreparation {
     }
 
     pub fn rasterize(
-        paints: &[ProjectTextPaint],
+        prepared: &TextPaintPreparation,
         fonts: &[NativeFont],
         font_size: f64,
-        surface: ([f64; 4], Extent2d),
         raster: &mut GlyphRasterizer,
         generations: &mut GlyphGenerations,
     ) -> Result<(Arc<GlyphGeneration>, GlyphTextPlan), ProjectRenderError> {
-        let (bounds, size) = surface;
+        let (bounds, size) = (prepared.bounds, prepared.size);
         let scale = size.width as f64 / bounds[2];
         let yscale = size.height as f64 / bounds[3] / scale;
         let surface_transform = TextAffine([
@@ -93,24 +92,35 @@ impl TextRasterPreparation {
         let mut images = BTreeMap::new();
         let mut draws = Vec::new();
         let mut keys = Vec::new();
-        for paint in paints {
-            if paint.blur > 0.00001 {
-                return Err(GlyphRasterError::Unsupported(
-                    "per-character blur requires native filter composition",
-                )
-                .into());
+        let mut ends = vec![0];
+        for paint in &prepared.paints {
+            // Keep layout in authored units. Limit atlas resolution independently of layer scale.
+            let density = scale
+                .min(1024. / (font_size + 2. * paint.stroke_radius + 6. * paint.blur))
+                .min(128. / paint.stroke_radius)
+                .min(128. / paint.blur);
+            let mut transform = paint.transform;
+            transform.0[4] *= scale;
+            transform.0[5] *= scale;
+            for v in &mut transform.0[..4] {
+                *v *= scale / density;
             }
+            let transform = surface_transform.compose(transform);
+            let translation = transform.0[..4] == [1., 0., 0., 1.];
+            let blur = (paint.blur * density) as f32;
             // Canvas strokes a complete run before filling it; preserve this order for overlaps.
             for (kind, color) in [
                 (
                     GlyphPaint::Stroke {
-                        width: (paint.stroke_radius * 2.) as f32,
+                        width: (paint.stroke_radius * density * 2.) as f32,
                     },
                     paint.stroke,
                 ),
                 (GlyphPaint::Fill, paint.fill),
             ] {
-                if matches!(kind, GlyphPaint::Stroke { .. }) && paint.stroke_radius <= 0. {
+                if color[3] <= 0.
+                    || (matches!(kind, GlyphPaint::Stroke { .. }) && paint.stroke_radius <= 0.)
+                {
                     continue;
                 }
                 let mut pen = [0.; 2];
@@ -124,13 +134,8 @@ impl TextRasterPreparation {
                     let baseline = [
                         pen[0] + glyph.offset[0],
                         pen[1] + glyph.offset[1] + paint.shaped.middle_baseline_offset,
-                    ];
-                    let transform = surface_transform.compose(paint.transform);
-                    // Canvas caches translated glyphs at quarter-pixel horizontal and integer vertical phases.
-                    let translation = transform.0[0] == 1.
-                        && transform.0[1] == 0.
-                        && transform.0[2] == 0.
-                        && transform.0[3] == 1.;
+                    ]
+                    .map(|v| v * density);
                     let baseline = if translation {
                         transform.point(baseline)
                     } else {
@@ -149,10 +154,18 @@ impl TextRasterPreparation {
                     .map(|n| n.min(f32::from_bits(0x3f7fffff)));
                     let request = GlyphRasterRequest {
                         glyph_id: glyph.glyph_id,
-                        size: font_size as f32,
+                        size: (font_size * density) as f32,
                         phase,
-                        hinting: GlyphHinting::Platform,
-                        coverage: aster_text::GlyphCoverage::CanvasSrgb,
+                        hinting: if cfg!(windows) {
+                            GlyphHinting::Platform
+                        } else {
+                            GlyphHinting::None
+                        },
+                        coverage: if cfg!(windows) {
+                            aster_text::GlyphCoverage::CanvasSrgb
+                        } else {
+                            aster_text::GlyphCoverage::Linear
+                        },
                         paint: kind,
                         foreground: [
                             (color[0] * 255.).round() as u8,
@@ -162,7 +175,7 @@ impl TextRasterPreparation {
                         ],
                         prefer_bitmap: true,
                     };
-                    let image = raster.rasterize(font, &request)?;
+                    let image = raster.rasterize_filtered(font, &request, blur)?;
                     keys.push(image.key.clone());
                     draws.push(GlyphTextDraw {
                         placement: 0,
@@ -180,14 +193,20 @@ impl TextRasterPreparation {
                         clip: [0, 0, size.width, size.height],
                     });
                     images.insert(image.key.clone(), image);
-                    if draws.len() > 16384 {
+                    if draws.len() > 65_536 {
                         return Err(GlyphRasterError::Limit("project text glyph draws").into());
                     }
                     pen[0] += glyph.advance[0];
                     pen[1] += glyph.advance[1];
                 }
             }
+            ends.push(draws.len());
         }
+        let samples = prepared
+            .samples
+            .iter()
+            .map(|&(end, weight)| (ends[end], weight))
+            .collect();
         let atlas = generations.prepare(&images.into_values().collect::<Vec<_>>())?;
         let placements = atlas
             .placements
@@ -200,6 +219,13 @@ impl TextRasterPreparation {
                 ProjectRenderError::Invalid("glyph atlas placement absent".into())
             })?;
         }
-        Ok((atlas, GlyphTextPlan { size, draws }))
+        Ok((
+            atlas,
+            GlyphTextPlan {
+                size,
+                draws,
+                samples,
+            },
+        ))
     }
 }

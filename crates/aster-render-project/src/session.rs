@@ -12,7 +12,7 @@ use aster_render_ir::{
 };
 use aster_renderer::{DecodedTexturePixels, RenderedFrame, SuppliedFrame};
 use aster_video::CancellationToken;
-use std::{collections::BTreeSet, sync::Arc, time::Instant};
+use std::{collections::BTreeSet, path::Path, sync::Arc, time::Instant};
 
 mod inputs;
 mod prefetch;
@@ -32,6 +32,7 @@ pub struct PreparedProjectFrame {
     pub frame: SuppliedFrame,
     pub registry: ResourceRegistry,
     pub decoded_images: Vec<PrecompositionMediaPixels>,
+    pub raster_request_sha256: Option<String>,
     pub text_routes: Vec<crate::ProjectTextRoute>,
     /// Immutable recipes for explicit diagnostics; ordinary execution remains GPU-resident.
     pub native_text: Vec<aster_renderer::NativeGlyphInput>,
@@ -60,6 +61,7 @@ impl NativeProjectSession {
         audio: NativeProjectAudio,
         gpu: NativeProjectGpu,
         catalog: GeneratorCatalog,
+        text: Option<crate::NativeProjectText>,
     ) -> Result<Self, ProjectRenderError> {
         if files.document.authored_sha256 != audio.project_sha256 {
             return Err(ProjectRenderError::Invalid(
@@ -78,8 +80,24 @@ impl NativeProjectSession {
             pending: None,
             poisoned: false,
             owner: Arc::new(()),
-            text: None,
+            text,
         })
+    }
+
+    /// Carry immutable glyph images across edits without reusing project-specific font decisions.
+    pub fn take_preview_resources(
+        self,
+    ) -> (
+        aster_renderer::NativeRenderer,
+        Option<crate::NativeProjectText>,
+    ) {
+        (self.gpu.renderer, self.text)
+    }
+
+    pub fn reuse_preview_glyphs(&mut self, previous: Option<crate::NativeProjectText>) {
+        if let (Some(engine), Some(previous)) = (&mut self.text, previous) {
+            engine.reuse_glyph_cache(previous);
+        }
     }
 
     pub fn prepare(
@@ -87,11 +105,9 @@ impl NativeProjectSession {
         frame: &FramePlanRequest,
         settings: &ProjectFrameSettings,
         cancellation: &CancellationToken,
-        acquire_rasters: impl FnOnce(
-            &ProjectResourceRequests,
-        ) -> Result<ProjectRasterFrame, ProjectRenderError>,
+        manifest: Option<&Path>,
     ) -> Result<PreparedProjectFrame, ProjectRenderError> {
-        self.prepare_inputs(frame, settings, None, cancellation, acquire_rasters)
+        self.prepare_inputs(frame, settings, None, cancellation, manifest)
     }
 
     fn prepare_inputs(
@@ -100,9 +116,7 @@ impl NativeProjectSession {
         settings: &ProjectFrameSettings,
         inputs: Option<inputs::PreparedProjectInputs>,
         cancellation: &CancellationToken,
-        acquire_rasters: impl FnOnce(
-            &ProjectResourceRequests,
-        ) -> Result<ProjectRasterFrame, ProjectRenderError>,
+        manifest: Option<&Path>,
     ) -> Result<PreparedProjectFrame, ProjectRenderError> {
         self.pending = None;
         if self.poisoned || frame.composition_id != self.audio.composition_id {
@@ -110,7 +124,7 @@ impl NativeProjectSession {
                 "native project session is not ready for this composition".into(),
             ));
         }
-        let result = self.prepare_frame(frame, settings, inputs, cancellation, acquire_rasters);
+        let result = self.prepare_frame(frame, settings, inputs, cancellation, manifest);
         match &result {
             Ok(prepared) => self.pending = Some(prepared.generation),
             Err(_) => self.poisoned = true,
@@ -124,9 +138,7 @@ impl NativeProjectSession {
         settings: &ProjectFrameSettings,
         inputs: Option<inputs::PreparedProjectInputs>,
         cancellation: &CancellationToken,
-        acquire_rasters: impl FnOnce(
-            &ProjectResourceRequests,
-        ) -> Result<ProjectRasterFrame, ProjectRenderError>,
+        manifest: Option<&Path>,
     ) -> Result<PreparedProjectFrame, ProjectRenderError> {
         let started = Instant::now();
         if cancellation.is_cancelled() {
@@ -157,7 +169,7 @@ impl NativeProjectSession {
                 (inputs, elapsed)
             }
             None => (
-                self.acquire_inputs(frame, &context, cancellation, acquire_rasters)?,
+                self.acquire_inputs(frame, &context, cancellation, manifest)?,
                 0.0,
             ),
         };
@@ -363,6 +375,7 @@ impl NativeProjectSession {
             frame: supplied,
             registry,
             decoded_images,
+            raster_request_sha256: rasters.request_sha256,
             text_routes,
             native_text,
             generation: self.generation,

@@ -253,7 +253,16 @@ impl ProjectMediaBinding {
                 | ProjectMediaPayload::Audio(p),
             ) => (&p.storage, Some(p.content_identity.as_str())),
             Some(ProjectMediaPayload::Svg(p)) => (&p.storage, Some(p.content_identity.as_str())),
-            Some(ProjectMediaPayload::Psd(p)) => (&p.storage, Some(p.document_identity.as_str())),
+            Some(ProjectMediaPayload::Psd(p)) => (
+                &p.storage,
+                Some(
+                    p.rgba
+                        .as_ref()
+                        .map_or(p.document_identity.as_str(), |rgba| {
+                            rgba.byte_identity.as_str()
+                        }),
+                ),
+            ),
             Some(ProjectMediaPayload::ImageSequence(p)) => {
                 let frame =
                     frame.ok_or(ProjectError::InvalidMedia("sequence member is required"))?;

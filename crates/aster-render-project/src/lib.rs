@@ -21,19 +21,16 @@ pub use export_schedule::{ProjectExportFormat, ProjectExportSchedule, ProjectExp
 mod file_media;
 mod generators;
 mod gpu;
+mod imported_raster;
 mod installed_generators;
 mod materials;
 mod raster_frame;
 mod raster_manifest;
-mod raster_provider;
-mod raster_transport;
-pub use raster_provider::{NativeRasterProvider, RasterProviderOptions, RasterProviderReady};
 mod session;
 mod timings;
 pub use timings::{ProjectExportTimings, ProjectPreparationTimings};
 mod text;
 mod text_capture;
-mod text_coverage;
 mod text_fonts;
 mod text_paint;
 mod text_preparation;
@@ -49,10 +46,9 @@ pub use materials::{DecodedMaterialPixels, NativeProjectMaterials, ProjectMateri
 pub use raster_frame::ProjectRasterFrame;
 pub use session::{NativeProjectSession, PreparedProjectFrame, ProjectFrameSettings};
 pub use text::{
-    NativeProjectText, PreparedProjectText, ProjectTextOutcome, ProjectTextRequest, TextCapability,
+    NativeProjectText, PreparedProjectText, ProjectTextRequest, TextCapability, TextFontEvidence,
 };
 pub use text_capture::CapturedProjectText;
-pub use text_coverage::TextFontEvidence;
 pub use text_paint::{ProjectTextPaint, TextAffine};
 pub use text_routing::{ProjectTextFrame, ProjectTextRoute};
 

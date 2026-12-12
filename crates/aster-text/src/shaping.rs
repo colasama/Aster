@@ -1,11 +1,16 @@
 use std::sync::Arc;
 
 use harfrust::{Buffer, Direction, Font, Script, ShapeOptions, ShaperFont, Tag};
+use icu_properties::{
+    CodePointSetData,
+    props::{DefaultIgnorableCodePoint, EmojiPresentation},
+};
 use icu_segmenter::GraphemeClusterSegmenter;
 use read_fonts::{FontRef, TableProvider};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use unicode_bidi::{Level, ParagraphBidiInfo};
 
 use crate::{FontFaceId, FontSelection, LoadedFont};
 
@@ -19,15 +24,19 @@ pub struct TextShapeConfig {
     pub max_fallback_faces: usize,
     #[arg(long, default_value_t = Self::default().max_layout_work)]
     pub max_layout_work: usize,
+    /// Use the primary typeface's .notdef glyph when no admitted face covers a cluster.
+    #[arg(long)]
+    pub use_missing_glyph: bool,
 }
 
 impl Default for TextShapeConfig {
     fn default() -> Self {
         Self {
-            max_text_codepoints: 4096,
+            max_text_codepoints: 20_000,
             max_shaped_glyphs: 65_536,
             max_fallback_faces: 16,
             max_layout_work: 1_048_576,
+            use_missing_glyph: false,
         }
     }
 }
@@ -38,7 +47,7 @@ pub enum TextShapeError {
     Limit(&'static str),
     #[error("invalid text input: {0}")]
     Invalid(&'static str),
-    #[error("text requires retained rendering: {0}")]
+    #[error("unsupported native text: {0}")]
     Unsupported(&'static str),
     #[error("no admitted fallback font covers UTF-16 interval {start}..{end}")]
     MissingGlyph { start: u32, end: u32 },
@@ -52,6 +61,19 @@ pub enum TextDirection {
     #[default]
     LeftToRight,
     RightToLeft,
+}
+
+impl TextDirection {
+    pub(crate) fn levels(self, text: &str) -> Vec<Level> {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let level = match self {
+            Self::LeftToRight => Level::ltr(),
+            Self::RightToLeft => Level::rtl(),
+        };
+        ParagraphBidiInfo::new(text, Some(level)).reordered_levels(0..text.len())
+    }
 }
 
 /// Owns an authenticated physical face at one complete variation location.
@@ -77,12 +99,46 @@ impl NativeFont {
                 .iter()
                 .map(|(tag, value)| (skrifa::raw::types::Tag::new(tag), *value)),
         );
-        let bounds = face
-            .glyph_metrics(Size::new(size), &location)
-            .bounds(GlyphId::new(glyph_id))
-            .ok_or(TextShapeError::Unsupported(
-                "glyph has no verified outline ink bounds",
-            ))?;
+        let glyph = GlyphId::new(glyph_id);
+        if let Some(bitmap) = face.bitmap_strikes().glyph_for_size(Size::new(size), glyph) {
+            let rect =
+                crate::raster_bitmap::BitmapRaster::bounds(&bitmap, self.font.units_per_em(), size);
+            if rect.iter().any(|n| !n.is_finite()) {
+                return Err(TextShapeError::Invalid("bitmap ink bounds"));
+            }
+            return Ok(rect.map(f64::from));
+        }
+        let metrics = face.glyph_metrics(Size::new(size), &location);
+        if let Ok(colr) = face.colr()
+            && let Some(layers) = colr.v0_base_glyph(glyph)
+        {
+            if layers.len() > 256 {
+                return Err(TextShapeError::Limit("color glyph layers"));
+            }
+            let mut bounds = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for index in layers {
+                let layer = colr
+                    .v0_layer(index)
+                    .and_then(|(id, _)| metrics.bounds(id.into()))
+                    .ok_or(TextShapeError::Invalid("color layer metrics"))?;
+                bounds[0] = bounds[0].min(layer.x_min as f64);
+                bounds[1] = bounds[1].min(-layer.y_max as f64);
+                bounds[2] = bounds[2].max(layer.x_max as f64);
+                bounds[3] = bounds[3].max(-layer.y_min as f64);
+            }
+            if bounds[0].is_finite() {
+                return Ok(bounds);
+            }
+        }
+        let Some(bounds) = metrics.bounds(glyph) else {
+            // Whitespace in bitmap-only fonts can have an advance without any ink.
+            return Ok([0.; 4]);
+        };
         Ok([
             bounds.x_min as f64,
             -bounds.y_max as f64,
@@ -103,8 +159,17 @@ impl NativeFont {
 
     pub fn new(selection: FontSelection, bytes: LoadedFont) -> Result<Self, TextShapeError> {
         let hash: [u8; 32] = Sha256::digest(&bytes.data).into();
-        if hash != bytes.sha256
-            || hash != selection.face.sha256
+        if hash != bytes.sha256 {
+            return Err(TextShapeError::Invalid("font bytes differ from digest"));
+        }
+        Self::from_authenticated(selection, bytes)
+    }
+
+    pub(crate) fn from_authenticated(
+        selection: FontSelection,
+        bytes: LoadedFont,
+    ) -> Result<Self, TextShapeError> {
+        if bytes.sha256 != selection.face.sha256
             || selection.variations.len() > 64
             || selection.variations.values().any(|v| !v.is_finite())
         {
@@ -197,7 +262,7 @@ pub struct TextShaper {
 impl TextShaper {
     pub fn new(config: TextShapeConfig) -> Result<Self, TextShapeError> {
         if config.max_text_codepoints == 0
-            || config.max_text_codepoints > 4096
+            || config.max_text_codepoints > 20_000
             || config.max_shaped_glyphs == 0
             || config.max_shaped_glyphs > 65_536
             || config.max_fallback_faces == 0
@@ -238,80 +303,61 @@ impl TextShaper {
             .parse()
             .map_err(|_| TextShapeError::Invalid("language tag"))?;
         let boundaries: Vec<_> = GraphemeClusterSegmenter::new().segment_str(text).collect();
-        let mut runs: Vec<(usize, usize, usize, Option<Script>)> = Vec::new();
+        let levels = direction.levels(text);
+        let mut runs: Vec<(usize, usize, usize, Option<Script>, Level, u32)> = Vec::new();
         let mut utf16 = 0_u32;
         let mut probe = Buffer::new();
         probe.push_str(text);
         probe.guess_segment_properties();
         let mut previous_script = probe.script();
-        // A run made only of strong RTL graphemes is independent of the paragraph base direction.
-        // Mixed text and neutral boundaries still require a verified bidi itemizer.
-        let pure_rtl = !text.is_empty()
-            && boundaries.windows(2).all(|span| {
-                let mut properties = Buffer::new();
-                properties.push_str(&text[span[0]..span[1]]);
-                properties.guess_segment_properties();
-                properties.script().is_some() && properties.direction() == Direction::RightToLeft
-            });
-        let direction = if pure_rtl {
-            TextDirection::RightToLeft
-        } else {
-            direction
-        };
-        if direction == TextDirection::RightToLeft && text.chars().any(char::is_numeric) {
-            return Err(TextShapeError::Unsupported(
-                "RTL numeric visual runs are not verified",
-            ));
-        }
+        let shapers: Vec<_> = fonts
+            .iter()
+            .map(|font| ShaperFont::new(&font.font))
+            .collect();
+        let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+        let color_emoji = CodePointSetData::new::<EmojiPresentation>();
         for span in boundaries.windows(2) {
             let grapheme = &text[span[0]..span[1]];
             let end = utf16 + grapheme.encode_utf16().count() as u32;
-            let face = fonts
-                .iter()
-                .position(|font| {
-                    let shaper = ShaperFont::new(&font.font);
-                    grapheme.chars().all(|ch| {
-                        matches!(ch as u32, 0x200c..=0x200d | 0xfe00..=0xfe0f | 0xe0100..=0xe01ef)
-                            || shaper.nominal_glyph(ch as u32).is_some()
-                    })
+            let covers = |index: usize| {
+                grapheme.chars().all(|ch| {
+                    ignored.contains(ch) || shapers[index].nominal_glyph(ch as u32).is_some()
                 })
+            };
+            let emoji = grapheme.contains('\u{fe0f}')
+                || (!grapheme.contains('\u{fe0e}')
+                    && grapheme.chars().any(|ch| color_emoji.contains(ch)));
+            let face = (0..fonts.len())
+                .find(|&i| emoji && fonts[i].selection.family.contains("Emoji") && covers(i))
+                .or_else(|| (0..fonts.len()).find(|&i| covers(i)))
+                .or_else(|| self.config.use_missing_glyph.then_some(0))
                 .ok_or(TextShapeError::MissingGlyph { start: utf16, end })?;
             let mut properties = Buffer::new();
             properties.push_str(grapheme);
             properties.guess_segment_properties();
             let script = properties.script().or(previous_script);
-            let guessed = properties.direction();
-            if (guessed == Direction::RightToLeft && direction == TextDirection::LeftToRight)
-                || (guessed == Direction::LeftToRight
-                    && direction == TextDirection::RightToLeft
-                    && properties.script().is_some())
-            {
-                return Err(TextShapeError::Unsupported(
-                    "bidirectional paragraph requires independently verified visual runs",
-                ));
-            }
+            let level = levels[span[0]];
             if let Some(last) = runs
                 .last_mut()
-                .filter(|run| run.2 == face && run.3 == script)
+                .filter(|run| run.2 == face && run.3 == script && run.4 == level)
             {
                 last.1 = span[1];
             } else {
-                runs.push((span[0], span[1], face, script));
+                runs.push((span[0], span[1], face, script, level, utf16));
             }
             previous_script = script;
             utf16 = end;
         }
-        if direction == TextDirection::RightToLeft {
-            runs.reverse();
-        }
+        let order =
+            ParagraphBidiInfo::reorder_visual(&runs.iter().map(|run| run.4).collect::<Vec<_>>());
         let mut result = ShapedText {
             glyphs: Vec::new(),
             advance: 0.0,
             middle_baseline_offset: fonts[0].middle_baseline_offset(size)?,
         };
-        for (start, end, face, script) in runs {
+        for index in order {
+            let (start, end, face, script, level, base) = runs[index];
             let font = &fonts[face];
-            let base = text[..start].encode_utf16().count() as u32;
             let end_utf16 = base + text[start..end].encode_utf16().count() as u32;
             let mut buffer = Buffer::new();
             let mut cluster = base;
@@ -323,12 +369,12 @@ impl TextShaper {
             buffer.set_post_context(&text[end..]);
             buffer.set_script(script);
             buffer.set_language(Some(language.clone()));
-            buffer.set_direction(match direction {
-                TextDirection::LeftToRight => Direction::LeftToRight,
-                TextDirection::RightToLeft => Direction::RightToLeft,
+            buffer.set_direction(if level.is_rtl() {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
             });
-            let shaper = ShaperFont::new(&font.font);
-            harfrust::shape(&shaper, &mut buffer, ShapeOptions::default())?;
+            harfrust::shape(&shapers[face], &mut buffer, ShapeOptions::default())?;
             if !buffer.allocation_successful()
                 || buffer.len()
                     > self
@@ -346,7 +392,7 @@ impl TextShaper {
             ends.dedup();
             let scale = size / f64::from(font.font.units_per_em());
             for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
-                if info.glyph_id == 0 {
+                if info.glyph_id == 0 && !self.config.use_missing_glyph {
                     return Err(TextShapeError::MissingGlyph {
                         start: info.cluster,
                         end: end_utf16,

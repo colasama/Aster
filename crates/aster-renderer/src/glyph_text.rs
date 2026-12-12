@@ -5,15 +5,20 @@ use aster_shaders::ShaderCatalog;
 use aster_text::GlyphImageFormat;
 use wgpu::util::DeviceExt;
 
-use crate::{GlyphTextAtlas, GlyphTextPlan, RenderError};
+use crate::{
+    GlyphTextAtlas, GlyphTextPlan, RenderError, TemporalTextPass, TemporalTextPipeline,
+    TemporalTextPlan,
+};
 
 pub struct GlyphTextPipeline {
+    temporal: TemporalTextPipeline,
     composite: wgpu::RenderPipeline,
     resolve: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
 }
 
 struct GlyphBinding {
+    index: usize,
     binding: wgpu::BindGroup,
     clip: [u32; 4],
 }
@@ -25,6 +30,8 @@ pub struct GlyphTextPass {
     pub bytes: u64,
     _atlas: Arc<GlyphTextAtlas>,
     accumulation: wgpu::Texture,
+    sample: wgpu::Texture,
+    temporal: Option<(TemporalTextPass, Vec<usize>)>,
     draws: Vec<GlyphBinding>,
     resolve: wgpu::BindGroup,
 }
@@ -69,6 +76,7 @@ impl GlyphTextPipeline {
             })
         };
         Ok(Self {
+            temporal: TemporalTextPipeline::new(device, catalog)?,
             composite: build(
                 "Glyph encoded-sRGB source-over",
                 "glyph_vertex",
@@ -193,6 +201,7 @@ impl GlyphTextPipeline {
                 ],
             });
             draws.push(GlyphBinding {
+                index,
                 binding,
                 clip: draw.clip,
             });
@@ -221,7 +230,7 @@ impl GlyphTextPipeline {
             &[],
         );
         // Write straight encoded bytes through the unorm view; downstream sampling decodes sRGB.
-        let output = target(
+        let sample = target(
             "Native glyph straight sRGB output",
             wgpu::TextureFormat::Rgba8UnormSrgb,
             &[wgpu::TextureFormat::Rgba8Unorm],
@@ -236,7 +245,36 @@ impl GlyphTextPipeline {
                 ),
             }],
         });
+        let temporal = if plan.samples.is_empty() {
+            None
+        } else {
+            let temporal = TemporalTextPlan {
+                size: plan.size,
+                output: generation.clone(),
+                samples: plan
+                    .samples
+                    .iter()
+                    .map(|&(_, weight)| (generation.clone(), weight))
+                    .collect(),
+            };
+            let sources = vec![(generation.clone(), sample.clone()); plan.samples.len()];
+            let pass =
+                self.temporal
+                    .prepare(device, &temporal, &sources, temporal.required_bytes())?;
+            let ends = plan
+                .samples
+                .iter()
+                .map(|&(end, _)| draws.partition_point(|d| d.index < end))
+                .collect();
+            Some((pass, ends))
+        };
+        let output = temporal
+            .as_ref()
+            .map_or(&sample, |(pass, _)| &pass.output)
+            .clone();
         Ok(GlyphTextPass {
+            sample,
+            temporal,
             generation,
             output,
             bytes,
@@ -249,6 +287,25 @@ impl GlyphTextPipeline {
 
     /// Record into the caller's command stream; no readback or queue submission is required.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder, prepared: &GlyphTextPass) {
+        if let Some((temporal, ends)) = &prepared.temporal {
+            let mut start = 0;
+            self.temporal
+                .record_streamed(encoder, temporal, |encoder, index| {
+                    let end = ends[index];
+                    self.record_sample(encoder, prepared, &prepared.draws[start..end]);
+                    start = end;
+                });
+        } else {
+            self.record_sample(encoder, prepared, &prepared.draws);
+        }
+    }
+
+    fn record_sample(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        prepared: &GlyphTextPass,
+        draws: &[GlyphBinding],
+    ) {
         let accumulation = prepared.accumulation.create_view(&Default::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Native glyph composition"),
@@ -264,13 +321,13 @@ impl GlyphTextPipeline {
             ..Default::default()
         });
         pass.set_pipeline(&self.composite);
-        for draw in &prepared.draws {
+        for draw in draws {
             pass.set_scissor_rect(draw.clip[0], draw.clip[1], draw.clip[2], draw.clip[3]);
             pass.set_bind_group(0, &draw.binding, &[]);
             pass.draw(0..6, 0..1);
         }
         drop(pass);
-        let output = prepared.output.create_view(&wgpu::TextureViewDescriptor {
+        let output = prepared.sample.create_view(&wgpu::TextureViewDescriptor {
             format: Some(wgpu::TextureFormat::Rgba8Unorm),
             ..Default::default()
         });

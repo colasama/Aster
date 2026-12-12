@@ -20,13 +20,16 @@ pub struct GlyphTextDraw {
 pub struct GlyphTextPlan {
     pub size: Extent2d,
     pub draws: Vec<GlyphTextDraw>,
+    /// Exclusive draw ends with exposure weights. An empty list means ordinary composition.
+    pub samples: Vec<(usize, f32)>,
 }
 
 impl GlyphTextPlan {
     pub fn required_bytes(&self) -> Result<u64, RenderError> {
         u64::from(self.size.width)
             .checked_mul(u64::from(self.size.height))
-            .and_then(|n| n.checked_mul(8))
+            .and_then(|n| n.checked_mul(if self.samples.is_empty() { 8 } else { 20 }))
+            .and_then(|n| n.checked_add((self.samples.len() as u64).checked_mul(256)?))
             .and_then(|n| n.checked_add((self.draws.len() as u64).checked_mul(256)?))
             .ok_or_else(|| RenderError::Invalid("glyph output byte overflow".into()))
     }
@@ -42,6 +45,18 @@ impl GlyphTextPlan {
             || self.size.width > limits.0
             || self.size.height > limits.0
             || self.draws.len() > atlas.2.max_glyph_draws
+            || self.samples.len() > 128
+            || self.samples.len() as u64 * 256 > limits.1
+            || self
+                .samples
+                .last()
+                .is_some_and(|&(end, _)| end != self.draws.len())
+            || self.samples.windows(2).any(|pair| pair[0].0 > pair[1].0)
+            || self
+                .samples
+                .iter()
+                .any(|(_, weight)| !(0.0..=1.0).contains(weight))
+            || self.samples.iter().map(|&(_, w)| f64::from(w)).sum::<f64>() > 1.000001
             || self.required_bytes()? > budget
             || self.draws.len() as u64 * 256 > limits.1
         {
@@ -68,12 +83,13 @@ impl GlyphTextPlan {
             }
         }
         let mut hash = Sha256::new();
-        hash.update(b"aster.gpu-glyph-output.v1");
+        hash.update(b"aster.gpu-glyph-output.v2");
         hash.update(atlas.0.0.as_bytes());
         hash.update(self.size.width.to_le_bytes());
         hash.update(self.size.height.to_le_bytes());
         hash.update(
-            serde_json::to_vec(&self.draws).map_err(|e| RenderError::Invalid(e.to_string()))?,
+            serde_json::to_vec(&(&self.draws, &self.samples))
+                .map_err(|e| RenderError::Invalid(e.to_string()))?,
         );
         Ok(ResourceHash(format!("{:x}", hash.finalize())))
     }

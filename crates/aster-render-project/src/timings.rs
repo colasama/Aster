@@ -1,12 +1,12 @@
 use serde::Serialize;
 
-/// Host wall time; raster exchange is a subset of raster/text preparation.
+/// Host wall time; SVG and PSD preparation is a subset of raster/text preparation.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ProjectPreparationTimings {
     pub total_ms: f64,
     pub file_media_ms: f64,
     pub raster_text_ms: f64,
-    pub raster_exchange_ms: f64,
+    pub imported_raster_ms: f64,
     pub materials_ms: f64,
     pub audio_ms: f64,
     pub gpu_setup_ms: f64,
@@ -20,7 +20,7 @@ impl ProjectPreparationTimings {
         self.total_ms += frame.total_ms;
         self.file_media_ms += frame.file_media_ms;
         self.raster_text_ms += frame.raster_text_ms;
-        self.raster_exchange_ms += frame.raster_exchange_ms;
+        self.imported_raster_ms += frame.imported_raster_ms;
         self.materials_ms += frame.materials_ms;
         self.audio_ms += frame.audio_ms;
         self.gpu_setup_ms += frame.gpu_setup_ms;

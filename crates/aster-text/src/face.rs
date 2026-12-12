@@ -1,7 +1,11 @@
 use std::collections::BTreeMap;
 
 use icu_casemap::CaseMapper;
-use read_fonts::{FontRef, TableProvider, tables::os2::SelectionFlags, types::NameId};
+use read_fonts::{
+    FontRef, TableProvider,
+    tables::{head::MacStyle, os2::SelectionFlags},
+    types::NameId,
+};
 
 use crate::catalog::{FontCatalogConfig, FontCatalogError};
 
@@ -83,12 +87,44 @@ impl FontFaceMetadata {
         if !(16..=16_384).contains(&units_per_em) || glyph_count == 0 {
             return Err(FontCatalogError::Invalid("font metrics are invalid"));
         }
-        let os2 = font.os2()?;
-        let weight = f32::from(os2.us_weight_class());
+        // Legacy Apple TrueType fonts such as Courier encode style in head only.
+        // Malformed OS/2 data remains an error, even if head looks usable.
+        let (weight, width, style) = match font.os2() {
+            Ok(os2) => {
+                let flags = os2.fs_selection();
+                let style = if flags.contains(SelectionFlags::OBLIQUE) {
+                    FontStyle::Oblique
+                } else if flags.contains(SelectionFlags::ITALIC) {
+                    FontStyle::Italic
+                } else {
+                    FontStyle::Normal
+                };
+                (
+                    f32::from(os2.us_weight_class()),
+                    os2.us_width_class(),
+                    style,
+                )
+            }
+            Err(read_fonts::ReadError::TableIsMissing(_)) => {
+                let flags = head.mac_style();
+                let weight = if flags.contains(MacStyle::BOLD) {
+                    700.0
+                } else {
+                    400.0
+                };
+                let style = if flags.contains(MacStyle::ITALIC) {
+                    FontStyle::Italic
+                } else {
+                    FontStyle::Normal
+                };
+                (weight, 5, style)
+            }
+            Err(error) => return Err(error.into()),
+        };
         if !(1.0..=1000.0).contains(&weight) {
             return Err(FontCatalogError::Invalid("font weight is invalid"));
         }
-        let width_percent = match os2.us_width_class() {
+        let width_percent = match width {
             1 => 50.0,
             2 => 62.5,
             3 => 75.0,
@@ -99,14 +135,6 @@ impl FontFaceMetadata {
             8 => 150.0,
             9 => 200.0,
             _ => return Err(FontCatalogError::Invalid("font width is invalid")),
-        };
-        let flags = os2.fs_selection();
-        let style = if flags.contains(SelectionFlags::OBLIQUE) {
-            FontStyle::Oblique
-        } else if flags.contains(SelectionFlags::ITALIC) {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
         };
         let mut axes = BTreeMap::new();
         match font.fvar() {

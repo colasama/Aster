@@ -206,40 +206,81 @@ impl TemporalTextPipeline {
     }
 
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder, prepared: &TemporalTextPass) {
-        for (target, pipeline, bindings) in [
-            (
+        self.record_pass(
+            encoder,
+            &prepared.accumulation,
+            &self.accumulate,
+            &prepared.samples,
+            false,
+        );
+        self.record_pass(
+            encoder,
+            &prepared.output,
+            &self.resolve,
+            std::slice::from_ref(&prepared.resolve),
+            false,
+        );
+    }
+
+    /// Draw each sample into one reusable scratch texture, then consume it before overwriting.
+    pub(crate) fn record_streamed(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        prepared: &TemporalTextPass,
+        mut draw: impl FnMut(&mut wgpu::CommandEncoder, usize),
+    ) {
+        for (index, binding) in prepared.samples.iter().enumerate() {
+            draw(encoder, index);
+            self.record_pass(
+                encoder,
                 &prepared.accumulation,
                 &self.accumulate,
-                prepared.samples.as_slice(),
-            ),
-            (
-                &prepared.output,
-                &self.resolve,
-                std::slice::from_ref(&prepared.resolve),
-            ),
-        ] {
-            let view = target.create_view(&Default::default());
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Native temporal text"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                std::slice::from_ref(binding),
+                index > 0,
+            );
+        }
+        self.record_pass(
+            encoder,
+            &prepared.output,
+            &self.resolve,
+            std::slice::from_ref(&prepared.resolve),
+            false,
+        );
+    }
+
+    fn record_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+        pipeline: &wgpu::RenderPipeline,
+        bindings: &[wgpu::BindGroup],
+        load: bool,
+    ) {
+        let view = target.create_view(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Native temporal text"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: if load {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
                     },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(pipeline);
-            for binding in bindings {
-                pass.set_bind_group(0, binding, &[]);
-                pass.draw(0..3, 0..1);
-            }
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        for binding in bindings {
+            pass.set_bind_group(0, binding, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 }

@@ -16,9 +16,6 @@ impl NativeProjectSession {
         frame: &FramePlanRequest,
         settings: &ProjectFrameSettings,
         cancellation: &CancellationToken,
-        acquire_rasters: impl FnOnce(
-            &ProjectResourceRequests,
-        ) -> Result<ProjectRasterFrame, ProjectRenderError>,
     ) -> Result<Option<PrefetchedProjectInputs>, ProjectRenderError> {
         // Diagnostic fallback requires GPU allocation before resource evaluation.
         if !matches!(
@@ -35,7 +32,7 @@ impl NativeProjectSession {
                 "native project session is not ready for input prefetch".into(),
             ));
         }
-        let result = self.acquire_inputs(frame, &settings.resources, cancellation, acquire_rasters);
+        let result = self.acquire_inputs(frame, &settings.resources, cancellation, None);
         match result {
             Ok(inputs) => Ok(Some(PrefetchedProjectInputs {
                 frame: frame.clone(),
@@ -55,9 +52,6 @@ impl NativeProjectSession {
         &mut self,
         prefetched: PrefetchedProjectInputs,
         cancellation: &CancellationToken,
-        acquire_rasters: impl FnOnce(
-            &ProjectResourceRequests,
-        ) -> Result<ProjectRasterFrame, ProjectRenderError>,
     ) -> Result<PreparedProjectFrame, ProjectRenderError> {
         if prefetched.generation != self.generation || !Arc::ptr_eq(&prefetched.owner, &self.owner)
         {
@@ -70,7 +64,7 @@ impl NativeProjectSession {
             &prefetched.settings,
             Some(prefetched.inputs),
             cancellation,
-            acquire_rasters,
+            None,
         )
     }
 }

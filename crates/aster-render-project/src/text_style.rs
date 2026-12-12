@@ -72,7 +72,7 @@ impl ProjectTextStyle {
             result.stroke = Self::numbers(&style.stroke_color)?;
             result.stroke_width = Self::number(&style.stroke_width)?;
         }
-        if result.text.chars().count() > 4096
+        if result.text.encode_utf16().count() > 20_000
             || result.size.iter().any(|n| *n <= 0. || *n > 1_048_576.)
             || !(1.0..=1000.0).contains(&result.weight)
             || result.font_size <= 0.
@@ -83,19 +83,6 @@ impl ProjectTextStyle {
             ));
         }
         Ok(result)
-    }
-
-    pub fn color_coverage_reason(&self) -> Option<&'static str> {
-        if self
-            .fill
-            .iter()
-            .chain(&self.stroke)
-            .any(|n| !(0.0..=1.0).contains(n))
-        {
-            Some("extended-range text color requires raster qualification")
-        } else {
-            None
-        }
     }
 
     pub fn font_style(&self) -> Option<FontStyle> {

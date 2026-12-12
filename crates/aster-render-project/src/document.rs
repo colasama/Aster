@@ -100,6 +100,30 @@ impl NativeProjectDocument {
         })
     }
 
+    /// Derive the exposure layouts from the same fonts that will produce the GPU glyphs.
+    /// Capture jobs resolve every style before rendering so later font changes cannot alter them.
+    pub fn prepare_text(
+        &self,
+        context: &mut ResourceRequestContext,
+        freeze: bool,
+    ) -> Result<Option<crate::NativeProjectText>, ProjectRenderError> {
+        context.layouts.clear();
+        if self.scene.text_sources().0.is_empty() {
+            return Ok(None);
+        }
+        let fonts = crate::NativeProjectText::discover_platform(
+            self,
+            &Default::default(),
+            Default::default(),
+        )?;
+        let mut engine = crate::NativeProjectText::new(self, fonts)?;
+        if freeze {
+            engine.freeze(self, &context.locale)?;
+        }
+        context.layouts = engine.layouts(self, &context.locale)?;
+        Ok(Some(engine))
+    }
+
     pub fn resource_requests(
         &self,
         frame: &FramePlanRequest,

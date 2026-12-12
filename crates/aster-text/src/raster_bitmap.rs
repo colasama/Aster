@@ -9,6 +9,20 @@ use crate::{
 pub(crate) struct BitmapRaster;
 
 impl BitmapRaster {
+    pub(crate) fn bounds(bitmap: &BitmapGlyph<'_>, upem: u16, size: f32) -> [f32; 4] {
+        let scale = [size / bitmap.ppem_x, size / bitmap.ppem_y];
+        let width = bitmap.width as f32 * scale[0];
+        let height = bitmap.height as f32 * scale[1];
+        let left = bitmap.bearing_x * size / upem as f32 + bitmap.inner_bearing_x * scale[0];
+        let top = -(bitmap.bearing_y * size / upem as f32 + bitmap.inner_bearing_y * scale[1])
+            - if bitmap.placement_origin == Origin::BottomLeft {
+                height
+            } else {
+                0.0
+            };
+        [left, top, left + width, top + height]
+    }
+
     pub(crate) fn render(
         bitmap: &BitmapGlyph<'_>,
         upem: u16,
@@ -16,9 +30,6 @@ impl BitmapRaster {
         config: &GlyphRasterConfig,
         image: &mut GlyphImage,
     ) -> Result<(), GlyphRasterError> {
-        if let Some(reason) = request.paint.unsupported(true, false) {
-            return Err(GlyphRasterError::Unsupported(reason));
-        }
         if bitmap.ppem_x <= 0.0
             || bitmap.ppem_y <= 0.0
             || upem == 0
@@ -40,19 +51,11 @@ impl BitmapRaster {
         }
         let (format, pixels) = Self::decode(bitmap, config)?;
         let scale = [request.size / bitmap.ppem_x, request.size / bitmap.ppem_y];
-        let width = bitmap.width as f32 * scale[0];
-        let height = bitmap.height as f32 * scale[1];
-        let left = bitmap.bearing_x * request.size / upem as f32
-            + bitmap.inner_bearing_x * scale[0]
-            + request.phase[0];
-        let top = -(bitmap.bearing_y * request.size / upem as f32
-            + bitmap.inner_bearing_y * scale[1])
-            - if bitmap.placement_origin == Origin::BottomLeft {
-                height
-            } else {
-                0.0
-            }
-            + request.phase[1];
+        let [x, y, right, bottom] = Self::bounds(bitmap, upem, request.size);
+        let left = x + request.phase[0];
+        let top = y + request.phase[1];
+        let width = right - x;
+        let height = bottom - y;
         if [left, top, width, height]
             .iter()
             .any(|v| !v.is_finite() || v.abs() > 1_048_576.0)

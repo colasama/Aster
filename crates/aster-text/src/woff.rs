@@ -14,6 +14,32 @@ struct WoffTable {
 pub(crate) struct WoffDecoder;
 
 impl WoffDecoder {
+    pub fn decode_woff2(
+        bytes: &[u8],
+        budget: usize,
+        max_tables: usize,
+    ) -> Result<Vec<u8>, FontCatalogError> {
+        if bytes.len() < 48
+            || !bytes.starts_with(b"wOF2")
+            || Self::u32(bytes, 8)? as usize != bytes.len()
+            || Self::u16(bytes, 14)? != 0
+            || !(1..=max_tables.min(4095)).contains(&usize::from(Self::u16(bytes, 12)?))
+        {
+            return Err(FontCatalogError::Invalid("invalid WOFF2 container"));
+        }
+        // Transformed glyf data can yield a different length from totalSfntSize. The
+        // decoder bounds the Brotli stream independently against its table directory.
+        if Self::u32(bytes, 16)? as usize > budget {
+            return Err(FontCatalogError::Limit("decoded WOFF2 bytes"));
+        }
+        let decoded = wuff::decompress_woff2(bytes)
+            .map_err(|_| FontCatalogError::Invalid("invalid WOFF2 data"))?;
+        if decoded.len() > budget {
+            return Err(FontCatalogError::Limit("decoded WOFF2 bytes"));
+        }
+        Ok(decoded)
+    }
+
     pub fn decode(
         bytes: &[u8],
         budget: usize,

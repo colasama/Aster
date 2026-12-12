@@ -13,9 +13,7 @@ impl NativeProjectSession {
         frame: &FramePlanRequest,
         context: &ResourceRequestContext,
         cancellation: &CancellationToken,
-        acquire_rasters: impl FnOnce(
-            &ProjectResourceRequests,
-        ) -> Result<ProjectRasterFrame, ProjectRenderError>,
+        manifest: Option<&Path>,
     ) -> Result<PreparedProjectInputs, ProjectRenderError> {
         let started = Instant::now();
         let files = self.files.acquire(frame, context, true, cancellation)?;
@@ -24,39 +22,32 @@ impl NativeProjectSession {
             ..Default::default()
         };
         let phase = Instant::now();
-        let mut raster_exchange_ms = 0.0;
+        let mut imported_raster_ms = 0.0;
         let acquire_rasters = |requests: &ProjectResourceRequests| {
-            let exchange = Instant::now();
-            let result = acquire_rasters(requests);
-            raster_exchange_ms = exchange.elapsed().as_secs_f64() * 1000.0;
+            let start = Instant::now();
+            let result = match manifest {
+                Some(path) => ProjectRasterFrame::load(
+                    path,
+                    requests,
+                    &self.files.document.limits,
+                    cancellation,
+                ),
+                None => self.files.acquire_rasters(requests, context, cancellation),
+            };
+            imported_raster_ms = start.elapsed().as_secs_f64() * 1000.0;
             result
         };
         let pixel_budget = self.files.document.limits.render_project_pixel_bytes;
-        let has_text = files.requests.operations.iter().any(|operation| {
-            matches!(operation,
-            aster_eval::ResourcePreparationOperation::Raster { request }
-                if matches!(request.raster, aster_eval::RetainedRasterKind::Text { .. }))
-        });
-        let text = if has_text {
-            if self.text.is_none() {
-                let fonts = crate::NativeProjectText::discover_platform(
-                    &self.files.document,
-                    &Default::default(),
-                    Default::default(),
-                )?;
-                self.text = Some(crate::NativeProjectText::new(&self.files.document, fonts)?);
-            }
-            self.text
-                .as_mut()
-                .ok_or_else(|| ProjectRenderError::Invalid("native text session absent".into()))?
-                .acquire(
-                    &self.files.document,
-                    &files.requests,
-                    context,
-                    pixel_budget,
-                    acquire_rasters,
-                )?
+        let text = if let Some(engine) = &mut self.text {
+            engine.acquire(
+                &self.files.document,
+                &files.requests,
+                context,
+                pixel_budget,
+                acquire_rasters,
+            )?
         } else {
+            let mut acquire_rasters = acquire_rasters;
             let rasters = acquire_rasters(&files.requests)?;
             rasters.validate(&files.requests, pixel_budget)?;
             crate::ProjectTextFrame {
@@ -66,7 +57,7 @@ impl NativeProjectSession {
             }
         };
         timings.raster_text_ms = phase.elapsed().as_secs_f64() * 1000.0;
-        timings.raster_exchange_ms = raster_exchange_ms;
+        timings.imported_raster_ms = imported_raster_ms;
         timings.total_ms = started.elapsed().as_secs_f64() * 1000.0;
         Ok(PreparedProjectInputs {
             files,

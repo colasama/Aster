@@ -7,10 +7,7 @@ use aster_eval::FramePlanRequest;
 use aster_render::AdapterDiagnostics;
 use aster_render_compare::image::RgbaImage;
 use aster_render_ir::DecodeLimits;
-use aster_render_project::{
-    NativeProjectDocument, NativeRasterProvider, ProjectFrameSettings, ProjectRasterFrame,
-    RasterProviderOptions,
-};
+use aster_render_project::{NativeProjectDocument, ProjectFrameSettings};
 use aster_video::CancellationToken;
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -21,7 +18,7 @@ use std::{collections::BTreeSet, path::PathBuf, process::ExitCode, time::Instant
 pub(crate) struct RenderProjectArgs {
     #[arg(long, required_unless_present = "batch", conflicts_with = "batch")]
     project: Option<PathBuf>,
-    /// Bounded frame addresses and raster-provider settings; no supplied plans are accepted.
+    /// Bounded frame addresses and optional diagnostic raster manifests.
     #[arg(long, required_unless_present = "batch", conflicts_with = "batch")]
     request: Option<PathBuf>,
     #[arg(long, required_unless_present = "batch", conflicts_with = "batch")]
@@ -62,8 +59,6 @@ struct ProjectRequest {
     frames: Vec<FrameInput>,
     #[serde(default)]
     plugins: Vec<PathBuf>,
-    #[serde(rename = "rasterProvider")]
-    raster_provider: Option<RasterProviderOptions>,
 }
 
 #[derive(Serialize)]
@@ -133,34 +128,7 @@ impl RenderProjectArgs {
             {
                 return Err("project frame or plugin count exceeds limit".into());
             }
-            if request.raster_provider.is_some()
-                && request.frames.iter().any(|frame| frame.rasters.is_some())
-            {
-                return Err("live raster provider cannot use supplied raster manifests".into());
-            }
             let document = NativeProjectDocument::open(&job.project, self.runtime.project.clone())?;
-            let mut provider = request
-                .raster_provider
-                .take()
-                .map(|options| {
-                    NativeRasterProvider::start(
-                        options,
-                        &job.project,
-                        &document.authored_sha256,
-                        self.runtime.project.clone(),
-                        &cancellation,
-                    )
-                })
-                .transpose()?;
-            if let Some(provider) = &provider {
-                request.settings.resources.locale = provider.ready.locale.clone();
-                request.settings.resources.layouts = provider.ready.layouts.clone();
-                request.settings.resources.maximum_raster_dimension = request
-                    .settings
-                    .resources
-                    .maximum_raster_dimension
-                    .min(provider.ready.maximum_dimension);
-            }
             let frames = request
                 .frames
                 .iter()
@@ -169,7 +137,7 @@ impl RenderProjectArgs {
             let (mut session, identity) = self.runtime.open(
                 document,
                 &frames,
-                &request.settings,
+                &mut request.settings,
                 &request.plugins,
                 renderer.take(),
                 &cancellation,
@@ -182,10 +150,10 @@ impl RenderProjectArgs {
                 kind: "native-project-render",
                 status: "passed",
                 diagnostic_readback: true,
-                raster_mode: if provider.is_some() {
-                    "live"
-                } else {
+                raster_mode: if request.frames.iter().any(|input| input.rasters.is_some()) {
                     "supplied"
+                } else {
+                    "native"
                 },
                 project: identity,
                 request_sha256: format!("{:x}", Sha256::digest(&bytes)),
@@ -194,34 +162,17 @@ impl RenderProjectArgs {
             };
             for (index, input) in request.frames.iter().enumerate() {
                 let started = Instant::now();
-                let mut raster_request_sha256 = None;
                 let prepared = session.prepare(
                     &input.frame,
                     &request.settings,
                     &cancellation,
-                    |requests| {
-                        raster_request_sha256 = Some(format!(
-                            "{:x}",
-                            Sha256::digest(serde_json::to_vec(requests)?)
-                        ));
-                        match (&mut provider, &input.rasters) {
-                            (Some(provider), _) => provider.acquire(requests, &cancellation),
-                            (None, Some(path)) => ProjectRasterFrame::load(
-                                path,
-                                requests,
-                                &self.runtime.project,
-                                &cancellation,
-                            ),
-                            (None, None) => Ok(ProjectRasterFrame::default()),
-                        }
-                    },
+                    input.rasters.as_deref(),
                 )?;
                 let rendered = session.render(&prepared, &cancellation)?;
                 let pixels = session.gpu.renderer.read_rgba(&rendered)?;
                 let image = RgbaImage::new(rendered.size.width, rendered.size.height, pixels)?;
                 let mut receipt = capture.frame(index, &prepared, &image, &session.gpu.renderer)?;
                 receipt.duration_ms = started.elapsed().as_millis();
-                receipt.raster_request_sha256 = raster_request_sha256;
                 report.frames.push(receipt);
             }
             let report_bytes = serde_json::to_vec(&report)?;

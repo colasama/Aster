@@ -272,6 +272,7 @@ impl NativeRenderer {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let catalog = ShaderCatalog::embedded()?;
         let images = crate::image_cache::ImageCache::new(&device);
+        let glyphs = crate::glyph_cache::GlyphCache::new(&device, &catalog)?;
         let scene = ScenePipelines::new(&device, &catalog, &images.layout)?;
         let output = OutputPipelines::new(&device, &queue, &catalog)?;
         let gpu_profiler = options
@@ -299,7 +300,7 @@ impl NativeRenderer {
             surfaces: Default::default(),
             layer_cache: Default::default(),
             temporal: Default::default(),
-            glyphs: Default::default(),
+            glyphs,
             motion_output: None,
             nv12: None,
             gpu_profiler,
@@ -838,6 +839,7 @@ impl NativeRenderer {
             self.output.luts.invalidate();
             return Err(RenderError::Gpu(error.to_string()));
         }
+        self.glyphs.commit();
         self.layer_cache.commit();
         self.project_preparation = None;
         if let Some(profile) = &self.gpu_profiler {

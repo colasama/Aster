@@ -3,9 +3,8 @@ use aster_encode::EncoderOptions;
 use aster_eval::{BufferVisualization, ResourceRequestContext, SurfaceRequest};
 use aster_render_ir::{AntiAliasing, DecodeLimits, Extent2d, RationalFrameRate};
 use aster_render_project::{
-    NativeProjectDocument, NativeProjectExport, NativeProjectImageExport, NativeRasterProvider,
-    ProjectExportControl, ProjectExportFormat, ProjectExportSettings, ProjectFrameSettings,
-    RasterProviderOptions,
+    NativeProjectDocument, NativeProjectExport, NativeProjectImageExport, ProjectExportControl,
+    ProjectExportFormat, ProjectExportSettings, ProjectFrameSettings,
 };
 use aster_video::ExportLimits;
 use clap::Args;
@@ -32,7 +31,7 @@ pub(crate) struct ExportProjectArgs {
     /// Stream PNG frame identities to an exclusive private JSONL file instead of stdout arrays.
     #[arg(long)]
     image_receipts: Option<PathBuf>,
-    /// Optional raster-provider, font/surface settings and installed plugin paths; no frame plans.
+    /// Optional font/surface settings and installed plugin paths.
     #[arg(long)]
     request: Option<PathBuf>,
     #[arg(long, conflicts_with = "start_frame")]
@@ -82,7 +81,6 @@ pub(crate) struct ExportProjectArgs {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ExportConfiguration {
     settings: Option<ProjectFrameSettings>,
-    raster_provider: Option<RasterProviderOptions>,
     #[serde(default)]
     plugins: Vec<PathBuf>,
     #[serde(default)]
@@ -261,26 +259,6 @@ impl ExportProjectArgs {
             settings.resources.surface.render_scale =
                 f64::from(first.render_target.width) / f64::from(first.target.width);
         }
-        let provider = configuration
-            .raster_provider
-            .map(|options| {
-                NativeRasterProvider::start(
-                    options,
-                    &self.project,
-                    &document.authored_sha256,
-                    self.runtime.project.clone(),
-                    &control.cancellation,
-                )
-            })
-            .transpose()?;
-        if let Some(provider) = &provider {
-            settings.resources.locale = provider.ready.locale.clone();
-            settings.resources.layouts = provider.ready.layouts.clone();
-            settings.resources.maximum_raster_dimension = settings
-                .resources
-                .maximum_raster_dimension
-                .min(provider.ready.maximum_dimension);
-        }
         control.wait()?;
         let (session, identity) = self.runtime.open_export(
             document,
@@ -289,7 +267,7 @@ impl ExportProjectArgs {
                 frames: schedule.frames.clone(),
                 unavailable_generators: configuration.unavailable_generators,
             },
-            &settings,
+            &mut settings,
             &configuration.plugins,
             None,
             &control.cancellation,
@@ -301,7 +279,6 @@ impl ExportProjectArgs {
                 session,
                 schedule,
                 settings,
-                raster_provider: provider,
                 control,
             }
             .run(&mut output, |progress| {
@@ -346,7 +323,6 @@ impl ExportProjectArgs {
             session,
             schedule,
             settings,
-            raster_provider: provider,
             include_audio: !self.no_audio,
             encoder_options: self.encoder,
             mux_limits: self.mux,

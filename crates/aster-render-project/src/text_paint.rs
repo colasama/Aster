@@ -100,14 +100,11 @@ impl TextPaintEvaluator {
         fonts: &[NativeFont],
         shaper: &TextShaper,
     ) -> Result<Vec<ProjectTextPaint>, ProjectRenderError> {
-        let units = NativeTextUnits::segment(
-            &layout
-                .lines
-                .iter()
-                .map(|l| l.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )?;
+        let units = if animation.is_some() {
+            NativeTextUnits::layout(layout)?
+        } else {
+            Vec::new()
+        };
         let mut unit_index = 0;
         let mut paints = Vec::new();
         for (line_index, line) in layout.lines.iter().enumerate() {
@@ -179,11 +176,12 @@ impl TextPaintEvaluator {
                         fonts,
                     )?
                 };
-                runs.push((text, shaped, state, fragment.x));
+                runs.push((text, shaped, state, fragment.x, fragment.visual_index));
             }
+            runs.sort_unstable_by_key(|run| run.4);
             let mut left = line.origin[0];
             if animation.is_some() {
-                let width = runs.iter().map(|(_, s, _, _)| s.advance).sum::<f64>()
+                let width = runs.iter().map(|(_, s, _, _, _)| s.advance).sum::<f64>()
                     + runs.len().saturating_sub(1) as f64 * style.tracking * scale;
                 let compensation = runs
                     .iter()
@@ -201,7 +199,7 @@ impl TextPaintEvaluator {
                     - compensation;
             }
             let mut cursor = 0.;
-            for (text, shaped, state, x) in runs {
+            for (text, shaped, state, x, _) in runs {
                 let (transform, fill, stroke, radius, blur) = if let Some(s) = &state {
                     let mut fill = s.fill_color.unwrap_or([1.; 4]);
                     let mut stroke = s.stroke_color.unwrap_or([0., 0., 0., 1.]);
@@ -264,6 +262,6 @@ impl TextPaintEvaluator {
         for value in &mut color[..3] {
             *value = (*value * 255.).round() / 255.;
         }
-        color
+        color.map(|v| v.clamp(0., 1.))
     }
 }

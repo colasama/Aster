@@ -1,4 +1,4 @@
-use crate::{NativeProjectExport, ProjectExportProgress, ProjectRasterFrame, ProjectRenderError};
+use crate::{NativeProjectExport, ProjectExportProgress, ProjectRenderError};
 use std::time::Instant;
 
 impl NativeProjectExport {
@@ -45,17 +45,11 @@ impl NativeProjectExport {
                 .frames
                 .get(index as usize % self.schedule.frames.len())
                 .ok_or_else(|| ProjectRenderError::Invalid("warm-up frame is missing".into()))?;
-            let prepared = self.session.prepare(
-                &frame,
-                &self.settings,
-                &self.control.cancellation,
-                |requests| match &mut self.raster_provider {
-                    Some(provider) => provider.acquire(requests, &self.control.cancellation),
-                    None => Ok(ProjectRasterFrame::default()),
-                },
-            )?;
+            let prepared =
+                self.session
+                    .prepare(&frame, &self.settings, &self.control.cancellation, None)?;
             let rendered = self.session.render(&prepared, &self.control.cancellation)?;
-            // Like the retained TS benchmark, wait for completed pixels rather than CPU submit.
+            // Include GPU completion in the warm-up barrier.
             self.session.gpu.renderer.read_rgba(&rendered)?;
             progress(ProjectExportProgress {
                 stage: "warmup",

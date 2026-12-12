@@ -66,13 +66,6 @@ export function parsePreviewSnapshot(value: unknown): NativePreviewSnapshot {
   return structuredClone(input);
 }
 
-export interface PreviewSnapshotRuntime {
-  executable: string;
-  host: string;
-  bundle: string;
-  bridge: string;
-}
-
 export interface PreviewSnapshotMediaCache {
   key: string;
   imports: unknown;
@@ -86,7 +79,6 @@ export async function preparePreviewSnapshot(options: {
   directory: string;
   index: number;
   snapshot: NativePreviewSnapshot;
-  runtime: PreviewSnapshotRuntime;
   mediaCache?: PreviewSnapshotMediaCache;
   resolvePlugins?: ResolvePreviewPlugins;
   save(
@@ -95,7 +87,7 @@ export async function preparePreviewSnapshot(options: {
     assets: NativePreviewSnapshot["runtimeAssets"],
   ): Promise<void>;
 }) {
-  const { directory, index, snapshot, runtime } = options;
+  const { directory, index, snapshot } = options;
   const document = JSON.parse(snapshot.projectDocument);
   if (document?.schemaVersion !== CURRENT_PROJECT_SCHEMA_VERSION)
     throw new Error("Unsupported Aster project schema");
@@ -211,14 +203,6 @@ export async function preparePreviewSnapshot(options: {
       },
       plugins: plugins.plugins,
       unavailableGenerators: plugins.unavailableGenerators,
-      rasterProvider: {
-        executable: runtime.executable,
-        arguments: [runtime.host],
-        bundle: runtime.bundle,
-        bridge: runtime.bridge,
-        timeoutMs: 120000,
-        cacheBytes: 67108864,
-      },
     }),
     { flag: "wx" },
   );

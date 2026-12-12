@@ -98,17 +98,31 @@ impl FontSelection {
                 variations.insert(tag, *value);
             }
         }
+        let mut style = face.style;
+        if request.style != FontStyle::Normal && style == FontStyle::Normal {
+            if let Some(axis) = face
+                .axes
+                .get(b"ital")
+                .filter(|axis| axis.maximum >= 1.0 && axis.minimum <= 1.0)
+            {
+                variations.insert(axis.tag, 1.0);
+                style = FontStyle::Italic;
+            } else if let Some(axis) = face.axes.get(b"slnt").filter(|axis| axis.minimum < 0.0) {
+                variations.insert(axis.tag, (-14.0_f32).clamp(axis.minimum, axis.maximum));
+                style = FontStyle::Oblique;
+            }
+        }
         Self {
             face: face.id,
             family: family.to_owned(),
             weight,
             width_percent,
-            style: face.style,
+            style,
             variations,
         }
     }
 
-    fn rank(&self, request: &FontRequest) -> (u8, u32, u8, (u8, u32), FontFaceId) {
+    pub(crate) fn rank(&self, request: &FontRequest) -> (u8, u32, u8, (u8, u32), FontFaceId) {
         let width_side = u8::from(if request.width_percent <= 100.0 {
             self.width_percent > request.width_percent
         } else {

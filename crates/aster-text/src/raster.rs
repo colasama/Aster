@@ -62,7 +62,7 @@ pub enum GlyphRasterError {
     Limit(&'static str),
     #[error("invalid glyph raster: {0}")]
     Invalid(&'static str),
-    #[error("glyph raster requires retained rendering: {0}")]
+    #[error("unsupported native glyph raster: {0}")]
     Unsupported(&'static str),
     #[error("glyph outline failed: {0}")]
     Outline(#[from] skrifa::outline::DrawError),
@@ -97,46 +97,6 @@ pub enum GlyphPaint {
     Stroke { width: f32 },
 }
 
-impl GlyphPaint {
-    /// Inspect the selected glyph without allocating pixels or changing raster cache leases.
-    pub fn limitation(
-        self,
-        font: &NativeFont,
-        glyph_id: u32,
-        size: f32,
-        prefer_bitmap: bool,
-    ) -> Result<Option<&'static str>, GlyphRasterError> {
-        if !size.is_finite() || size <= 0. || size > 4096. || glyph_id >= font.font.num_glyphs() {
-            return Err(GlyphRasterError::Invalid("glyph capability input"));
-        }
-        if let Self::Stroke { width } = self
-            && (!width.is_finite() || width <= 0. || width > 256.)
-        {
-            return Err(GlyphRasterError::Invalid("stroke width"));
-        }
-        let face = FontRef::from_index(&font.data, font.selection.face.index)
-            .map_err(|_| GlyphRasterError::Invalid("physical font face"))?;
-        let glyph = GlyphId::new(glyph_id);
-        let bitmap = prefer_bitmap
-            && face
-                .bitmap_strikes()
-                .glyph_for_size(Size::new(size), glyph)
-                .is_some();
-        Ok(self.unsupported(bitmap, face.color_glyphs().get(glyph).is_some()))
-    }
-
-    pub(crate) fn unsupported(self, bitmap: bool, color: bool) -> Option<&'static str> {
-        if bitmap {
-            if matches!(self, Self::Stroke { .. }) {
-                return Some("bitmap glyph strokes require verified coverage expansion");
-            }
-        } else if color {
-            return Some("layered color outlines require a verified paint graph");
-        }
-        None
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GlyphRasterRequest {
     pub glyph_id: u32,
@@ -161,6 +121,7 @@ pub struct GlyphRasterKey {
     pub hinting: GlyphHinting,
     pub coverage: GlyphCoverage,
     pub stroke_bits: Option<u32>,
+    pub blur_bits: u32,
     pub foreground: [u8; 4],
     pub prefer_bitmap: bool,
 }
@@ -198,6 +159,7 @@ impl GlyphRasterRequest {
             hinting: self.hinting,
             coverage: self.coverage,
             stroke_bits,
+            blur_bits: 0,
             foreground: self.foreground,
             prefer_bitmap: self.prefer_bitmap,
         })
@@ -295,7 +257,21 @@ impl GlyphRasterizer {
         font: &NativeFont,
         request: &GlyphRasterRequest,
     ) -> Result<Arc<GlyphImage>, GlyphRasterError> {
-        let key = request.key(font)?;
+        self.rasterize_filtered(font, request, 0.)
+    }
+
+    /// Cache filtered masks at the same granularity as unfiltered glyphs.
+    pub fn rasterize_filtered(
+        &mut self,
+        font: &NativeFont,
+        request: &GlyphRasterRequest,
+        blur: f32,
+    ) -> Result<Arc<GlyphImage>, GlyphRasterError> {
+        if !(0.0..=128.0).contains(&blur) {
+            return Err(GlyphRasterError::Invalid("glyph blur radius"));
+        }
+        let mut key = request.key(font)?;
+        key.blur_bits = blur.to_bits();
         self.clock = self
             .clock
             .checked_add(1)
@@ -351,12 +327,6 @@ impl GlyphRasterizer {
                     .glyph_for_size(Size::new(request.size), glyph)
             })
             .flatten();
-        if let Some(reason) = request
-            .paint
-            .unsupported(bitmap.is_some(), face.color_glyphs().get(glyph).is_some())
-        {
-            return Err(GlyphRasterError::Unsupported(reason));
-        }
         if let Some(bitmap) = bitmap {
             BitmapRaster::render(
                 &bitmap,
@@ -365,24 +335,31 @@ impl GlyphRasterizer {
                 &self.config,
                 &mut image,
             )?;
-        } else if request.hinting == GlyphHinting::Platform
-            && matches!(request.paint, GlyphPaint::Fill)
-        {
+            if let GlyphPaint::Stroke { width } = request.paint {
+                image.stroke_mask(width * 0.5, &self.config)?;
+            }
+        } else if !image.render_color_layers(&face, request, &self.config)? {
             #[cfg(windows)]
-            crate::raster_windows::WindowsGlyphRaster::render(
-                font,
-                request,
-                &self.config,
-                &mut image,
-            )?;
+            let platform = request.hinting == GlyphHinting::Platform
+                && matches!(request.paint, GlyphPaint::Fill)
+                && font.data.len() <= self.config.max_platform_font_bytes
+                && crate::raster_windows::WindowsGlyphRaster::render(
+                    font,
+                    request,
+                    &self.config,
+                    &mut image,
+                )
+                .is_ok();
             #[cfg(not(windows))]
-            return Err(GlyphRasterError::Unsupported(
-                "platform glyph raster unavailable",
-            ));
-        } else {
-            OutlineRaster::render(&face, request, &self.config, &mut image)?;
+            let platform = false;
+            if !platform {
+                OutlineRaster::render(&face, request, &self.config, &mut image)?;
+            }
         }
         request.coverage.apply(&mut image);
+        if blur > 0.00001 {
+            image.blur(blur, &self.config)?;
+        }
         image.validate(&self.config)?;
         self.bytes += image.data.len();
         let image = Arc::new(image);

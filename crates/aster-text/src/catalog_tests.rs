@@ -208,3 +208,16 @@ fn variation_ranges_are_preserved_and_clamped_before_selection()
     assert_eq!(catalog.statistics().1, 1);
     Ok(())
 }
+
+#[test]
+fn apple_truetype_without_os2_uses_head_style() -> Result<(), Box<dyn std::error::Error>> {
+    let mut bytes = TestFont::new("Legacy Mono", 400).bytes();
+    bytes[12..16].copy_from_slice(b"AAAA");
+    let head = u32::from_be_bytes(bytes[36..40].try_into()?) as usize;
+    bytes[head + 44..head + 46].copy_from_slice(&3_u16.to_be_bytes());
+    let mut catalog = FontCatalog::new(Default::default())?;
+    let id = catalog.insert(TestFont::loaded(bytes))?[0];
+    let face = catalog.face(id).ok_or("missing legacy font")?.0;
+    assert_eq!((face.weight, face.style), (700.0, FontStyle::Italic));
+    Ok(())
+}

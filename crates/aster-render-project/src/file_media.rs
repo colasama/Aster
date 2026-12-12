@@ -1,3 +1,4 @@
+use crate::imported_raster::ImportedRasters;
 use crate::{NativeProjectDocument, ProjectExportControl, ProjectExportFrames, ProjectRenderError};
 use aster_eval::{
     BundleMediaPixels, BundleResources, FramePlanRequest, ProjectResourceRequests,
@@ -7,7 +8,10 @@ use aster_media_native::{NativeProjectMediaSession, ProjectMediaLimits, ProjectM
 use aster_project::MediaSourceReader;
 use aster_render_ir::{MediaKind, ResourceDescriptor, ResourceHash, VerifiedResource};
 use aster_video::CancellationToken;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 
 pub struct ProjectFileMediaFrame {
     pub requests: ProjectResourceRequests,
@@ -22,7 +26,7 @@ pub struct NativeProjectFileMedia {
     session: NativeProjectMediaSession,
     scope: String,
     admitted: BTreeSet<String>,
-    reader: MediaSourceReader,
+    imports: Mutex<ImportedRasters>,
     on_demand: bool,
     poisoned: bool,
 }
@@ -205,10 +209,27 @@ impl NativeProjectFileMedia {
             session,
             scope,
             admitted: ids,
-            reader,
+            imports: Mutex::new(ImportedRasters::new(reader)),
             on_demand: false,
             poisoned: false,
         })
+    }
+
+    pub(crate) fn acquire_rasters(
+        &self,
+        requests: &ProjectResourceRequests,
+        context: &ResourceRequestContext,
+        cancellation: &CancellationToken,
+    ) -> Result<crate::ProjectRasterFrame, ProjectRenderError> {
+        if self.poisoned || requests.header.snapshot_scope != self.scope {
+            return Err(ProjectRenderError::Invalid(
+                "imported raster snapshot differs".into(),
+            ));
+        }
+        self.imports
+            .lock()
+            .map_err(|_| ProjectRenderError::Invalid("media admission interrupted".into()))?
+            .acquire(&self.document, requests, context, cancellation)
     }
 
     /// Descriptor-only diagnostics and pixel execution share source clocks and immutable grants.
@@ -262,8 +283,11 @@ impl NativeProjectFileMedia {
                     .iter()
                     .map(|id| self.document.catalog.bind(id))
                     .collect::<Result<Vec<_>, _>>()?;
+                let imports = self.imports.get_mut().map_err(|_| {
+                    ProjectRenderError::Invalid("media admission interrupted".into())
+                })?;
                 self.session
-                    .admit(bindings, &mut self.reader, cancellation)?;
+                    .admit(bindings, &mut imports.reader, cancellation)?;
                 self.admitted.extend(pending);
             }
         }

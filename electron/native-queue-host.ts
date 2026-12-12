@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { RenderJobManifest, RenderQueueItem } from "../src/core/rendering/render-queue.js";
 import type { ResolvePreviewPlugins } from "./native-preview-plugins.js";
-import type { PreviewSnapshotRuntime } from "./native-preview-snapshot.js";
 import {
   NativeProjectExportCancelled,
   type NativeProjectExportProcess,
@@ -21,7 +20,7 @@ import { AtomicRenderOutputPublisher } from "./render-queue-output.js";
 
 export interface NativeQueueHostOptions {
   temporaryRoot: string;
-  runtime: NativeQueueExportRuntime & PreviewSnapshotRuntime;
+  runtime: NativeQueueExportRuntime;
   authorizeMedia: (manifest: RenderJobManifest) => Promise<RenderMediaAuthorizationLease>;
   resolvePlugins?: ResolvePreviewPlugins;
   onError: (error: unknown) => void;
@@ -202,7 +201,6 @@ class NativeQueueWorker implements RenderQueueHostHandle {
       directory: join(this.#directory, "project"),
       manifest,
       authorizedPaths: this.#lease.nativeMediaPaths,
-      runtime: this.options.runtime,
       resolvePlugins: this.options.resolvePlugins,
     });
     signal.throwIfAborted();

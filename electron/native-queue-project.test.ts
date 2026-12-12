@@ -6,15 +6,6 @@ import { expect, test } from "vitest";
 import type { RenderJobManifest } from "../src/core/rendering/render-queue";
 import { mediaBytesIdentity } from "../src/importers/media-import-identity";
 import { prepareNativeQueueProject } from "./native-queue-project";
-import { readRetainedQueueMedia } from "./native-raster-retained-media";
-
-const runtime = {
-  renderer: "renderer",
-  executable: "electron",
-  host: "host",
-  bundle: "bundle",
-  bridge: "bridge",
-};
 
 const digest = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
 const manifestFor = (document: unknown, media?: unknown): RenderJobManifest => {
@@ -88,7 +79,6 @@ test("queue project freezes inline media, nested dependencies and trusted plugin
       directory: join(root, "job"),
       manifest,
       authorizedPaths: [],
-      runtime,
       resolvePlugins: async () => ({
         packages: [],
         unavailable: [{ ...plugin, reason: "disabled" }],
@@ -147,7 +137,7 @@ test("queue preparation cleans failed jobs and rejects missing or unleased media
     await writeFile(join(root, "image.png"), "preserve");
     const directory = join(root, "failed");
     await expect(
-      prepareNativeQueueProject({ directory, manifest, authorizedPaths: [], runtime }),
+      prepareNativeQueueProject({ directory, manifest, authorizedPaths: [] }),
     ).rejects.toThrow();
     await expect(stat(directory)).rejects.toThrow();
     expect(await readFile(join(root, "image.png"), "utf8")).toBe("preserve");
@@ -159,7 +149,7 @@ test("queue preparation cleans failed jobs and rejects missing or unleased media
       ],
     });
     await expect(
-      prepareNativeQueueProject({ directory, manifest, authorizedPaths: [], runtime }),
+      prepareNativeQueueProject({ directory, manifest, authorizedPaths: [] }),
     ).rejects.toThrow("dependency is missing");
   }));
 
@@ -211,36 +201,25 @@ test("PSD fallback is authenticated and cannot grant an external locator", async
       directory: join(root, "job"),
       manifest,
       authorizedPaths: [],
-      runtime,
     });
-    const request = JSON.parse(await readFile(prepared.request, "utf8"));
-    const input = request.rasterProvider.retainedMedia;
-    expect(JSON.parse(await readRetainedQueueMedia(prepared.project, input))).toEqual(media);
-    await expect(
-      readRetainedQueueMedia(prepared.project, { ...input, sha256: "0".repeat(64) }),
-    ).rejects.toThrow("identity changed");
-    const outside = join(root, "outside.json");
-    await writeFile(outside, JSON.stringify(media));
-    await expect(
-      readRetainedQueueMedia(prepared.project, { ...input, path: outside }),
-    ).rejects.toThrow("inside its project");
-    const changed = JSON.stringify({
-      version: 1,
-      entries: [
-        {
-          kind: "locator",
-          sourceId: "x",
-          sourceKind: "still",
-          contentIdentity: "x",
-          locator: { kind: "inline", dataUrl: "data:image/png;base64,AQID" },
-        },
-      ],
-      payloads: [],
+    const project = JSON.parse(await readFile(prepared.project, "utf8"));
+    const payload = project.mediaImports.payloads[0];
+    expect(payload.rgba).toEqual({
+      decodedWidth: 2,
+      decodedHeight: 1,
+      crop: [0, 0, 2, 1],
+      byteIdentity: mediaBytesIdentity(pixels),
     });
-    await writeFile(input.path, changed);
+    expect(payload.storage.kind).toBe("relative");
+    expect(await readFile(join(prepared.directory, payload.storage.relativePath))).toEqual(pixels);
+    media.payloads[0].bytes = Buffer.alloc(pixels.length).toString("base64");
     await expect(
-      readRetainedQueueMedia(prepared.project, { ...input, sha256: digest(changed) }),
-    ).rejects.toThrow("only PSD fallback");
+      prepareNativeQueueProject({
+        directory: join(root, "tampered"),
+        manifest: { ...manifest, renderMediaSnapshot: JSON.stringify(media) },
+        authorizedPaths: [],
+      }),
+    ).rejects.toThrow("identity differs");
   }));
 
 test("queue preparation rejects changed composition dimensions, rational clock and frame range", async () =>
@@ -257,7 +236,6 @@ test("queue preparation rejects changed composition dimensions, rational clock a
           directory,
           manifest: { ...original, ...change },
           authorizedPaths: [],
-          runtime,
         }),
       ).rejects.toThrow("immutable composition");
       await expect(stat(directory)).rejects.toThrow();

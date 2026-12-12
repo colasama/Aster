@@ -132,7 +132,7 @@ impl ProjectCapture {
             height: image.height,
             resource_count: messages.len(),
             duration_ms: 0,
-            raster_request_sha256: None,
+            raster_request_sha256: prepared.raster_request_sha256.clone(),
         })
     }
 

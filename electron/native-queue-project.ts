@@ -11,7 +11,6 @@ import {
   parseRenderMediaManifest,
 } from "../src/render-queue/render-media-codec.js";
 import { freezePreviewPlugins, type ResolvePreviewPlugins } from "./native-preview-plugins.js";
-import type { PreviewSnapshotRuntime } from "./native-preview-snapshot.js";
 import { NativeQueueAssetStore } from "./native-queue-assets.js";
 import { materializeNativeQueueMedia, selectNativeQueueDocument } from "./native-queue-media.js";
 
@@ -26,14 +25,13 @@ export async function prepareNativeQueueProject(options: {
   directory: string;
   manifest: RenderJobManifest;
   authorizedPaths: readonly string[];
-  runtime: PreviewSnapshotRuntime;
   resolvePlugins?: ResolvePreviewPlugins;
 }) {
   const directory = resolve(options.directory);
   // The caller owns the new directory after this exclusive creation; never remove an existing path.
   await mkdir(directory);
   try {
-    const { manifest, runtime } = options;
+    const { manifest } = options;
     if (Buffer.byteLength(manifest.projectSnapshot) > MAX_RENDER_SNAPSHOT_BYTES)
       throw new Error("Native queue project exceeds input budget");
     const authored = JSON.parse(manifest.projectSnapshot);
@@ -61,20 +59,13 @@ export async function prepareNativeQueueProject(options: {
     const media = parseRenderMediaManifest(
       manifest.renderMediaSnapshot ?? EMPTY_RENDER_MEDIA_SNAPSHOT,
     );
-    const retained = await materializeNativeQueueMedia(
+    await materializeNativeQueueMedia(
       document,
       media,
       new NativeQueueAssetStore(directory, options.authorizedPaths),
     );
     const plugins = await freezePreviewPlugins(directory, document, options.resolvePlugins);
     const digest = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
-    let retainedMedia: { path: string; sha256: string } | undefined;
-    if (retained) {
-      const bytes = JSON.stringify(retained),
-        path = join(directory, "retained-media.json");
-      await writeFile(path, bytes, { flag: "wx" });
-      retainedMedia = { path, sha256: digest(bytes) };
-    }
     const project = join(directory, "project.json"),
       request = join(directory, "export.json");
     const projectBytes = JSON.stringify(document);
@@ -100,15 +91,6 @@ export async function prepareNativeQueueProject(options: {
       },
       plugins: plugins.plugins,
       unavailableGenerators: plugins.unavailableGenerators,
-      rasterProvider: {
-        executable: runtime.executable,
-        arguments: [runtime.host],
-        bundle: runtime.bundle,
-        bridge: runtime.bridge,
-        timeoutMs: 120000,
-        cacheBytes: 67108864,
-        ...(retainedMedia ? { retainedMedia } : {}),
-      },
     });
     await writeFile(request, requestBytes, { flag: "wx" });
     await writeFile(project, projectBytes, { flag: "wx" });

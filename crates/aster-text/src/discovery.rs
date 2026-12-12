@@ -95,6 +95,16 @@ impl FontDiscoveryConfig {
                 PathBuf::from("/usr/share/fonts"),
                 PathBuf::from("/usr/local/share/fonts"),
             ]);
+            if let Some(home) = std::env::var_os("HOME") {
+                roots.push(PathBuf::from(home).join(".fonts"));
+            }
+            if let Some(dirs) = std::env::var_os("XDG_DATA_DIRS") {
+                roots.extend(
+                    std::env::split_paths(&dirs)
+                        .filter(|dir| dir.is_absolute())
+                        .map(|dir| dir.join("fonts")),
+                );
+            }
             if let Some(data) = std::env::var_os("XDG_DATA_HOME") {
                 roots.push(PathBuf::from(data).join("fonts"));
             } else if let Some(home) = std::env::var_os("HOME") {
@@ -193,25 +203,26 @@ impl FontFile {
         if metadata.len() == 0 || metadata.len() > config.max_font_bytes {
             return Err(FontDiscoveryError::InvalidSize(metadata.len()));
         }
-        let mut data = Vec::with_capacity(
-            usize::try_from(metadata.len())
-                .map_err(|_| FontDiscoveryError::InvalidSize(metadata.len()))?,
-        );
-        File::open(&self.path)?
-            .take(config.max_font_bytes.saturating_add(1))
-            .read_to_end(&mut data)?;
-        if data.is_empty() || data.len() as u64 > config.max_font_bytes {
-            return Err(FontDiscoveryError::InvalidSize(data.len() as u64));
+        let size = usize::try_from(metadata.len())
+            .map_err(|_| FontDiscoveryError::InvalidSize(metadata.len()))?;
+        let mut file = File::open(&self.path)?;
+        // Read directly into the shared allocation. Copying a large color font
+        // from Vec into Arc would temporarily double its resident byte budget.
+        let zeroed = Arc::<[u8]>::new_zeroed_slice(size);
+        // SAFETY: every possible bit pattern, including zero, is a valid u8.
+        let mut data = unsafe { zeroed.assume_init() };
+        let buffer = Arc::get_mut(&mut data)
+            .ok_or_else(|| FontDiscoveryError::UnsafeFile(self.path.clone()))?;
+        file.read_exact(buffer)?;
+        let after = file.metadata()?;
+        if after.len() != metadata.len() || after.modified().ok() != metadata.modified().ok() {
+            return Err(FontDiscoveryError::UnsafeFile(self.path.clone()));
         }
         let sha256: [u8; 32] = Sha256::digest(&data).into();
         let mut id_bytes = [0_u8; 8];
         id_bytes.copy_from_slice(&sha256[..8]);
         let id = FontId(u64::from_le_bytes(id_bytes));
-        Ok(LoadedFont {
-            id,
-            sha256,
-            data: Arc::from(data),
-        })
+        Ok(LoadedFont { id, sha256, data })
     }
     fn is_link(metadata: &fs::Metadata) -> bool {
         #[cfg(windows)]
@@ -226,7 +237,7 @@ impl FontFile {
     }
 }
 impl FontContainer {
-    fn from_path(path: &Path) -> Option<FontContainer> {
+    pub(crate) fn from_path(path: &Path) -> Option<FontContainer> {
         match path
             .extension()?
             .to_string_lossy()

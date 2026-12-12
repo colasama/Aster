@@ -1,6 +1,6 @@
 use crate::{
-    NativeProjectSession, NativeRasterProvider, ProjectExportControl, ProjectExportSchedule,
-    ProjectFrameSettings, ProjectRasterFrame, ProjectRenderError, export_audio::ExportAudio,
+    NativeProjectSession, ProjectExportControl, ProjectExportSchedule, ProjectFrameSettings,
+    ProjectRenderError, export_audio::ExportAudio,
 };
 use aster_encode::{EncodedPacket, EncoderOptions, EncoderStatistics, HardwareEncoder};
 use aster_render_ir::RationalFrameRate;
@@ -27,7 +27,6 @@ pub struct NativeProjectExport {
     pub session: NativeProjectSession,
     pub schedule: ProjectExportSchedule,
     pub settings: ProjectFrameSettings,
-    pub raster_provider: Option<NativeRasterProvider>,
     pub include_audio: bool,
     pub encoder_options: EncoderOptions,
     pub mux_limits: ExportLimits,
@@ -265,23 +264,15 @@ impl NativeProjectExport {
                 let phase = Instant::now();
                 self.control.wait()?;
                 timings.control_wait_ms += phase.elapsed().as_secs_f64() * 1000.0;
-                let acquire_rasters = |requests: &aster_eval::ProjectResourceRequests| {
-                    match &mut self.raster_provider {
-                        Some(provider) => provider.acquire(requests, &self.control.cancellation),
-                        None => Ok(ProjectRasterFrame::default()),
-                    }
-                };
                 let prepared = match prefetched.take() {
-                    Some(files) => self.session.prepare_prefetched(
-                        files,
-                        &self.control.cancellation,
-                        acquire_rasters,
-                    )?,
+                    Some(files) => self
+                        .session
+                        .prepare_prefetched(files, &self.control.cancellation)?,
                     None => self.session.prepare(
                         &frame,
                         &self.settings,
                         &self.control.cancellation,
-                        acquire_rasters,
+                        None,
                     )?,
                 };
                 timings.preparation.accumulate(&prepared.timings);
@@ -295,12 +286,6 @@ impl NativeProjectExport {
                         &next,
                         &self.settings,
                         &self.control.cancellation,
-                        |requests| match &mut self.raster_provider {
-                            Some(provider) => {
-                                provider.acquire(requests, &self.control.cancellation)
-                            }
-                            None => Ok(ProjectRasterFrame::default()),
-                        },
                     )?;
                 }
                 let phase = Instant::now();
@@ -349,7 +334,7 @@ impl NativeProjectExport {
                         let phase = Instant::now();
                         let packets = encoder.push_surface(
                             index as u64,
-                            surface.surface(),
+                            surface,
                             self.control.cancellation.as_ref(),
                         )?;
                         timings.encoder_submit_ms += phase.elapsed().as_secs_f64() * 1000.0;

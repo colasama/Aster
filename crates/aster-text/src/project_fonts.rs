@@ -1,20 +1,13 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use aster_types::editor::ProjectFont;
 use sha2::{Digest, Sha256};
 
 use crate::{
     FontCatalog, FontCatalogConfig, FontCatalogError, FontFaceId, FontFaceMetadata, FontId,
-    FontRequest, FontSelection, FontStyle, LoadedFont, ProjectFontConfig,
+    FontRequest, FontSelection, LoadedFont, ProjectFontConfig,
     project_font_input::ProjectFontInput, woff::WoffDecoder,
 };
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProjectFontFallback {
-    /// The retained provider must decode and validate these opaque bytes before rendering.
-    Woff2DecoderUnavailable,
-    EmbeddedCollectionSelectionUnverified,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProjectFontResolution {
@@ -22,11 +15,6 @@ pub enum ProjectFontResolution {
         font_id: String,
         revision: [u8; 32],
         selection: FontSelection,
-    },
-    RetainedRaster {
-        font_id: String,
-        revision: [u8; 32],
-        reason: ProjectFontFallback,
     },
     Platform(FontSelection),
     Missing,
@@ -36,13 +24,13 @@ struct EmbeddedFace {
     id: String,
     family_key: String,
     range: [f32; 2],
-    face: Result<FontFaceId, ProjectFontFallback>,
+    faces: Vec<FontFaceId>,
 }
 
 /// Immutable collections are built completely before replacing the active font set.
 pub struct ProjectFontSet {
     config: ProjectFontConfig,
-    catalog: FontCatalog,
+    pub(crate) catalog: FontCatalog,
     faces: Vec<EmbeddedFace>,
     revision: [u8; 32],
 }
@@ -50,6 +38,30 @@ pub struct ProjectFontSet {
 impl ProjectFontSet {
     pub fn new(config: ProjectFontConfig) -> Result<Self, FontCatalogError> {
         Self::build(config, &[])
+    }
+
+    /// Keep only the latest decoded embedded set. Individual sessions pin older
+    /// sets independently; changing non-font project properties never decodes again.
+    pub fn shared(fonts: &[ProjectFont]) -> Result<Arc<Self>, FontCatalogError> {
+        static CURRENT: Mutex<Option<([u8; 32], Arc<ProjectFontSet>)>> = Mutex::new(None);
+        if fonts.is_empty() {
+            return Self::new(ProjectFontConfig::default()).map(Arc::new);
+        }
+        let mut hash = Sha256::new();
+        serde_json::to_writer(&mut hash, fonts)
+            .map_err(|_| FontCatalogError::Invalid("invalid embedded font descriptors"))?;
+        let digest = hash.finalize().into();
+        let mut current = CURRENT
+            .lock()
+            .map_err(|_| FontCatalogError::Invalid("embedded font cache lock"))?;
+        if let Some((key, set)) = current.as_ref()
+            && *key == digest
+        {
+            return Ok(Arc::clone(set));
+        }
+        let set = Arc::new(Self::build(ProjectFontConfig::default(), fonts)?);
+        *current = Some((digest, Arc::clone(&set)));
+        Ok(set)
     }
 
     pub fn replace(&mut self, fonts: &[ProjectFont]) -> Result<bool, FontCatalogError> {
@@ -73,7 +85,7 @@ impl ProjectFontSet {
         let inputs = ProjectFontInput::validate(fonts, &config)?;
         let mut catalog = FontCatalog::new(FontCatalogConfig {
             max_catalog_bytes: config.max_decoded_project_font_bytes as u64,
-            max_catalog_faces: config.max_project_fonts.min(32),
+            max_catalog_faces: config.max_project_fonts.min(32) * 32,
             ..Default::default()
         })?;
         let mut revision = Sha256::new();
@@ -90,43 +102,37 @@ impl ProjectFontSet {
                 revision.update(weight.to_le_bytes());
             }
             revision.update(input.weight.to_le_bytes());
-            let face = if input.bytes.starts_with(b"wOF2") {
-                Err(ProjectFontFallback::Woff2DecoderUnavailable)
-            } else {
-                let remaining = config
-                    .max_decoded_project_font_bytes
-                    .saturating_sub(decoded_bytes);
-                let data = if input.bytes.starts_with(b"wOFF") {
+            let remaining = config
+                .max_decoded_project_font_bytes
+                .saturating_sub(decoded_bytes);
+            let data = match input.bytes.get(..4) {
+                Some(b"wOFF") => {
                     WoffDecoder::decode(&input.bytes, remaining, config.max_project_font_tables)?
-                } else {
-                    if input.bytes.len() > remaining {
-                        return Err(FontCatalogError::Limit("decoded project font bytes"));
-                    }
-                    input.bytes
-                };
-                decoded_bytes += data.len();
-                let collection = data.starts_with(b"ttcf");
-                let sha256: [u8; 32] = Sha256::digest(&data).into();
-                let mut prefix = [0; 8];
-                prefix.copy_from_slice(&sha256[..8]);
-                let ids = catalog.insert(LoadedFont {
-                    id: FontId(u64::from_le_bytes(prefix)),
-                    sha256,
-                    data: Arc::from(data),
-                })?;
-                if collection {
-                    Err(ProjectFontFallback::EmbeddedCollectionSelectionUnverified)
-                } else {
-                    Ok(*ids
-                        .first()
-                        .ok_or(FontCatalogError::Invalid("embedded font has no face"))?)
                 }
+                Some(b"wOF2") => WoffDecoder::decode_woff2(
+                    &input.bytes,
+                    remaining,
+                    config.max_project_font_tables,
+                )?,
+                _ => input.bytes,
             };
+            if data.len() > remaining {
+                return Err(FontCatalogError::Limit("decoded project font bytes"));
+            }
+            decoded_bytes += data.len();
+            let sha256: [u8; 32] = Sha256::digest(&data).into();
+            let mut prefix = [0; 8];
+            prefix.copy_from_slice(&sha256[..8]);
+            let ids = catalog.insert_authenticated(LoadedFont {
+                id: FontId(u64::from_le_bytes(prefix)),
+                sha256,
+                data: Arc::from(data),
+            })?;
             faces.push(EmbeddedFace {
                 id: input.id,
                 family_key,
                 range: input.range,
-                face,
+                faces: ids,
             });
         }
         Ok(Self {
@@ -157,33 +163,24 @@ impl ProjectFontSet {
                     (request.weight_rank(weight), std::cmp::Reverse(*index))
                 });
             if let Some((_, face)) = candidate {
-                return match face.face {
-                    Err(reason) => Ok(ProjectFontResolution::RetainedRaster {
-                        font_id: face.id.clone(),
-                        revision: self.revision,
-                        reason,
-                    }),
-                    Ok(id) => {
-                        let (metadata, _) = self
-                            .catalog
-                            .face(id)
-                            .ok_or(FontCatalogError::Invalid("embedded face disappeared"))?;
-                        let declared = FontRequest {
-                            families: vec![family.clone()],
-                            weight: request.weight.clamp(face.range[0], face.range[1]),
-                            width_percent: 100.0,
-                            style: FontStyle::Normal,
-                        };
-                        let mut selection = FontSelection::for_face(metadata, family, &declared);
-                        // FontFace descriptors, not the source's internal names/style, define this alias.
-                        selection.style = FontStyle::Normal;
-                        Ok(ProjectFontResolution::Native {
-                            font_id: face.id.clone(),
-                            revision: self.revision,
-                            selection,
-                        })
-                    }
+                let declared = FontRequest {
+                    families: vec![family.clone()],
+                    weight: request.weight.clamp(face.range[0], face.range[1]),
+                    width_percent: request.width_percent,
+                    style: request.style,
                 };
+                let selection = face
+                    .faces
+                    .iter()
+                    .filter_map(|id| self.catalog.faces.get(id))
+                    .map(|metadata| FontSelection::for_face(metadata, family, &declared))
+                    .min_by_key(|selection| selection.rank(&declared))
+                    .ok_or(FontCatalogError::Invalid("embedded font has no face"))?;
+                return Ok(ProjectFontResolution::Native {
+                    font_id: face.id.clone(),
+                    revision: self.revision,
+                    selection,
+                });
             }
             if let Some(selection) = platform.select_family(family, request)? {
                 return Ok(ProjectFontResolution::Platform(selection));

@@ -26,6 +26,17 @@ pub struct PsdPayload {
     pub id: String,
     pub document_identity: String,
     pub storage: ProjectMediaStorage,
+    /// A captured queue job can own just the selected decoded layer.
+    pub rgba: Option<PsdLayerPixels>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PsdLayerPixels {
+    pub byte_identity: String,
+    pub decoded_width: u32,
+    pub decoded_height: u32,
+    pub crop: [u32; 4],
 }
 
 #[derive(Clone, Deserialize)]

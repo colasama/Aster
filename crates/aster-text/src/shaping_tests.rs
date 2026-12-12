@@ -232,37 +232,21 @@ fn native_text_rejects_missing_glyphs_nonfinite_inputs_and_resource_exhaustion()
 }
 
 #[test]
-fn native_shaping_preserves_homogeneous_rtl_runs_without_accepting_mixed_bidi()
+fn bidi_reorders_face_runs_while_preserving_utf16_clusters_and_numeric_order()
 -> Result<(), Box<dyn std::error::Error>> {
-    let fonts = [ShapingFixture::font(
-        "Direction",
-        &[(65, 2), (0x627, 2), (0x628, 3)],
-    )?];
+    let fonts = [
+        ShapingFixture::font("Latin", &[(32, 1), (49, 2), (50, 3), (65, 2)])?,
+        ShapingFixture::font("Arabic", &[(0x627, 2), (0x628, 3)])?,
+    ];
     let shaper = TextShaper::new(Default::default())?;
-    let shaped = shaper.shape(
-        "\u{627}\u{628}",
-        20.0,
-        TextDirection::LeftToRight,
-        "ar",
-        &fonts,
-    )?;
+    let shaped = shaper.shape("Aاب 12", 20., TextDirection::LeftToRight, "ar", &fonts)?;
     assert_eq!(
         shaped
             .glyphs
             .iter()
             .map(|g| g.cluster_start)
             .collect::<Vec<_>>(),
-        [1, 0]
+        [0, 4, 5, 3, 2, 1]
     );
-    assert!(matches!(
-        shaper.shape(
-            "A\u{627}\u{628}",
-            20.0,
-            TextDirection::LeftToRight,
-            "ar",
-            &fonts
-        ),
-        Err(TextShapeError::Unsupported(_))
-    ));
     Ok(())
 }

@@ -5,8 +5,20 @@ use icu_segmenter::{GraphemeClusterSegmenter, WordSegmenter};
 pub(crate) struct NativeTextUnits;
 
 impl NativeTextUnits {
+    pub fn layout(
+        layout: &aster_text::TextLayoutResult,
+    ) -> Result<Vec<TextLayoutUnit>, ProjectRenderError> {
+        let wrapped = layout
+            .lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Self::segment(&wrapped)
+    }
+
     pub fn segment(text: &str) -> Result<Vec<TextLayoutUnit>, ProjectRenderError> {
-        if text.chars().count() > 4096 {
+        if text.chars().count() > 40_000 {
             return Err(ProjectRenderError::Invalid(
                 "text selector domain exceeds budget".into(),
             ));
@@ -23,6 +35,11 @@ impl NativeTextUnits {
             } else {
                 spans.push((span[0], span[1]));
             }
+        }
+        if spans.len() > 4096 {
+            return Err(ProjectRenderError::Invalid(
+                "text selector domain exceeds budget".into(),
+            ));
         }
         let mut words = Vec::new();
         let mut start = 0;

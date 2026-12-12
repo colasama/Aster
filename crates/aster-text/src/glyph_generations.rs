@@ -104,7 +104,7 @@ impl GlyphGenerations {
         let mut unique = BTreeMap::new();
         let mut input_bytes = 0_usize;
         let mut hash = Sha256::new();
-        hash.update(b"aster.glyph-atlas.v1");
+        hash.update(b"aster.glyph-atlas.v2");
         hash.update(self.config.glyph_page_dimension.to_le_bytes());
         let validation = GlyphRasterConfig {
             max_glyph_dimension: 4096,
@@ -153,7 +153,24 @@ impl GlyphGenerations {
             *tick = self.clock;
             return Ok(Arc::clone(generation));
         }
-        let dimension = self.config.glyph_page_dimension;
+        let largest = unique
+            .values()
+            .map(|image| image.width.max(image.height) + 2)
+            .max()
+            .unwrap_or(1);
+        // Avoid uploading and hashing megabytes of padding for small titles.
+        let area: u64 = unique
+            .values()
+            .map(|image| u64::from(image.width + 2) * u64::from(image.height + 2))
+            .sum();
+        let mut dimension = self.config.glyph_page_dimension;
+        while dimension > 256 && area * 6 <= u64::from(dimension).pow(2) {
+            dimension /= 2;
+        }
+        dimension = dimension.max(largest.next_power_of_two());
+        if dimension > 4096 {
+            return Err(GlyphRasterError::Limit("glyph exceeds atlas page"));
+        }
         let mut pages: Vec<PagePlan> = Vec::new();
         let mut placements = Vec::with_capacity(unique.len());
         for image in unique.values() {
