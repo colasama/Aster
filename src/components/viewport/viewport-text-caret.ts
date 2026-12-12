@@ -3,29 +3,40 @@ import type {
   NativeTextCaretLine,
 } from "../../core/rendering/native-text-caret";
 
-export function caretAt(layout: NativeTextCaretLayout, index: number) {
-  // A soft wrap may share an offset. Prefer the beginning of the next line.
-  let row = layout.lines.length - 1;
-  while (row > 0 && layout.lines[row].start > index) row--;
-  const line = layout.lines[row];
-  const span = line.spans.find(([, end]) => index < end);
-  return { row, x: span?.[2] ?? line.spans.at(-1)?.[3] ?? line.x, y: line.y };
+export interface TextStop {
+  offset: number;
+  upstream: boolean;
 }
 
-export function nearestStop(line: NativeTextCaretLine, x: number) {
+export function caretAt(layout: NativeTextCaretLayout, index: number, upstream = false) {
+  // Soft wraps and changes in text direction can give one UTF-16 offset two locations.
+  // Retain the side hit by the pointer or reached via vertical navigation.
+  let row = layout.lines.length - 1;
+  while (row > 0 && layout.lines[row].start > index) row--;
+  if (upstream && row > 0 && layout.lines[row - 1].end === index) row--;
+  const line = layout.lines[row];
+  const span = line.spans.find(([, end]) => index < end || (upstream && index === end));
+  const x = span ? span[upstream && span[1] === index ? 3 : 2] : (line.spans.at(-1)?.[3] ?? line.x);
+  return { row, x, y: line.y };
+}
+
+export function nearestStop(line: NativeTextCaretLine, x: number): TextStop {
   let distance = Infinity;
   let offset = line.start;
+  let upstream = false;
   for (const [start, end, from, to] of line.spans) {
     if (Math.abs(x - from) < distance) {
       offset = start;
+      upstream = false;
       distance = Math.abs(x - from);
     }
     if (Math.abs(x - to) < distance) {
       offset = end;
+      upstream = true;
       distance = Math.abs(x - to);
     }
   }
-  return offset;
+  return { offset, upstream };
 }
 
 export function viewportTextHit(

@@ -2,7 +2,13 @@ import { type CSSProperties, type KeyboardEvent, type Ref, useRef, useState } fr
 import { cssFontFamily, resolveTextStyle } from "../../core/layers/text-style";
 import type { NativeTextCaretLayout } from "../../core/rendering/native-text-caret";
 import type { Layer } from "../../core/types";
-import { caretAt, nearestStop, selectionPath, viewportTextHit } from "./viewport-text-caret";
+import {
+  caretAt,
+  nearestStop,
+  selectionPath,
+  type TextStop,
+  viewportTextHit,
+} from "./viewport-text-caret";
 import "./viewport-text-caret.css";
 
 interface ViewportTextEditorProps {
@@ -30,7 +36,7 @@ export function ViewportTextEditor({
   value,
   zoom,
 }: ViewportTextEditorProps) {
-  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const [selection, setSelection] = useState({ start: 0, end: 0, upstream: false });
   const [composing, setComposing] = useState(false);
   const overlay = useRef<SVGSVGElement>(null);
   const drag = useRef<{ pointer: number; anchor: number } | undefined>(undefined);
@@ -50,17 +56,26 @@ export function ViewportTextEditor({
   );
   const height = Math.max(1, Math.min(fontSize, leading > 0 ? leading : fontSize));
   const caret =
-    layout && selection.start === selection.end ? caretAt(layout, selection.start) : undefined;
-  function readSelection(node: HTMLTextAreaElement) {
-    setSelection({ start: node.selectionStart, end: node.selectionEnd });
+    layout && selection.start === selection.end
+      ? caretAt(layout, selection.start, selection.upstream)
+      : undefined;
+  function readSelection(node: HTMLTextAreaElement, upstream?: boolean) {
+    const start = node.selectionStart;
+    const end = node.selectionEnd;
+    setSelection((previous) =>
+      upstream === undefined && previous.start === start && previous.end === end
+        ? previous
+        : { start, end, upstream: upstream ?? false },
+    );
   }
-  function select(node: HTMLTextAreaElement, anchor: number, offset: number) {
+  function select(node: HTMLTextAreaElement, anchor: number, stop: TextStop) {
+    const { offset } = stop;
     node.setSelectionRange(
       Math.min(anchor, offset),
       Math.max(anchor, offset),
       anchor > offset ? "backward" : "forward",
     );
-    readSelection(node);
+    readSelection(node, stop.upstream);
   }
   function handleKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || composing) return;
@@ -75,29 +90,29 @@ export function ViewportTextEditor({
       const backward = node.selectionDirection === "backward";
       const focus = backward ? node.selectionStart : node.selectionEnd;
       const anchor = backward ? node.selectionEnd : node.selectionStart;
-      const { row, x } = caretAt(layout, focus);
-      let offset: number;
+      const { row, x } = caretAt(layout, focus, selection.upstream);
+      let stop: TextStop;
       switch (event.key) {
         case "ArrowUp":
-          offset = row === 0 ? 0 : nearestStop(layout.lines[row - 1], x);
+          stop = row === 0 ? { offset: 0, upstream: false } : nearestStop(layout.lines[row - 1], x);
           break;
         case "ArrowDown":
-          offset =
+          stop =
             row + 1 === layout.lines.length
-              ? node.value.length
+              ? { offset: node.value.length, upstream: true }
               : nearestStop(layout.lines[row + 1], x);
           break;
         case "Home":
-          offset = layout.lines[row].start;
+          stop = { offset: layout.lines[row].start, upstream: false };
           break;
         case "End":
-          offset = layout.lines[row].end;
+          stop = { offset: layout.lines[row].end, upstream: true };
           break;
         default:
           return;
       }
       event.preventDefault();
-      select(node, event.shiftKey ? anchor : offset, offset);
+      select(node, event.shiftKey ? anchor : stop.offset, stop);
     }
   }
 
@@ -110,7 +125,7 @@ export function ViewportTextEditor({
         maxLength={20_000}
         onBlur={onCommit}
         onChange={(event) => {
-          readSelection(event.currentTarget);
+          readSelection(event.currentTarget, false);
           onChange(event.currentTarget.value);
         }}
         onCompositionStart={() => setComposing(true)}
@@ -132,7 +147,7 @@ export function ViewportTextEditor({
           node.focus({ preventScroll: true });
           const current =
             node.selectionDirection === "backward" ? node.selectionEnd : node.selectionStart;
-          const anchor = event.shiftKey ? current : hit;
+          const anchor = event.shiftKey ? current : hit.offset;
           drag.current = { pointer: event.pointerId, anchor };
           node.setPointerCapture(event.pointerId);
           select(node, anchor, hit);
