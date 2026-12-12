@@ -27,14 +27,16 @@ const bin = installed ? join(root, "bin") : join(root, "target", "release");
 
 export function authorRuntime(): NativeQueueExportRuntime {
   const media = installed ? bin : join(root, "build", "ffmpeg");
+  const compilerDir = installed
+    ? existsSync(join(bin, "dxcompiler.dll"))
+      ? bin
+      : resolve(root, "..")
+    : join(root, "node_modules", "electron", "dist");
   return {
     renderer: join(bin, `aster-render-cli${suffix}`),
     ffmpeg: join(media, `ffmpeg${suffix}`),
     ffprobe: join(media, `ffprobe${suffix}`),
-    compiler:
-      process.platform === "win32"
-        ? join(installed ? bin : join(root, "node_modules", "electron", "dist"), "dxcompiler.dll")
-        : undefined,
+    compiler: process.platform === "win32" ? join(compilerDir, "dxcompiler.dll") : undefined,
   };
 }
 

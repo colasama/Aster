@@ -13,6 +13,13 @@ export const appVersion = `${metadata.version}+${commit}`;
 
 export default {
   ...metadata.build,
+  beforePack() {
+    execFileSync(process.execPath, ["scripts/package-studio.mjs", "--desktop"], {
+      cwd: projectRoot,
+      stdio: "inherit",
+    });
+  },
+  extraResources: [...metadata.build.extraResources, { from: "artifacts/studio", to: "studio" }],
   buildVersion: metadata.version,
   extraMetadata: { version: appVersion },
 };

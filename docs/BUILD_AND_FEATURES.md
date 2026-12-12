@@ -152,21 +152,50 @@ is recorded in `build/ffmpeg/ffmpeg-source.json`. Packaged reference tools use `
 The MCP stdio adapter is compiled into `dist-electron/electron/automation-mcp.js`; see
 [External Automation](AUTOMATION.md) for source and installed-client launch configuration.
 
-The desktop bridge crate also builds `aster-mcp` (`aster-mcp.exe` on Windows), packaged in
-`resources/bin`. This small native launcher runs the bundled Electron executable in Node mode
-with the adapter script, preserving stdio on Windows without launching a console window from
-the MCP client. `--background` starts a hidden editor with a temporary profile and dynamic port.
-The adapter and editor use a dedicated parent IPC channel for readiness and shutdown; neither
-mode requires a token. `pnpm mcp --background` uses the installed development Electron runtime
-and previously built production assets.
+## Independent Studio and Render distributions
 
-## Source authoring tools
+Run `node scripts/package-studio.mjs <new-directory>` to build a relocatable Studio directory.
+It includes the source compiler, TypeScript declarations, QuickJS, MCP service, native tools,
+FFmpeg and FFprobe. Install Node 22.16 or later on PATH for the two launchers in `bin`.
+The equivalent direct Node entry points are `studio/electron/author-cli.js` and
+`studio/electron/automation-mcp.js`. The desktop installer ships the same Studio entry points
+under its resources directory with a private Node runtime. For desktop packaging use the
+official Node distribution with its license file, or set `ASTER_STUDIO_NODE` to the absolute
+path to a matching target Node executable. Neither launcher requires Electron.
 
-`pnpm electron:compile` bundles the Node source worker through `scripts/build-source-worker.mjs`.
-The desktop bridge crate also builds `aster-cli`. Its launcher starts the packaged Electron
-runtime in Node mode with `dist-electron/electron/author-cli.js`. The packager includes the
-TypeScript compiler API and its ES declaration libraries for offline semantic checking.
-See [TypeScript projects](SOURCE_PROJECTS.md) for commands.
+`bin/aster-mcp --background` owns a separate project session and queue over stdio. Without
+that switch the adapter connects to the authorized desktop automation endpoint.
+`bin/aster-cli preview` evaluates all requested times in one native session. The renderer
+crops and measures images and draws timestamps before returning PNGs. Export uses the same
+frozen job builder and output admission as the desktop queue. CLI publication requires a new
+destination. See [TypeScript projects](SOURCE_PROJECTS.md) for more commands.
+
+Run `node scripts/package-studio.mjs --render-only <new-directory>` to distribute just the
+native renderer and media tools. For example, create a bundle with Studio, then run the
+second command from the Render directory without Node or Electron.
+
+```sh
+bin/aster-cli freeze /projects/iris --out /exports/iris
+bin/aster-render-cli export --project /exports/iris --frozen --composition iris \
+  --ffmpeg bin/ffmpeg --ffprobe bin/ffprobe --format png --out /exports/frame.png
+```
+
+A bundle carries `project.json`, collected assets and `render-manifest.json`. The versioned
+manifest records the project SHA-256, composition clocks, linear HDR to sRGB display pipeline,
+locale, media digests by source and sequence frame, selected font faces per layer, and generator
+identities. Embedded fonts travel with the project. System fonts must resolve to the recorded
+faces on the destination. The manifest grants no local file or plugin permissions. To use
+external generators, run `aster-cli save`, then `aster-render-cli freeze --project <directory>
+--composition <id> --plugin <approved-plugin.toml>` for each bundle, repeating `--plugin` as
+needed. Supply those approved manifests as the `plugins` array in the export `--request` JSON
+file. The `--frozen` check rejects missing or changed dependencies before rendering.
+
+Run `node scripts/verify-studio.mjs <studio-directory> [render-directory]` on a physical
+Metal, Vulkan or Direct3D 12 host to validate an installation. The check creates a temporary
+source project, runs background MCP edits and a contact sheet, then compares a CLI PNG with
+the frozen native export byte for byte. It prints the adapter and pixel digest on success.
+Exit 2 with `gpu_unavailable` indicates that all three render paths rejected the host without
+publishing output. This is a blocked hardware check. A software-only container cannot qualify.
 
 ## macOS native renderer
 

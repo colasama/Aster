@@ -56,6 +56,14 @@ jobs:
           version: 10.15.0
           run_install: false
       - uses: actions/setup-node@v7
+        if: matrix.native_arch == 'x64'
+        with:
+          node-version: 22
+          architecture: x64
+      - name: Locate Intel Node for the macOS x64 bundle
+        if: matrix.native_arch == 'x64'
+        run: echo "ASTER_STUDIO_NODE=$(which node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
