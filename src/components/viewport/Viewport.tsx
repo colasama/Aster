@@ -414,6 +414,9 @@ export function Viewport() {
       };
     }
     activateProjectFonts(previewProject);
+    // Hidden editors render only on explicit readback. A viewport present would also
+    // start speculative playback work on the same GPU as the requested export.
+    if (window.asterDesktop?.backgroundAutomation) return;
     const renderer = rendererRef.current;
     const native = nativePreviewRef.current;
     if (!renderer && !native) return;
@@ -552,6 +555,7 @@ export function Viewport() {
       let lease: RenderSessionLease;
       try {
         lease = renderSessionGuardRef.current.acquire(() => {
+          if (window.asterDesktop?.backgroundAutomation) return;
           try {
             const preview = previewRestoreRef.current;
             if (native) {
@@ -942,6 +946,20 @@ export function Viewport() {
           >
             <div className="composition-image">
               <canvas ref={canvasRef} />
+              {state.loadRevision === 0 &&
+                state.projectRevision === 0 &&
+                !state.previewBase &&
+                !state.metrics.fps &&
+                !snapshot.showing &&
+                bufferView === "beauty" &&
+                (state.currentTime === 0 || state.playing) && (
+                  <img
+                    className="viewport-starting-frame"
+                    src="./iris.webp"
+                    alt=""
+                    draggable={false}
+                  />
+                )}
               <canvas
                 ref={snapshot.canvasRef}
                 className="viewport-snapshot"

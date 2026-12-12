@@ -1,4 +1,11 @@
 
+      case 269u: {
+        let size = resolution.y * effect.header.w;
+        let point = (uv - effect.header.yz) * resolution / size;
+        let silk = iris_silk(point, effect.p0.x, effect.p0.y, effect.p1.rgb, effect.p2.rgb, effect.p0.z, 1.0 / size);
+        let linear_silk = select(silk / 12.92, pow((silk + vec3f(0.055)) / 1.055, vec3f(2.4)), silk > vec3f(0.04045));
+        color = mix(color, linear_silk, effect.p0.w);
+      }
       case 267u: {
         let start = effect.header.yz;
         let aspect = vec2f(resolution.x / resolution.y, 1.0);

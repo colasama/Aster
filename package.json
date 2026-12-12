@@ -31,13 +31,14 @@
     "electron:bridge:build": "cargo build --release -p aster-desktop-bridge",
     "electron:renderer:build": "cargo build --release -p aster-render-cli",
     "electron:bridge:dev": "cargo build -p aster-desktop-bridge",
-    "electron:compile": "node -e \"require('node:fs').rmSync('dist-electron',{recursive:true,force:true})\" && tsc -p electron/tsconfig.json && node scripts/build-macos-surface.mjs",
+    "electron:compile": "node -e \"require('node:fs').rmSync('dist-electron',{recursive:true,force:true})\" && tsc -p electron/tsconfig.json && node scripts/build-macos-surface.mjs && node scripts/build-source-worker.mjs",
     "test": "vitest run",
     "bench:render": "node scripts/performance/run.mjs",
     "test:golden": "node scripts/golden.mjs",
     "test:packaging": "node --test scripts/prepare-ffmpeg.test.mjs scripts/download-ffmpeg.test.mjs scripts/electron-download-compat.test.mjs",
     "test:watch": "vitest",
-    "typecheck": "concurrently --kill-others-on-fail \"tsc --noEmit -p tsconfig.json\" \"tsc --noEmit -p tsconfig.node.json\" \"tsc --noEmit -p electron/tsconfig.json\""
+    "typecheck": "concurrently --kill-others-on-fail \"tsc --noEmit -p tsconfig.json\" \"tsc --noEmit -p tsconfig.node.json\" \"tsc --noEmit -p electron/tsconfig.json\"",
+    "aster": "node dist-electron/electron/author-cli.js"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.84.2",
@@ -50,6 +51,7 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "typebox": "1.3.7",
+    "typescript-compiler": "npm:typescript@5.9.3",
     "utif": "3.1.0"
   },
   "devDependencies": {
@@ -80,6 +82,14 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      {
+        "from": "node_modules/typescript-compiler/lib",
+        "to": "node_modules/typescript-compiler/lib",
+        "filter": [
+          "lib.es*.d.ts",
+          "lib.decorators*.d.ts"
+        ]
+      },
       "package.json"
     ],
     "fileAssociations": [
@@ -103,6 +113,8 @@
           "aster-desktop-bridge.exe",
           "aster-mcp",
           "aster-mcp.exe",
+          "aster-cli",
+          "aster-cli.exe",
           "aster-render-cli",
           "aster-render-cli.exe"
         ]

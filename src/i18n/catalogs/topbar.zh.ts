@@ -1,6 +1,10 @@
 import type { topBarEn } from "./topbar.en";
 
 export const topBarZh = {
+  "start.title": "开始",
+  "start.open": "打开项目",
+  "start.recent": "最近项目",
+  "start.sample": "打开示例工程",
   "topbar.command.empty": "没有匹配的命令",
   "topbar.menu.file": "文件",
   "topbar.menu.edit": "编辑",
@@ -80,6 +84,14 @@ export const topBarZh = {
   "topbar.command.placeholder": "输入命令…",
   "topbar.command.quick": "快速命令",
   "topbar.toolbar.previewResolution": "循环切换预览分辨率",
+  "topbar.source.title": "代码",
+  "topbar.source.file": "源文件",
+  "topbar.source.reload": "重新加载源码",
+  "topbar.source.reveal": "在时间轴中显示图层",
+  "topbar.source.discardLocal": "放弃时间轴中未保存的修改并重新加载源码？",
+  "topbar.source.discard": "放弃未保存的代码更改？",
+  "topbar.source.changed": "源文件已更改，请先复制修改内容再重新加载。",
+  "topbar.source.overrides": "{count} 项覆盖",
   "topbar.toolbar.render": "渲染",
   "topbar.window.minimize": "最小化窗口",
   "topbar.window.maximize": "最大化窗口",

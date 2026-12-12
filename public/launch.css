@@ -1,0 +1,80 @@
+body {
+  margin: 0;
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, #080812 36%, transparent 40%),
+    #080812 url("./iris.webp") center / cover;
+  box-shadow: inset 0 0 0 1px #e6e4ff22;
+  color: #f4f2ff;
+  font:
+    13px system-ui,
+    sans-serif;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+main {
+  position: absolute;
+  top: 22%;
+  left: 7%;
+}
+img {
+  display: block;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px #c6a4ff42,
+    0 4px 28px #482a932e;
+}
+h1 {
+  font-size: 68px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.06em;
+  margin: 20px 0 0 -0.05em;
+}
+footer {
+  position: absolute;
+  bottom: 12%;
+  left: 7%;
+  display: flex;
+  width: 27%;
+  justify-content: space-between;
+  align-items: baseline;
+  color: #c9c7e0;
+  padding-bottom: 14px;
+  overflow: hidden;
+}
+#version {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #9491af;
+}
+footer::before,
+footer::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: #242238;
+}
+footer::after {
+  background: linear-gradient(90deg, transparent, #806bfe, #edb9ff, transparent);
+  animation: sweep 1.6s -0.42s ease-in-out infinite;
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.still footer::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  footer::after {
+    animation: none;
+  }
+}

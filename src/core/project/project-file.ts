@@ -4,8 +4,10 @@ import {
   invoke,
   isDesktopRuntime,
   open,
+  rememberProject,
   save,
 } from "../../desktop/api";
+import { sourceSession } from "../../desktop/source-session";
 
 import {
   createPersistedMediaImports,
@@ -80,6 +82,48 @@ export async function saveProjectDocument(
     });
     return `${safeFileName(project.name)}.aster.json`;
   }
+  const api = window.asterDesktop?.source;
+  if (
+    api &&
+    (sourceSession.summary ||
+      chooseDirectory ||
+      !nativeProjectPath ||
+      (destinationPath && destinationPath !== nativeProjectPath))
+  ) {
+    const source = sourceSession.summary;
+    const root = destinationPath ?? (chooseDirectory ? undefined : source?.root);
+    const selected =
+      root ||
+      (await open({
+        directory: true,
+        multiple: false,
+        title: chooseDirectory ? "Save Aster project as…" : "Choose an empty project folder",
+      }));
+    if (typeof selected !== "string") return;
+    if (source) await sourceSession.flush(project);
+    if (selected === source?.root) return selected;
+    const summary = sourceSession.summary;
+    const result = await api.request(
+      summary
+        ? {
+            type: "fork",
+            root: selected,
+            previousRoot: summary.root,
+            revision: summary.revision,
+          }
+        : {
+            type: "create",
+            root: selected,
+            previousBundle: nativeProjectPath,
+            document: await projectDocumentWithMediaImports(project, "native"),
+          },
+    );
+    nativeProjectPath = result.bundle;
+    sourceSession.attach(api, result, project, true);
+    await rememberProject(selected);
+    removeBrowserRecoverySnapshot();
+    return selected;
+  }
   const previousPath = nativeProjectPath;
   if (destinationPath) nativeProjectPath = destinationPath;
   else if (chooseDirectory || !nativeProjectPath) {
@@ -124,18 +168,13 @@ export async function pickProjectFile(
     });
     if (typeof selected !== "string") return undefined;
     if (beforeLoad && !(await beforeLoad())) return undefined;
-    const project = await openPersistedProjectDocument(
-      hydrateRuntimeAssetUrls(await invoke("load_project", { path: selected })),
-      true,
-    );
-    nativeProjectPath = selected;
-    logger.info("project", "loaded", { compositionCount: project.compositions.length });
-    return { project, name: selected.split(/[\\/]/).pop() || selected };
+    return loadProjectFromPath(selected);
   }
   const picker = document.createElement("input");
   picker.type = "file";
   picker.accept = ".json,.aster.json,application/json";
   return new Promise((resolve, reject) => {
+    picker.addEventListener("cancel", () => resolve(undefined), { once: true });
     picker.addEventListener(
       "change",
       async () => {
@@ -171,36 +210,54 @@ export async function loadProjectFromPath(
 ): Promise<{ project: Project; name: string }> {
   if (!isDesktopRuntime())
     throw new Error("System project opening requires the desktop application");
-  const project = await openPersistedProjectDocument(
-    hydrateRuntimeAssetUrls(await invoke("load_project", { path })),
-    true,
-    {
-      beforeCommit: commit?.assertCurrent,
-      loaded: (project) => {
-        nativeProjectPath = path;
-        commit?.loaded(project);
-      },
-    },
-  );
+  const api = window.asterDesktop?.source;
+  const summary =
+    api && (await api.isSource(path))
+      ? await api.request({ type: "build", root: path })
+      : undefined;
+  const bundle = summary?.bundle ?? path;
+  const project = await loadProjectBundle(bundle, commit?.assertCurrent, (project) => {
+    nativeProjectPath = bundle;
+    if (api && summary) sourceSession.attach(api, summary, project);
+    else sourceSession.detach();
+    commit?.loaded(project);
+  });
   logger.info("project", "loaded", { compositionCount: project.compositions.length });
   return { project, name: path.split(/[\\/]/).pop() || path };
+}
+
+export async function loadProjectBundle(
+  path: string,
+  beforeCommit: (() => void) | undefined,
+  loaded: (project: Project) => void,
+) {
+  return openPersistedProjectDocument(
+    hydrateRuntimeAssetUrls(await invoke("load_project", { path })),
+    true,
+    { beforeCommit, loaded },
+  );
 }
 
 export async function openProjectFromSystemPath(
   path: string,
   beforeLoad?: () => Promise<boolean>,
 ): Promise<{ project: Project; name: string } | undefined> {
-  if (path.toLocaleLowerCase().endsWith(".aster")) return unpackPackedProject(path, beforeLoad);
+  if (
+    path.toLocaleLowerCase().endsWith(".aster") &&
+    !(await window.asterDesktop?.source?.isSource(path))
+  )
+    return unpackPackedProject(path, beforeLoad);
   if (beforeLoad && !(await beforeLoad())) return undefined;
   return loadProjectFromPath(path);
 }
 
-/** Native bundle directory of the open document, when it was opened or saved natively. */
+/** The editable project directory. Generated native snapshots stay internal. */
 export function currentProjectPath(): string | undefined {
-  return nativeProjectPath;
+  return sourceSession.summary?.root ?? nativeProjectPath;
 }
 
 export function clearCurrentProjectPath(): void {
+  sourceSession.detach();
   nativeProjectPath = undefined;
   mediaImportRuntime.clear();
   if (isDesktopRuntime()) void forgetActiveProject();
@@ -215,6 +272,7 @@ export async function packCurrentProject(projectName: string): Promise<string | 
     filters: [{ name: "Aster packed project", extensions: ["aster"] }],
   });
   if (!destination) return undefined;
+  await sourceSession.flush();
   await invoke("pack_project", { bundle: nativeProjectPath, destination });
   return destination;
 }
@@ -251,6 +309,7 @@ async function unpackPackedProject(
     true,
   );
   nativeProjectPath = destination;
+  sourceSession.detach();
   logger.info("project", "packed_project_loaded", {
     compositionCount: project.compositions.length,
   });
@@ -296,11 +355,12 @@ export async function storeRecoverySnapshot(
 
 export async function readRecoverySnapshot(
   storage: RecoveryStorage = localStorage,
+  beforeCommit?: () => void,
 ): Promise<Project | undefined> {
   const document = storage.getItem(RECOVERY_KEY);
   if (!document) return undefined;
   try {
-    return await openPersistedProjectDocument(JSON.parse(document), false);
+    return await openPersistedProjectDocument(JSON.parse(document), false, { beforeCommit });
   } catch {
     // An unreadable snapshot may belong to another build. Keep the original bytes.
     return undefined;
@@ -311,13 +371,15 @@ export async function readRecoverySnapshotForCurrentProject(): Promise<Project |
   return (await readNativeRecoverySnapshotForCurrentProject()) ?? (await readRecoverySnapshot());
 }
 
-export async function readNativeRecoverySnapshotForCurrentProject(): Promise<Project | undefined> {
+export async function readNativeRecoverySnapshotForCurrentProject(
+  beforeCommit?: () => void,
+): Promise<Project | undefined> {
   if (!nativeProjectPath) return undefined;
   const candidate = await invoke<unknown>("recovery_candidate", {
     path: nativeProjectPath,
   });
   return candidate
-    ? await openPersistedProjectDocument(hydrateRuntimeAssetUrls(candidate), true)
+    ? await openPersistedProjectDocument(hydrateRuntimeAssetUrls(candidate), true, { beforeCommit })
     : undefined;
 }
 
@@ -453,7 +515,7 @@ export async function projectDocumentWithMediaImports(
 export async function openPersistedProjectDocument(
   value: unknown,
   allowResolvedMediaPaths = false,
-  commit?: { beforeCommit?: () => void; loaded: (project: Project) => void },
+  commit?: { beforeCommit?: () => void; loaded?: (project: Project) => void },
 ): Promise<Project> {
   const { document, mediaImports } = splitPersistedMediaImports(value);
   const project = validateProjectDocument(document);
@@ -463,7 +525,7 @@ export async function openPersistedProjectDocument(
   await hydratePersistedMediaImports(project, mediaImports, {
     allowResolvedPaths: allowResolvedMediaPaths,
     beforeCommit: commit?.beforeCommit,
-    afterCommit: () => commit?.loaded(project),
+    afterCommit: () => commit?.loaded?.(project),
   });
   return project;
 }

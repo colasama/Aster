@@ -10,6 +10,7 @@ never required.
 | Process | Owns |
 | --- | --- |
 | Electron renderer (sandboxed) | React editor, project state, operations, undo, Canvas 2D fallback viewer |
+| Source worker | TypeScript module graph, isolated evaluation, source locations, writeback and native snapshots |
 | Electron main | Window, preferences, file access, asset protocol, native preview broker, render queue |
 | `aster-desktop-bridge` | JSON-lines sidecar for project I/O, media import and plugin runtime |
 | `aster-render-cli preview-project` | Long-lived native preview session; renders requested times into shared surfaces |
@@ -21,6 +22,37 @@ The renderer reaches native capabilities only through context-isolated preload A
 command allowlist, and the bridge. Local media is served through `aster-asset://`, whose path set is
 filled only from validated admissions. Sandboxed preloads are CommonJS because Electron does not load
 ESM in sandboxed preload scripts.
+
+## Launch and sample project
+
+The [Iris source project](../examples/iris/project.ts) uses the same TypeScript SDK as the CLI.
+Vite resolves the SDK locally at build time. Each new sample gets an independent project ID and
+a copy of the compiled scene, with no source watcher or writable path. Its first frame doubles
+as the local splash and start artwork and covers the untouched viewport until the first render.
+The native renderer evaluates the Iris Silk phase from the composition clock. The Canvas 2D
+fallback uses a still of the silk layer and continues to evaluate the other layer transforms.
+[Desktop lifecycle](DESKTOP_FOUNDATIONS.md#window-and-file-lifecycle) covers launch ordering.
+
+## Source authoring
+
+The [desktop editor and CLI](SOURCE_PROJECTS.md) share `electron/source-client.ts` and a serial
+Node worker. The renderer has no filesystem access. Electron verifies the editor frame and the
+selected directory, stages authorized media through the bridge, and watches the project root.
+The worker resolves relative modules, caches unchanged transforms and evaluates the graph in an
+isolated QuickJS context or reads literal-only modules directly. The `.aster/project.json` snapshot
+feeds the existing renderer and export queue.
+
+The reducer shares immutable branches and copies each affected layer on first write. Gestures
+preview against their initial state. A history change schedules committed operations after 220 ms
+of inactivity. Undo and redo can send just the changed compositions. Media and structural changes
+that require the complete document use the persistence codec. Timeline changes never wait for
+TypeScript compilation, file I/O or a round trip through the renderer.
+
+The worker verifies source patches by recompiling, then records remaining changes as ID-based
+overrides. Content revisions include asset metadata. During a concurrent merge the worker keeps
+the editor's unmerged state until the editor installs the new build. This lets a queued undo
+preserve unrelated changes on disk. External builds replace the live scene only after successful
+validation and admission, while preserving the active composition, selection and time when possible.
 
 ## Edit → preview
 
@@ -82,6 +114,7 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 
 | Directory | Responsibility |
 | --- | --- |
+| `authoring/` | TypeScript SDK, source compiler, overrides, round trips and worker filesystem operations |
 | `src/core/project` | Documents, validation, persistence |
 | `src/core/editing` | Operation contracts and application, source guards, property access |
 | `src/core/animation`, `audio`, `media`, `scene`, `layers` | Time evaluation used by editor UI (inspector values, gizmos, graph editor) |
@@ -132,7 +165,7 @@ host, whose outputs Rust authenticates by content hash.
 
 ## Related documents
 
-[Project format](PROJECT_FORMAT.md) · [Plugins](PLUGINS.md) · [Media backends](MEDIA_BACKENDS.md) ·
+[Source projects](SOURCE_PROJECTS.md) · [Project format](PROJECT_FORMAT.md) · [Plugins](PLUGINS.md) · [Media backends](MEDIA_BACKENDS.md) ·
 [Automation](AUTOMATION.md) · [AI operations](AI_OPERATIONS.md) · [Pi agent](PI_AGENT_INTEGRATION.md) ·
 [Desktop foundations](DESKTOP_FOUNDATIONS.md) · [Workspaces](WORKSPACES.md) · [Logging](LOGGING.md) ·
 [Build](BUILD_AND_FEATURES.md)

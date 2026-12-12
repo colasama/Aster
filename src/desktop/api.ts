@@ -14,6 +14,7 @@ import type { UiScale } from "../ui/ui-scale";
 import type { AutomationSettingsApi } from "./automation-settings";
 import type { DesktopFonts } from "./fonts";
 import type { AppPreferences, UserPreferencePatch } from "./preferences";
+import type { SourceDesktopApi } from "./source-protocol";
 
 export interface DesktopFileFilter {
   name: string;
@@ -92,11 +93,15 @@ export interface DesktopDocumentLifecycle {
   updateState(state: { dirty: boolean; projectName: string }): void;
   confirmReplace(state: { dirty: boolean; projectName: string }): Promise<UnsavedChangesDecision>;
   confirmClose(): Promise<void>;
+  hasStartupAutosave(): Promise<boolean>;
   confirmRecovery(projectName: string): Promise<boolean>;
   onCloseRequested(listener: (action: "save" | "discard") => void): () => void;
 }
 
 export interface AsterDesktopApi {
+  readonly backgroundAutomation?: boolean;
+  readonly referenceRenderer?: boolean;
+  source?: SourceDesktopApi;
   nativePreview?: DesktopNativePreview;
   getGpuMemoryDevices?(): Promise<GpuMemoryDevice[]>;
   automation?: AutomationDesktopApi;

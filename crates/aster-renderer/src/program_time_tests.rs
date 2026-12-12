@@ -35,7 +35,7 @@ fn static_cache_time_dependencies_match_the_shared_shader() -> Result<(), Box<dy
     }
     assert_eq!(
         consumers,
-        (1..=268)
+        (1..=269)
             .filter(|code| Opcode::depends_on_time(*code as f32))
             .collect()
     );
@@ -55,7 +55,7 @@ fn static_cache_time_dependencies_match_the_shared_shader() -> Result<(), Box<dy
             "let exposure = settings.resolution_time_exposure.w;",
         ])
     );
-    for unknown in [0.0, 269.0, 2.5, f32::NAN, f32::INFINITY] {
+    for unknown in [0.0, 270.0, 2.5, f32::NAN, f32::INFINITY] {
         assert!(Opcode::depends_on_time(unknown));
     }
     Ok(())

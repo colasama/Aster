@@ -3,6 +3,24 @@ import { angle, choice, color, number, percent } from "../../parameter-builders"
 
 export const GENERATOR_EFFECTS: EffectDefinition[] = [
   {
+    type: "iris-silk",
+    name: "Iris Silk",
+    category: "Generate",
+    description: "Layer folded, iridescent filaments with a seamless 360° phase cycle.",
+    execution: "fused-pixel",
+    parameters: [
+      number("phase", "Phase", 18, -3600, 3600, 0.1, "°"),
+      number("scale", "Scale", 90, 1, 600, 0.1, "%"),
+      number("centerX", "Center X", 50, -200, 300, 0.1, "%"),
+      number("centerY", "Center Y", 50, -200, 300, 0.1, "%"),
+      number("folds", "Fold Depth", 100, 0, 200, 0.5, "%"),
+      percent("fibers", "Filaments", 100),
+      color("cool", "Shadow Color", 0x5236ff),
+      color("warm", "Highlight Color", 0xff734d),
+      percent("blend", "Blend With Original", 100),
+    ],
+  },
+  {
     type: "multi-stop-gradient",
     name: "Multi-Stop Gradient",
     category: "Generate",

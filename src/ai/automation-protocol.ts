@@ -55,12 +55,12 @@ export function automationToolDefinitions() {
     ],
     [
       "open_project",
-      "Open a native project bundle directory at the current live revision, including its media and fonts. Save unsaved edits first. Invalidates all staged workspaces; no file dialog is shown.",
+      "Open a TypeScript source project or native snapshot directory at the current live revision, including its media and fonts. Save unsaved edits first. Invalidates all staged workspaces; no file dialog is shown.",
       { path, baseRevision: revision },
     ],
     [
       "save_project",
-      "Save the current project and collect its media into a local bundle directory. Omit path to save back to the project's current location. Refuses to overwrite another existing project unless overwrite is true.",
+      "Save the project and its media. Omit path to flush the current project. Choose an empty directory for a new TypeScript source project or Save As.",
       {
         path: Type.Optional(path),
         baseRevision: revision,

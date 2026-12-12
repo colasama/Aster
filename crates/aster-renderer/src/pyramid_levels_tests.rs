@@ -102,7 +102,7 @@ fn pyramid_bounds_use_all_channels_and_conservative_dynamic_radii() {
     }
     bokeh[1] = f32::MAX;
     assert_eq!(Program::levels(&[bokeh], size, true, false).blur, 8);
-    bokeh[0] = 269.0;
+    bokeh[0] = 270.0;
     assert_eq!(Program::levels(&[bokeh], size, false, true).glow, 8);
     assert_eq!(
         PyramidLevels::for_program(size, &[0; 63], true, false).blur,
@@ -151,7 +151,7 @@ fn shared_shader_pyramid_consumers_remain_in_the_radius_audit()
     }
     assert_eq!(
         consumers,
-        (1..=268)
+        (1..=269)
             .filter(|&code| {
                 let code = code as f32;
                 aster_effects::Opcode::uses_blur(code) || code == aster_effects::Opcode::GLOW

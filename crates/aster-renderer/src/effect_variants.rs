@@ -74,7 +74,7 @@ mod tests {
         assert_eq!(EffectProgram::codes(&operations), Some(vec![12, 105]));
         operations[..4].copy_from_slice(&134_f32.to_le_bytes());
         assert_eq!(EffectProgram::codes(&operations), Some(vec![12, 105, 134]));
-        for unknown in [0.0_f32, 269.0, -1.0, 2.5, f32::NAN, f32::INFINITY] {
+        for unknown in [0.0_f32, 270.0, -1.0, 2.5, f32::NAN, f32::INFINITY] {
             operations[..4].copy_from_slice(&unknown.to_le_bytes());
             assert!(EffectProgram::codes(&operations).is_none());
         }

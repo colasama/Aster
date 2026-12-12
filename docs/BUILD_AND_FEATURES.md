@@ -169,6 +169,15 @@ The adapter and editor use a dedicated parent IPC channel for readiness and shut
 mode requires a token. `pnpm mcp --background` uses the installed development Electron runtime
 and previously built production assets.
 
+## Source authoring tools
+
+`pnpm electron:compile` bundles the Node source worker through `scripts/build-source-worker.mjs`.
+The desktop bridge crate also builds `aster-cli`. Its launcher starts the packaged Electron
+runtime in Node mode with `dist-electron/electron/author-cli.js`. The packager includes the
+TypeScript compiler API and its ES declaration libraries for offline semantic checking.
+Bundle verification creates and checks an isolated starter project. See
+[TypeScript projects](SOURCE_PROJECTS.md) for commands.
+
 ## macOS native renderer
 
 macOS desktop builds include the Metal preview and VideoToolbox H.264 export backends.

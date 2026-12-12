@@ -93,3 +93,75 @@ describe("agent editor transactions", () => {
     expect(staleAutosave.autosave.status).toBe("idle");
   });
 });
+
+describe("preview transactions", () => {
+  it("cancels to the same project and preserves clean or pending saves while advancing revisions", () => {
+    const initial = createInitialState();
+    const layerId = initial.project.compositions[0].layers[0].id;
+    const rename = { type: "renameLayer", layerId, name: "Pending" } as const;
+    const clean = editorReducer(initial, { type: "previewOperation", operations: [rename] });
+    expect(clean.previewBase).toBe(initial.project);
+    expect(isProjectDirty(clean)).toBe(false);
+    const canceled = editorReducer(clean, { type: "cancelPreview" });
+    expect(canceled.previewBase).toBeUndefined();
+    expect(canceled.project).toBe(initial.project);
+    expect(canceled.history).toBe(initial.history);
+    expect(canceled.projectRevision).toBeGreaterThan(clean.projectRevision);
+    expect(canceled.savedProjectRevision).toBe(canceled.projectRevision);
+
+    const edited = editorReducer(initial, { type: "operation", operations: [rename] });
+    const pending = editorReducer(edited, {
+      type: "previewOperation",
+      operations: [{ ...rename, name: "Draft" }],
+    });
+    const restored = editorReducer(pending, { type: "cancelPreview" });
+    expect(restored.project).toBe(edited.project);
+    expect(isProjectDirty(restored)).toBe(true);
+    const saved = editorReducer(restored, {
+      type: "markSaved",
+      projectId: edited.project.id,
+      revision: edited.projectRevision,
+    });
+    expect(isProjectDirty(saved)).toBe(false);
+  });
+
+  it("commits only the latest gesture values and excludes preview-only keys from undo and redo", () => {
+    const initial = createInitialState();
+    const layer = initial.project.compositions[0].layers[0];
+    const move = {
+      type: "setProperty",
+      layerId: layer.id,
+      path: "position.0",
+      value: 123,
+    } as const;
+    const preview = editorReducer(initial, {
+      type: "previewOperation",
+      operations: [move, { ...move, path: "position.1", value: 45 }],
+    });
+    const commit = editorReducer(preview, {
+      type: "operation",
+      historyBase: initial.project,
+      operations: [move],
+    });
+    expect(commit.previewBase).toBeUndefined();
+    expect(commit.history.past).toEqual([initial.project]);
+    expect(commit.project.compositions[0].layers[0].transform.position[1]).toEqual(
+      layer.transform.position[1],
+    );
+    const next = editorReducer(commit, {
+      type: "previewOperation",
+      operations: [{ ...move, value: 456 }],
+    });
+    const undone = editorReducer(next, { type: "undo" });
+    expect(undone.previewBase).toBeUndefined();
+    expect(undone.history.future[0]).toBe(commit.project);
+    const redo = editorReducer(undone, { type: "redo" });
+    expect(redo.project.compositions[0].layers[0].transform.position[0]).toEqual({
+      mode: "static",
+      value: 123,
+    });
+    expect(
+      editorReducer(redo, { type: "previewOperation", base: commit.project, operations: [move] }),
+    ).toBe(redo);
+  });
+});

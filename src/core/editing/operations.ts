@@ -55,6 +55,7 @@ import {
   validateParent,
 } from "./operation-guards";
 import type { Operation } from "./operation-types";
+import { ProjectDraft } from "./project-draft";
 import {
   assertOperationalSource,
   assertSourceLocator,
@@ -63,10 +64,13 @@ import {
 } from "./source-operations";
 
 export function applyOperations(project: Project, operations: Operation[]): Project {
-  const next = cloneProjectSnapshot(project);
-  for (const operation of operations) applyOperation(next, operation);
-  next.updatedAt = new Date().toISOString();
-  return next;
+  const draft = new ProjectDraft(project);
+  for (const operation of operations) {
+    draft.prepare(operation);
+    applyOperation(draft.project, operation);
+  }
+  draft.project.updatedAt = new Date().toISOString();
+  return draft.project;
 }
 
 export function applyOperation(project: Project, operation: Operation): void {
@@ -210,10 +214,13 @@ export function applyOperation(project: Project, operation: Operation): void {
       denominator: Math.round(clamp(operation.frameRate.denominator, 1, 240_000)),
     };
     composition.duration = clamp(operation.duration, 0.1, 86_400);
-    for (const layer of composition.layers) {
+    for (const [index, layer] of composition.layers.entries()) {
       if (layer.kind !== "adjustment") continue;
-      layer.size = [composition.width, composition.height];
-      layer.transform = createCanonicalAdjustmentTransform(composition);
+      composition.layers[index] = {
+        ...layer,
+        size: [composition.width, composition.height],
+        transform: createCanonicalAdjustmentTransform(composition),
+      };
     }
     composition.workArea = normalizeWorkArea(
       composition.workArea.start,
@@ -405,8 +412,9 @@ export function applyOperation(project: Project, operation: Operation): void {
   switch (operation.type) {
     case "removeLayer":
       composition.layers.splice(index, 1);
-      for (const child of composition.layers)
-        if (child.parentId === operation.layerId) child.parentId = undefined;
+      for (const [index, child] of composition.layers.entries())
+        if (child.parentId === operation.layerId)
+          composition.layers[index] = { ...child, parentId: undefined };
       break;
     case "renameLayer":
       layer.name = operation.name;
@@ -444,7 +452,7 @@ export function applyOperation(project: Project, operation: Operation): void {
         : 1;
       break;
     case "setLayerTimeRemap":
-      layer.timeRemap = operation.value;
+      layer.timeRemap = structuredClone(operation.value);
       break;
     case "setLayerAudioGain":
       if (!layerHasAudio(layer)) throw new Error("Layer does not contain audio");
@@ -597,7 +605,7 @@ export function applyOperation(project: Project, operation: Operation): void {
       setProperty(
         layer,
         operation.path,
-        insertKeyframe(getProperty(layer, operation.path), operation.keyframe),
+        insertKeyframe(getProperty(layer, operation.path), structuredClone(operation.keyframe)),
       );
       break;
     case "moveKeyframe": {
@@ -753,7 +761,7 @@ export function applyOperation(project: Project, operation: Operation): void {
       effect.parameterKeyframes ??= {};
       const inserted = insertKeyframe(
         { mode: "animated", keyframes: effect.parameterKeyframes[operation.parameter] ?? [] },
-        operation.keyframe,
+        structuredClone(operation.keyframe),
       );
       if (inserted.mode === "animated")
         effect.parameterKeyframes[operation.parameter] = inserted.keyframes;

@@ -58,7 +58,6 @@ interface TransformGesture3d {
   readonly historyBase: Project;
   readonly keyframeIds: Map<string, string>;
   latestDelta?: readonly [number, number, number];
-  operations?: Operation[];
 }
 
 const POSITION_PATHS = ["position.0", "position.1", "position.2"] as const;
@@ -147,14 +146,10 @@ export function Viewport3dTransformControls({
       coalescerRef.current = undefined;
       if (gesture.pointerTarget.hasPointerCapture(gesture.pointerId))
         gesture.pointerTarget.releasePointerCapture(gesture.pointerId);
-      if (gesture.operations)
-        dispatch({
-          type: "previewOperation",
-          operations: cancelPositionOperations(gesture.initial, time, gesture.keyframeIds),
-        });
+      dispatch({ type: "cancelPreview", base: gesture.historyBase });
       return true;
     },
-    [dispatch, time],
+    [dispatch],
   );
 
   useEffect(() => {
@@ -197,8 +192,7 @@ export function Viewport3dTransformControls({
     gestureRef.current = gesture;
     coalescerRef.current?.cancel();
     coalescerRef.current = new ViewportPreviewCoalescer((operations) => {
-      gesture.operations = operations;
-      dispatch({ type: "previewOperation", operations });
+      dispatch({ type: "previewOperation", base: gesture.historyBase, operations });
     });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -230,7 +224,7 @@ export function Viewport3dTransformControls({
     gestureRef.current = undefined;
     if (gesture.pointerTarget.hasPointerCapture(gesture.pointerId))
       gesture.pointerTarget.releasePointerCapture(gesture.pointerId);
-    coalescerRef.current?.flush();
+    coalescerRef.current?.cancel();
     coalescerRef.current = undefined;
     dispatch({
       type: "operation",
@@ -369,27 +363,6 @@ function topLevelEditableMembers3d(members: readonly ControlMember3d[]): Control
     }
     return true;
   });
-}
-
-function cancelPositionOperations(
-  members: readonly ControlMember3d[],
-  time: number,
-  keyframeIds: ReadonlyMap<string, string>,
-): Operation[] {
-  return members.flatMap((member) =>
-    POSITION_PATHS.flatMap((path): Operation[] => {
-      const property = getProperty(member.layer, path);
-      if (property.mode === "static")
-        return [{ type: "setProperty", layerId: member.layer.id, path, value: property.value }];
-      const current = property.keyframes.find(
-        (keyframe) => Math.abs(keyframe.time - time) <= 0.000001,
-      );
-      if (current)
-        return [{ type: "addKeyframe", layerId: member.layer.id, path, keyframe: current }];
-      const id = keyframeIds.get(`${member.layer.id}:${path}`);
-      return id ? [{ type: "removeKeyframe", layerId: member.layer.id, path, keyframeId: id }] : [];
-    }),
-  );
 }
 
 function averageWorldPosition(

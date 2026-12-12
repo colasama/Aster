@@ -137,10 +137,12 @@ jobs:
           mkdir -p target/release
           cp target/${{ matrix.rust_target }}/release/aster-desktop-bridge target/release/
           cp target/${{ matrix.rust_target }}/release/aster-mcp target/release/
+          cp target/${{ matrix.rust_target }}/release/aster-cli target/release/
           cp target/${{ matrix.rust_target }}/release/aster-render-cli target/release/
           codesign --force --sign - target/release/aster-render-cli
           codesign --force --sign - target/release/aster-desktop-bridge
           codesign --force --sign - target/release/aster-mcp
+          codesign --force --sign - target/release/aster-cli
       - name: Package desktop bundles
         run: pnpm exec electron-builder --config scripts/electron-builder.ts --publish never ${{ matrix.builder_args }}
       - name: Verify packaged tools and generate checksums

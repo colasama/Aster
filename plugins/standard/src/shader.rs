@@ -18,6 +18,7 @@ impl Effects {
             "layout-and-functions.wgsl",
             "layer-style-functions.wgsl",
             "color-and-lut-functions.wgsl",
+            "iris-silk.wgsl",
             "bokeh-functions.wgsl",
             "fragment-and-base-warp.wgsl",
             "warp-cases.wgsl",

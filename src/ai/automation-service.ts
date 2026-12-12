@@ -13,6 +13,7 @@ import { type ProjectFont, projectFontMetadata } from "../core/project/project-f
 import type { RenderQueueViewItem, RenderQueueViewState } from "../core/rendering/render-queue";
 import { createId, type Project } from "../core/types";
 import { desktopRenderQueue } from "../desktop/api";
+import { sourceSession } from "../desktop/source-session";
 import {
   createRenderQueueJobAsync,
   defaultRenderOutputOptions,
@@ -274,7 +275,7 @@ export class AutomationApplicationService {
     if (name === "open_project") {
       const assertCurrent = () => {
         this.#assertRevision(input.baseRevision, session.projectId, signal);
-        if (isProjectDirty(this.context.read()))
+        if (sourceSession.hasDraft() || isProjectDirty(this.context.read()))
           throw new Error("Save unsaved project edits before opening another project");
         if (this.context.read().project !== state.project)
           throw new Error("The live document changed while opening the project");
@@ -296,7 +297,13 @@ export class AutomationApplicationService {
     }
     if (name === "save_project") {
       this.#assertRevision(input.baseRevision, session.projectId, signal);
-      const path = await saveProjectDocument(state.project, false, input.path as string);
+      if (sourceSession.hasDraft())
+        throw new Error("Save the open source draft before saving the project");
+      const path = await saveProjectDocument(
+        state.previewBase ?? state.project,
+        false,
+        input.path as string,
+      );
       // Mark only the captured revision saved, so edits made while saving remain dirty.
       this.context.markSaved(state.project.id, state.projectRevision);
       return {

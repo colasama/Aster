@@ -1,10 +1,11 @@
-import type { Dispatch } from "react";
+import { type Dispatch, useEffect, useRef } from "react";
 import { propertyValueOperationAtTime } from "../../core/editing/property-edit-operation";
 import { lensFromZoom } from "../../core/scene/camera-optics";
 import { evaluateCameraProperty } from "../../core/scene/camera-properties";
 import { createId, type EvaluatedTransform, type Layer, type Project } from "../../core/types";
 import { useI18n } from "../../i18n/react";
 import type { EditorAction } from "../../state/editor-store";
+import { bindWindowPointerDrag } from "../use-window-pointer-drag";
 
 interface CameraGizmoProps {
   activeTool: "select" | "rotate";
@@ -26,6 +27,8 @@ export function CameraGizmo({
   zoom,
 }: CameraGizmoProps) {
   const { t } = useI18n();
+  const drag = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => drag.current?.(), []);
   if (!layer.camera) return null;
   const composition =
     project.compositions.find((candidate) => candidate.id === project.activeCompositionId) ??
@@ -67,7 +70,7 @@ export function CameraGizmo({
         );
       }}
       onPointerDown={(event) => {
-        if (layer.locked) return;
+        if (layer.locked || event.button !== 0 || drag.current) return;
         event.preventDefault();
         event.stopPropagation();
         const element = event.currentTarget;
@@ -89,73 +92,60 @@ export function CameraGizmo({
           positionY: createId(),
           rotationZ: createId(),
         };
-        const move = (moveEvent: PointerEvent) => {
-          if (moveEvent.pointerId !== pointerId) return;
-          if (activeTool === "rotate") {
-            const angle = Math.atan2(moveEvent.clientY - centerY, moveEvent.clientX - centerX);
-            nextRotation = initialRotation + ((angle - startAngle) * 180) / Math.PI;
-            dispatch({
-              type: "previewOperation",
-              operations: [
-                propertyValueOperationAtTime(
-                  layer,
-                  "rotation.2",
-                  nextRotation,
-                  time,
-                  insertedKeyframeIds.rotationZ,
-                ),
-              ],
-            });
-          } else {
-            nextX = initialX + (moveEvent.clientX - startX) / zoom;
-            nextY = initialY + (moveEvent.clientY - startY) / zoom;
-            dispatch({
-              type: "previewOperation",
-              operations: [
-                propertyValueOperationAtTime(
-                  layer,
-                  "position.0",
-                  nextX,
-                  time,
-                  insertedKeyframeIds.positionX,
-                ),
-                propertyValueOperationAtTime(
-                  layer,
-                  "position.1",
-                  nextY,
-                  time,
-                  insertedKeyframeIds.positionY,
-                ),
-              ],
-            });
-          }
+        const cancel = () => {
+          drag.current = undefined;
+          dispatch({ type: "cancelPreview", base: project });
         };
-        const up = (upEvent: PointerEvent) => {
-          if (upEvent.pointerId !== pointerId) return;
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-          window.removeEventListener("pointercancel", up);
-          if (activeTool === "rotate") {
-            if (Math.abs(nextRotation - initialRotation) < 0.01) return;
-            dispatch({
-              type: "operation",
-              historyBase: project,
-              operations: [
-                propertyValueOperationAtTime(
-                  layer,
-                  "rotation.2",
-                  nextRotation,
-                  time,
-                  insertedKeyframeIds.rotationZ,
-                ),
-              ],
-            });
-          } else if (Math.hypot(nextX - initialX, nextY - initialY) >= 0.01)
-            moveBy(nextX, nextY, project, insertedKeyframeIds);
-        };
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
-        window.addEventListener("pointercancel", up);
+        const rotation = () =>
+          propertyValueOperationAtTime(
+            layer,
+            "rotation.2",
+            nextRotation,
+            time,
+            insertedKeyframeIds.rotationZ,
+          );
+        drag.current = bindWindowPointerDrag(window, pointerId, {
+          onCancel: cancel,
+          onMove: (moveEvent) => {
+            if (activeTool === "rotate") {
+              const angle = Math.atan2(moveEvent.clientY - centerY, moveEvent.clientX - centerX);
+              nextRotation = initialRotation + ((angle - startAngle) * 180) / Math.PI;
+              dispatch({ type: "previewOperation", base: project, operations: [rotation()] });
+            } else {
+              nextX = initialX + (moveEvent.clientX - startX) / zoom;
+              nextY = initialY + (moveEvent.clientY - startY) / zoom;
+              dispatch({
+                type: "previewOperation",
+                base: project,
+                operations: [
+                  propertyValueOperationAtTime(
+                    layer,
+                    "position.0",
+                    nextX,
+                    time,
+                    insertedKeyframeIds.positionX,
+                  ),
+                  propertyValueOperationAtTime(
+                    layer,
+                    "position.1",
+                    nextY,
+                    time,
+                    insertedKeyframeIds.positionY,
+                  ),
+                ],
+              });
+            }
+          },
+          onCommit: () => {
+            drag.current = undefined;
+            if (activeTool === "rotate") {
+              if (Math.abs(nextRotation - initialRotation) < 0.01) return cancel();
+              dispatch({ type: "operation", historyBase: project, operations: [rotation()] });
+            } else if (Math.hypot(nextX - initialX, nextY - initialY) >= 0.01)
+              moveBy(nextX, nextY, project, insertedKeyframeIds);
+            else cancel();
+          },
+        });
       }}
       style={{
         left: `${transform.position[0] * zoom}px`,

@@ -283,6 +283,10 @@
     0 0 0 1px #414141,
     0 18px 48px #0006;
 }
+.viewport-starting-frame {
+  pointer-events: none;
+}
+.viewport-starting-frame,
 .composition-stage canvas {
   position: absolute;
   inset: 0;

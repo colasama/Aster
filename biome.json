@@ -5,6 +5,7 @@
     "includes": [
       "**",
       "!.aster-cache",
+      "!**/.aster",
       "!.pnpm-store",
       "!artifacts",
       "!artifacts-final",

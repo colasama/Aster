@@ -1,16 +1,21 @@
-import { type Dispatch, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { logger } from "../core/logger";
 import {
-  clearCurrentProjectPath,
   clearRecoverySnapshot,
-  loadProjectFromPath,
+  loadProjectBundle,
   openProjectFromSystemPath,
-  readNativeRecoverySnapshotForCurrentProject,
-  readRecoverySnapshot,
+  projectDocumentWithMediaImports,
   readRecoverySnapshotForCurrentProject,
   saveProjectDocument,
 } from "../core/project/project-file";
-import type { Project } from "../core/types";
 import { reportUiError } from "../errors/report-ui-error";
 import { useI18n } from "../i18n/react";
 import type { EditorAction, EditorState } from "../state/editor-store";
@@ -24,14 +29,18 @@ import {
   takeNextProjectOpen,
 } from "./api";
 import type { AppPreferences } from "./preferences";
+import { sourceSession } from "./source-session";
+import { recoverStartupDocument } from "./startup-document";
 
 export interface DocumentLifecycleController {
   dirty: boolean;
+  startOpen: boolean;
+  setStartOpen(open: boolean): void;
   recentProjects: string[];
   refreshPreferences(): Promise<AppPreferences | undefined>;
   save(chooseDirectory?: boolean): Promise<string | undefined>;
   guardReplacement(): Promise<boolean>;
-  openRecent(path: string): Promise<boolean>;
+  openRecent(path: string): Promise<boolean | undefined>;
 }
 
 export function useDocumentLifecycle(
@@ -40,15 +49,31 @@ export function useDocumentLifecycle(
 ): DocumentLifecycleController {
   const { t } = useI18n();
   const latestState = useRef(state);
-  const startupProjectId = useRef(state.project.id);
-  // Saving clears the dirty flag, so "untouched since startup" must also compare revisions;
-  // otherwise edits committed and saved before the delayed restore would be replaced.
-  const startupRevision = useRef(state.projectRevision);
+  const firstRequest = useRef(true);
+  const [startRevision, setStartRevision] = useState<number>();
+  const requestPending = useRef(false);
   const handlingSystemRequest = useRef(false);
   const saveInFlight = useRef<Promise<string | undefined> | undefined>(undefined);
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
-  const dirty = isProjectDirty(state);
+  const draft = useSyncExternalStore(sourceSession.subscribe, sourceSession.hasDraft);
+  const dirty = isProjectDirty(state) || draft;
   latestState.current = state;
+
+  useLayoutEffect(
+    () =>
+      sourceSession.connect({
+        state: () => latestState.current,
+        dispatch,
+        load: loadProjectBundle,
+        document: (project) => projectDocumentWithMediaImports(project, "native"),
+        clearRecovery: clearRecoverySnapshot,
+      }),
+    [dispatch],
+  );
+
+  useLayoutEffect(() => {
+    sourceSession.committed(state.history, state.previewBase);
+  }, [state.history, state.previewBase]);
 
   const refreshPreferences = useCallback(async () => {
     if (!isDesktopRuntime()) return undefined;
@@ -65,21 +90,28 @@ export function useDocumentLifecycle(
   const save = useCallback(
     (chooseDirectory = false) => {
       if (saveInFlight.current) return saveInFlight.current;
-      const candidate = latestState.current;
-      const request = saveProjectDocument(candidate.project, chooseDirectory)
-        .then(async (path) => {
-          if (!path) return undefined;
-          dispatch({
-            type: "markSaved",
-            projectId: candidate.project.id,
-            revision: candidate.projectRevision,
-          });
-          await refreshPreferences();
-          return path;
-        })
-        .finally(() => {
-          saveInFlight.current = undefined;
+      const persist = async () => {
+        if (sourceSession.saveDraft) {
+          if (!(await sourceSession.saveDraft())) return;
+          if (!chooseDirectory) return sourceSession.summary?.root;
+        }
+        const candidate = latestState.current;
+        const path = await saveProjectDocument(
+          candidate.previewBase ?? candidate.project,
+          chooseDirectory,
+        );
+        if (!path) return;
+        dispatch({
+          type: "markSaved",
+          projectId: candidate.project.id,
+          revision: candidate.projectRevision,
         });
+        await refreshPreferences();
+        return path;
+      };
+      const request = persist().finally(() => {
+        saveInFlight.current = undefined;
+      });
       saveInFlight.current = request;
       return request;
     },
@@ -87,7 +119,7 @@ export function useDocumentLifecycle(
   );
 
   const guardReplacement = useCallback(async () => {
-    if (!isProjectDirty(latestState.current)) return true;
+    if (!isProjectDirty(latestState.current) && !sourceSession.hasDraft()) return true;
     if (!isDesktopRuntime()) {
       if (!window.confirm("Discard unsaved changes?")) return false;
       await clearRecoverySnapshot();
@@ -95,7 +127,7 @@ export function useDocumentLifecycle(
     }
     const current = latestState.current;
     const decision = await documentLifecycle().confirmReplace({
-      dirty: isProjectDirty(current),
+      dirty: true,
       projectName: current.project.name,
     });
     if (decision === "cancel") return false;
@@ -105,13 +137,35 @@ export function useDocumentLifecycle(
   }, [save]);
 
   const applySystemRequest = useCallback(async () => {
-    if (!isDesktopRuntime() || handlingSystemRequest.current) return;
+    if (handlingSystemRequest.current) {
+      requestPending.current = true;
+      return;
+    }
     handlingSystemRequest.current = true;
-    let handledRequest = false;
+    const startup = firstRequest.current;
+    firstRequest.current = false;
+    const initial = latestState.current;
+    const pristine = () =>
+      latestState.current.loadRevision === initial.loadRevision &&
+      latestState.current.projectRevision === initial.projectRevision &&
+      !isProjectDirty(latestState.current) &&
+      !sourceSession.hasDraft();
+    const interactive =
+      !window.asterDesktop?.backgroundAutomation && !window.asterDesktop?.referenceRenderer;
+    let recovering = false;
     try {
-      const request = await takeNextProjectOpen();
-      if (!request) return;
-      handledRequest = true;
+      const request = isDesktopRuntime() ? await takeNextProjectOpen() : undefined;
+      if (!request) {
+        if (!startup || !interactive) return;
+        const preferences = await refreshPreferences();
+        if (!pristine() || requestPending.current) return;
+        recovering = true;
+        const recovered = await recoverStartupDocument(preferences?.lastProjectPath, pristine);
+        if (recovered) dispatch({ type: "loadProject", ...recovered });
+        else if (pristine()) setStartRevision(initial.loadRevision);
+        return;
+      }
+      requestPending.current = true;
       if (!request.path && !(await guardReplacement())) return;
       const selected = request.path
         ? await openProjectFromSystemPath(request.path, guardReplacement)
@@ -130,12 +184,16 @@ export function useDocumentLifecycle(
       }
       await refreshPreferences();
     } catch (error) {
-      reportUiError(t, "projectOpen", error, {
+      if (startup && interactive && pristine()) setStartRevision(initial.loadRevision);
+      reportUiError(t, recovering ? "projectRecovery" : "projectOpen", error, {
         scope: { area: "project", projectId: latestState.current.project.id },
       });
     } finally {
       handlingSystemRequest.current = false;
-      if (handledRequest) window.setTimeout(() => void applySystemRequest(), 0);
+      if (requestPending.current) {
+        requestPending.current = false;
+        window.setTimeout(() => void applySystemRequest(), 0);
+      }
     }
   }, [dispatch, guardReplacement, refreshPreferences, t]);
 
@@ -147,7 +205,7 @@ export function useDocumentLifecycle(
       }
       try {
         const selected = await openProjectFromSystemPath(path, guardReplacement);
-        if (!selected) return false;
+        if (!selected) return undefined;
         dispatch({ type: "loadProject", project: selected.project, markSaved: true });
         await refreshPreferences();
         return true;
@@ -161,85 +219,6 @@ export function useDocumentLifecycle(
     [dispatch, guardReplacement, refreshPreferences, t],
   );
 
-  useEffect(() => {
-    void refreshPreferences();
-  }, [refreshPreferences]);
-
-  useEffect(() => {
-    let disposed = false;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        const current = latestState.current;
-        if (
-          handlingSystemRequest.current ||
-          current.project.id !== startupProjectId.current ||
-          current.projectRevision !== startupRevision.current ||
-          isProjectDirty(current)
-        )
-          return;
-        handlingSystemRequest.current = true;
-        let nativeContext = false;
-        const startupStillPristine = () =>
-          !disposed &&
-          latestState.current.project.id === startupProjectId.current &&
-          latestState.current.projectRevision === startupRevision.current &&
-          !isProjectDirty(latestState.current);
-        try {
-          let recovery = await readRecoverySnapshot();
-          // The desktop app resumes the project that was open when it last quit.
-          let lastProject: Project | undefined;
-          if (isDesktopRuntime()) {
-            const preferences = await getPreferences();
-            const path = preferences.lastProjectPath;
-            if (path && (await authorizeRecentProject(path))) {
-              lastProject = (await loadProjectFromPath(path)).project;
-              nativeContext = true;
-              const nativeRecovery = await readNativeRecoverySnapshotForCurrentProject();
-              if (nativeRecovery && nativeRecovery.id !== lastProject.id)
-                logger.warn("project", "native_recovery_project_mismatch");
-              if (nativeRecovery?.id === lastProject.id) recovery = nativeRecovery;
-            }
-          }
-          if (!recovery) {
-            if (lastProject && startupStillPristine())
-              dispatch({ type: "loadProject", project: lastProject, markSaved: true });
-            else if (nativeContext) clearCurrentProjectPath();
-            return;
-          }
-          const recoversLastProject = recovery.id === lastProject?.id;
-          const accepted = isDesktopRuntime()
-            ? await documentLifecycle().confirmRecovery(recovery.name)
-            : window.confirm(`Recover autosaved project “${recovery.name}”?`);
-          if (!startupStillPristine()) {
-            if (nativeContext) clearCurrentProjectPath();
-            return;
-          }
-          if (accepted) {
-            // A snapshot of another (untitled) document must not be saved over the last project.
-            if (nativeContext && !recoversLastProject) clearCurrentProjectPath();
-            dispatch({ type: "loadProject", project: recovery, markSaved: false });
-            return;
-          }
-          await clearRecoverySnapshot();
-          // Discarding the snapshot falls back to the last saved version instead of the demo.
-          if (lastProject) dispatch({ type: "loadProject", project: lastProject, markSaved: true });
-        } catch (error) {
-          if (nativeContext) clearCurrentProjectPath();
-          reportUiError(t, "projectRecovery", error, {
-            scope: { area: "project", projectId: latestState.current.project.id },
-          });
-        } finally {
-          handlingSystemRequest.current = false;
-          if (!disposed) void applySystemRequest();
-        }
-      })();
-    }, 500);
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-    };
-  }, [applySystemRequest, dispatch, t]);
-
   useLayoutEffect(() => {
     if (!isDesktopRuntime()) return;
     documentLifecycle().updateState({
@@ -249,6 +228,7 @@ export function useDocumentLifecycle(
   }, [dirty, state.project.name]);
 
   useEffect(() => {
+    void applySystemRequest();
     if (!isDesktopRuntime()) return;
     const removeCloseListener = documentLifecycle().onCloseRequested((action) => {
       if (action === "discard") {
@@ -273,7 +253,6 @@ export function useDocumentLifecycle(
         });
     });
     const removeProjectListener = onProjectOpenAvailable(() => void applySystemRequest());
-    void applySystemRequest();
     return () => {
       removeCloseListener();
       removeProjectListener();
@@ -282,6 +261,8 @@ export function useDocumentLifecycle(
 
   return {
     dirty,
+    startOpen: startRevision === state.loadRevision,
+    setStartOpen: (open) => setStartRevision(open ? state.loadRevision : undefined),
     recentProjects,
     refreshPreferences,
     save,

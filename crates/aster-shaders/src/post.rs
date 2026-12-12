@@ -166,7 +166,7 @@ mod tests {
             vec![50],
             vec![12, 17, 27, 102, 104, 105],
             vec![106, 107, 183],
-            (0..=268).collect(),
+            (0..=269).collect(),
         ] {
             let specialized = PostShader::specialized(source, &codes)?;
             naga::valid::Validator::new(
@@ -184,7 +184,7 @@ mod tests {
                 .iter()
                 .find(|entry| entry.name == "fragment_main")
                 .ok_or("fragment")?;
-            if codes.len() < 269 {
+            if codes.len() < 270 {
                 assert!(new.function.expressions.len() < old.function.expressions.len());
             }
             let mut expected = original.clone();
@@ -197,7 +197,7 @@ mod tests {
                 .named_expressions
                 .clear();
             naga::compact::compact(&mut expected, naga::compact::KeepUnused::No);
-            if codes.len() == 269 {
+            if codes.len() == 270 {
                 assert_eq!(format!("{expected:?}"), format!("{specialized:?}"));
             }
         }

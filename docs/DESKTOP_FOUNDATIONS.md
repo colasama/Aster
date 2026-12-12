@@ -108,10 +108,17 @@ prompts, project contents, and other secrets do not belong in this document.
 
 ## Window and file lifecycle
 
-Aster holds Electron's single-instance lock. A second launch forwards packed `.aster` paths to the
-existing window, which restores and focuses before processing them. macOS `open-file` and command-line
+Aster holds Electron's single-instance lock. A second launch forwards source directories,
+`project.ts` entry points and packed `.aster` paths to the existing window. macOS `open-file` and command-line
 file activation use the same bounded queue. Installer metadata registers `.aster` as an editable
 Aster project type.
+
+An interactive cold launch opens a sandboxed, preload-free splash window while the editor loads.
+The start dialog offers a blank project, a project folder, a packed archive, recent projects and the
+editable Iris sample. Escape returns to the current document. The title-bar icon opens the dialog
+again. Choosing a replacement uses the same unsaved-change checks as the File menu. Explicit
+system opens take priority. Background automation, reference rendering and raster workers skip
+the startup UI.
 
 Window bounds are saved after bounded move/resize debouncing and on close. Restored bounds are
 clamped to a current display work area, so disconnecting a display cannot strand the window
@@ -124,9 +131,14 @@ written. If editing continues while that save is in flight, the newer revision r
 project starts clean, and opening another composition is navigation rather than an edit, so neither
 triggers the unsaved-changes prompt nor an undo step.
 
+[Source projects](SOURCE_PROJECTS.md) commit timeline changes asynchronously after a short idle
+interval. The renderer keeps pending edits dirty until the worker acknowledges the same content
+revision. A manual save flushes the queue and includes an open code draft. Recent documents point
+to the source root. The generated `.aster/` directory remains private to snapshot I/O and recovery.
+
 ## Recovery autosave
 
-Recovery autosave never marks a document clean and never replaces the primary `project.json`.
+Recovery autosave leaves the primary source and its saved revision unchanged.
 
 - After a project edit, Aster writes a validated recovery snapshot after the configured 15, 30, or
   60 second idle interval.
@@ -142,13 +154,13 @@ Recovery snapshots are silent: the title bar only reports a failed snapshot, and
 dot shows the time of the latest snapshot as its tooltip. A snapshot is not a save, so the document
 stays dirty until the user saves it.
 
-On startup, the desktop app resumes the project that was open when it last quit. It checks both the
-local recovery document and that project's newer `project.autosave.json`, verifies the project
-identity, and reopens the matching bundle before applying native recovery, which preserves relative
-asset resolution. Without a snapshot the last project simply reopens clean; declining a snapshot
-discards it and opens the last saved version instead of the startup demo. A recovered snapshot of a
-different, untitled document is detached from the last project's folder so saving it cannot
-overwrite that project. If the renderer process exits unexpectedly, active export and AI work is
+Before showing the start dialog, Aster checks local recovery storage and probes the last recent
+project for `project.autosave.json`. A source folder keeps this file inside its compiled `.aster/`
+directory. A normal launch leaves the last project in Recents and avoids building or loading it.
+When a recovery file exists, the editor opens the corresponding bundle to resolve assets, checks
+the document identity and offers recovery. Declining restores the saved version if available.
+A recovered untitled document is detached from any unrelated project folder before saving.
+If the renderer process exits unexpectedly, active export and AI work is
 cancelled and a native Reload and Recover action restarts the renderer.
 
 ## Schema migrations
@@ -157,7 +169,7 @@ Three persistence domains have independent version boundaries:
 
 1. Application preferences migrate the legacy unversioned document to version 1.
 2. Plugin preferences migrate the legacy unversioned document to version 1 before plugin discovery.
-3. Project loading requires schema v10. Unsupported documents are rejected before publication.
+3. The source compiler produces schema v10 render snapshots. Native document loading validates this boundary before publication.
 
 ## Diagnostics and privacy
 

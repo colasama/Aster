@@ -229,8 +229,13 @@ export async function startAutomationHost(options: {
         throw new Error("Use an absolute local path");
       if (call.name === "open_project") {
         const path = await realpath(input.path);
-        if (!(await stat(path)).isDirectory() || !(await stat(join(path, "project.json"))).isFile())
-          throw new Error("Open requires a native project directory containing project.json");
+        if (
+          !(await stat(path)).isDirectory() ||
+          !((await exists(join(path, "project.ts"))) || (await exists(join(path, "project.json"))))
+        )
+          throw new Error(
+            "Open requires a project directory containing project.ts or project.json",
+          );
         options.authorize(path, false);
         return renderer({ ...call, arguments: { ...input, path } }, signal);
       }
@@ -242,7 +247,8 @@ export async function startAutomationHost(options: {
       if (
         call.name === "save_project" &&
         input.overwrite !== true &&
-        (await exists(join(input.path, "project.json")))
+        ((await exists(join(input.path, "project.json"))) ||
+          (await exists(join(input.path, "project.ts"))))
       )
         throw new Error(
           "A project already exists at this destination; set overwrite explicitly to replace it",

@@ -19,6 +19,8 @@ artifacts-final
 target/
 build/ffmpeg/
 .aster-cache/
+.aster/
+.aster.aster-lock
 *.aster.autosave
 
 # Editor directories and files

@@ -274,6 +274,10 @@ impl Effects {
                 ],
                 Self::snowfall,
             ),
+            "iris-silk" => Definition {
+                color_tracks: &["cool", "warm"],
+                ..Definition::new(FusedPixel, &[], Self::iris_silk)
+            },
             "multi-stop-gradient" => Definition {
                 color_tracks: &["color1", "color2", "color3", "color4", "color5"],
                 ..Definition::new(FusedPixel, &[], Self::multi_stop_gradient)

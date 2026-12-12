@@ -1,9 +1,38 @@
-# Aster project format v10
+# Aster project format
 
-## Native document access
+## Source directory
+
+Desktop authoring starts with a directory containing a default export in `project.ts`.
+[TypeScript projects](SOURCE_PROJECTS.md) describe the SDK, CLI and editing workflow.
+Aster generates `sdk.d.ts` and `tsconfig.json` for standalone editing. Each referenced media file
+must live under `assets/`. Source documents reject runtime URLs, absolute source paths and linked
+asset directories. The worker copies referenced assets into the generated `.aster/` bundle.
+
+The optional `overrides.json` array is applied in order to the compiled project. String path
+segments address object keys or collection members by ID. Numeric segments address tuple slots.
+Each change carries its previous value (`before`) or a digest (`beforeHash`) for conflict detection.
+Missing `value` removes an entry. An insertion carries `after` with its predecessor ID or null for
+the beginning of a collection. A change with `order: true` reorders existing IDs. For example,
+a single generated layer can have a different X coordinate while retaining its procedural source.
+
+```json
+[
+  {
+    "path": ["compositions", "main", "layers", "title", "transform", "position", 0, "value"],
+    "before": 960,
+    "value": 1024
+  }
+]
+```
+
+Source writes are staged beside each target, checked against the prior contents, then renamed.
+A later failure rolls back earlier replacements when their contents still match the staged edit.
+Atomicity is per file. Source control remains useful for recovering interrupted multi-file changes.
+
+## Native snapshot v10
 
 `aster-types::editor` models persisted project, composition, layer, transform, keyframe and effect
-records, sources, fonts and scene data. The editor and native renderer accept schema v10 only.
+records, sources, fonts and scene data. The compiler and native renderer exchange schema v10 snapshots.
 Identifiers are strings. Typed records retain extension fields and preserve the distinction
 between absent and null optional values. The renderer evaluates the original document bytes,
 including authored material property order. Its runtime hash matches the input hash.
@@ -135,6 +164,11 @@ The bundled color controls use optional numeric keys in the existing parameter m
 These controls leave alpha intact. Existing projects do not need a schema migration.
 Posterize Time holds the evaluated layer clock, including transforms and nested content.
 Sampled motion and per-draw intermediate images are derived during rendering and never serialized.
+
+The `iris-silk` generator preserves source alpha. Its `phase` makes one cycle per 360 degrees.
+`centerX` and `centerY` are percentages of the frame, and `scale` is relative to frame height.
+`folds`, `fibers` and `blend` are percentages. `cool` and `warm` use packed RGB color tracks.
+Every input uses the standard effect parameter representation.
 
 Precomposition layers reference another composition by stable ID. Development image/video
 imports may use bounded `data:` URLs for portable single-file projects; the native bundle layer will
@@ -282,7 +316,7 @@ and [Advanced 3D depth-of-field controls](https://helpx.adobe.com/after-effects/
 
 ## Schema policy
 
-- Opening, unpacking, autosave recovery, preview and export require `schemaVersion: 10`.
+- Native snapshots for unpacking, autosave recovery, preview and export require `schemaVersion: 10`.
   Older, missing and future versions fail without rewriting the source.
 - Projects include `sources`, `folders` and `itemFolderIds` even when empty.
 - Unknown effect types and parameters must be preserved and disabled when execution is unavailable.
@@ -292,7 +326,7 @@ and [Advanced 3D depth-of-field controls](https://helpx.adobe.com/after-effects/
 - Parent and precomposition references must resolve, and precomposition cycles are rejected during
   evaluation.
 
-## Atomic save
+## Native snapshot save
 
 Write and validate a sibling temporary file, flush it, move the previous project to a backup, replace
 the target, and remove the backup only after success. A startup recovery pass may offer a valid newer

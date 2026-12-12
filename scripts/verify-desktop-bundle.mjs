@@ -30,7 +30,7 @@ const executable = (name) => join(bin, process.platform === "win32" ? `${name}.e
 if (!checksumsOnly) {
   if (process.platform === "darwin")
     run("codesign", ["--verify", "--deep", "--strict", resolve(bin, "../../..")]);
-  for (const name of ["aster-desktop-bridge", "aster-mcp", "ffmpeg", "ffprobe"]) {
+  for (const name of ["aster-desktop-bridge", "aster-mcp", "aster-cli", "ffmpeg", "ffprobe"]) {
     const file = executable(name);
     assert.ok(existsSync(file), `Missing packaged binary: ${file}`);
     if (universal) run("lipo", [file, "-verify_arch", "arm64", "x86_64"]);
@@ -58,6 +58,11 @@ if (!checksumsOnly) {
 
   const scratch = mkdtempSync(join(tmpdir(), "aster-bundle-smoke-"));
   try {
+    const source = join(scratch, "show");
+    run(executable("aster-cli"), ["init", source]);
+    const checked = JSON.parse(run(executable("aster-cli"), ["check", source, "--json"]));
+    assert.equal(checked.ok, true);
+    assert.equal(checked.layers, 1);
     const sample = join(scratch, "sample.mp4");
     run(executable("ffmpeg"), [
       "-v",

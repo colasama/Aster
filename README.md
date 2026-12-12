@@ -49,6 +49,23 @@ Use a WebGPU-capable GPU and current graphics drivers for GPU rendering.
 MP4 export and reference-media analysis require FFmpeg and FFprobe. Make them available on
 `PATH`, or set `ASTER_FFMPEG_PATH` and `ASTER_FFPROBE_PATH` before starting Aster.
 
+## Create with TypeScript
+
+Open [Blue Hour](examples/source) as a project folder or save a new desktop project into an
+empty folder. The **Code** panel follows timeline selections and writes edits back to source.
+Use the CLI for scoped inspection, validation and GPU previews.
+
+```bash
+pnpm build
+pnpm -s aster init ./intro
+pnpm -s aster inspect ./intro --layer title
+pnpm -s aster check ./intro
+pnpm -s aster preview ./intro --at 0,0.25,1 --out intro.png
+```
+
+See [TypeScript projects](docs/SOURCE_PROJECTS.md) for reusable scenes, automatic writeback,
+conflict handling and export commands.
+
 ## Connect Your AI
 
 ### Connect an external AI through MCP

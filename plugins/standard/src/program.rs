@@ -63,7 +63,7 @@ impl Opcode {
     pub const MASK_END: f64 = 107.0;
 
     pub fn valid(code: f32) -> bool {
-        (1.0..=268.0).contains(&code) && code.fract() == 0.0
+        (1.0..=269.0).contains(&code) && code.fract() == 0.0
     }
 
     /// Warp and neighborhood kernels need the result of earlier pixel operations.

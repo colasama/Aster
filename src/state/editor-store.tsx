@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { recordCommandMarker, recordOperations } from "../core/editing/command-log";
-import { applyOperations, cloneProjectSnapshot, type Operation } from "../core/editing/operations";
+import { applyOperations, type Operation } from "../core/editing/operations";
 import { activeComposition, createDemoProject } from "../core/project/project";
 import { storeRecoverySnapshot } from "../core/project/project-file";
 import {
@@ -39,6 +39,10 @@ import {
 
 export interface EditorState {
   project: Project;
+  /** The immutable document at gesture start. Previews never enter undo history. */
+  previewBase?: Project;
+  /** Earlier revision with identical committed content while previewing or navigating. */
+  contentRevision?: number;
   /** Monotonic live-editor revision used to reject stale agent workspaces. */
   projectRevision: number;
   /** Increments whenever a document replaces the open project. */
@@ -71,7 +75,7 @@ export interface EditorState {
   showGuides: boolean;
   showOrigin: boolean;
   showLayerControls: boolean;
-  history: { past: Project[]; future: Project[] };
+  history: { past: Project[]; future: Project[]; operations?: Operation[] };
   metrics: RendererMetrics;
   auditLog: Array<{
     id: Id;
@@ -95,7 +99,8 @@ export type EditorAction =
       historyBase?: Project;
       metadata?: { source: "ai" | "user"; summary: string };
     }
-  | { type: "previewOperation"; operations: Operation[] }
+  | { type: "previewOperation"; operations: Operation[]; base?: Project }
+  | { type: "cancelPreview"; base?: Project }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "select"; ids: Id[] }
@@ -114,6 +119,7 @@ export type EditorAction =
   | { type: "toggleView"; view: "grid" | "guides" | "origin" | "layerControls" }
   | { type: "setMetrics"; metrics: RendererMetrics }
   | { type: "setActiveComposition"; compositionId: Id }
+  | { type: "refreshSource"; project: Project }
   | { type: "loadProject"; project: Project; markSaved?: boolean }
   | { type: "markSaved"; projectId: Id; revision: number }
   | { type: "autosaveStarted"; projectId: Id; revision: number }
@@ -142,7 +148,7 @@ export function createInitialState(): EditorState {
     loadRevision: 0,
     savedProjectRevision: 0,
     autosave: { status: "idle" },
-    currentTime: 0.72,
+    currentTime: 0,
     playing: false,
     viewportZoom: DEFAULT_VIEWPORT_ZOOM,
     viewportZoomMode: "fit",
@@ -155,8 +161,8 @@ export function createInitialState(): EditorState {
     bottomMode: "timeline",
     activeTool: "select",
     showGrid: false,
-    showGuides: true,
-    showOrigin: true,
+    showGuides: false,
+    showOrigin: false,
     showLayerControls: true,
     history: { past: [], future: [] },
     metrics: initialMetrics,
@@ -164,14 +170,39 @@ export function createInitialState(): EditorState {
   };
 }
 
+// A render revision advances even when the persisted content hasn't changed. Keep
+// in-flight saves of that content valid if the pointer moves or a gesture is cancelled.
+function transientRevision(state: EditorState) {
+  const projectRevision = state.projectRevision + 1;
+  return {
+    projectRevision,
+    contentRevision: state.contentRevision ?? state.projectRevision,
+    savedProjectRevision: isProjectDirty(state) ? state.savedProjectRevision : projectRevision,
+  };
+}
+
+function cancelPreview(state: EditorState): EditorState {
+  if (!state.previewBase) return state;
+  return {
+    ...state,
+    ...transientRevision(state),
+    project: state.previewBase,
+    previewBase: undefined,
+  };
+}
+
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case "operation": {
-      const project = applyOperations(state.project, action.operations);
+      const base = state.previewBase ?? state.project;
+      if (action.historyBase && action.historyBase !== base) return state;
+      const project = applyOperations(base, action.operations);
       const entry = recordOperations(project, action.operations, action.metadata);
       return {
         ...state,
         project,
+        previewBase: undefined,
+        contentRevision: undefined,
         projectRevision: state.projectRevision + 1,
         autosave: { status: "idle" },
         selection: action.select ?? state.selection,
@@ -179,29 +210,36 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           ? enterComposition(state, project, action.select)
           : {}),
         history: {
-          past: [...state.history.past.slice(-99), action.historyBase ?? state.project],
+          operations: action.operations,
+          past: [...state.history.past.slice(-99), base],
           future: [],
         },
         auditLog:
           action.metadata?.source === "ai" ? [...state.auditLog.slice(-99), entry] : state.auditLog,
       };
     }
-    case "previewOperation":
+    case "previewOperation": {
+      const base = state.previewBase ?? state.project;
+      if (action.base && action.base !== base) return state;
       return {
         ...state,
-        project: applyOperations(state.project, action.operations),
-        projectRevision: state.projectRevision + 1,
-        autosave: { status: "idle" },
+        ...transientRevision(state),
+        previewBase: base,
+        project: applyOperations(base, action.operations),
       };
+    }
+    case "cancelPreview":
+      return action.base && action.base !== state.previewBase ? state : cancelPreview(state);
     case "undo": {
       const project = state.history.past[state.history.past.length - 1];
-      if (!project) return state;
-      const restored = cloneProjectSnapshot(project);
-      restored.commandLog = state.project.commandLog;
+      if (!project) return cancelPreview(state);
+      const restored = { ...project, commandLog: state.project.commandLog };
       recordCommandMarker(restored, "undo", "Undo transaction");
       return {
         ...state,
         project: restored,
+        previewBase: undefined,
+        contentRevision: undefined,
         projectRevision: state.projectRevision + 1,
         autosave: { status: "idle" },
         selection: validSelection(restored, state.selection),
@@ -210,26 +248,27 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           : {}),
         history: {
           past: state.history.past.slice(0, -1),
-          future: [state.project, ...state.history.future],
+          future: [state.previewBase ?? state.project, ...state.history.future],
         },
       };
     }
     case "redo": {
       const [project, ...future] = state.history.future;
-      if (!project) return state;
-      const restored = cloneProjectSnapshot(project);
-      restored.commandLog = state.project.commandLog;
+      if (!project) return cancelPreview(state);
+      const restored = { ...project, commandLog: state.project.commandLog };
       recordCommandMarker(restored, "redo", "Redo transaction");
       return {
         ...state,
         project: restored,
+        previewBase: undefined,
+        contentRevision: undefined,
         projectRevision: state.projectRevision + 1,
         autosave: { status: "idle" },
         selection: validSelection(restored, state.selection),
         ...(restored.activeCompositionId !== state.project.activeCompositionId
           ? enterComposition(state, restored)
           : {}),
-        history: { past: [...state.history.past, state.project], future },
+        history: { past: [...state.history.past, state.previewBase ?? state.project], future },
       };
     }
     case "select":
@@ -286,21 +325,41 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         (candidate) => candidate.id === action.compositionId,
       );
       if (!composition || composition.id === state.project.activeCompositionId) return state;
-      const project = applyOperations(state.project, [
+      const project = applyOperations(state.previewBase ?? state.project, [
         { type: "setActiveComposition", compositionId: action.compositionId },
       ]);
       recordOperations(project, [
         { type: "setActiveComposition", compositionId: action.compositionId },
       ]);
-      const projectRevision = state.projectRevision + 1;
+      return {
+        ...state,
+        ...transientRevision(state),
+        previewBase: undefined,
+        project,
+        ...enterComposition(state, project),
+      };
+    }
+    case "refreshSource": {
+      const active = action.project.compositions.find(
+        (c) => c.id === state.project.activeCompositionId,
+      );
+      const project = active
+        ? { ...action.project, activeCompositionId: active.id }
+        : action.project;
+      const revision = state.projectRevision + 1;
       return {
         ...state,
         project,
-        projectRevision,
-        // Opening a composition is navigation, not an edit: it records no undo step and keeps a
-        // clean document clean. The revision still advances so stale agent workspaces are rejected.
-        savedProjectRevision: isProjectDirty(state) ? state.savedProjectRevision : projectRevision,
-        ...enterComposition(state, project),
+        previewBase: undefined,
+        contentRevision: undefined,
+        projectRevision: revision,
+        savedProjectRevision: revision,
+        autosave: { status: "idle" },
+        history: { past: [], future: [] },
+        selection: validSelection(project, state.selection),
+        selectedKeyframes: [],
+        currentTime: Math.min(state.currentTime, activeComposition(project).duration),
+        seekRevision: (state.seekRevision ?? 0) + 1,
       };
     }
     case "loadProject":
@@ -308,6 +367,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return {
         ...state,
         project: action.project,
+        previewBase: undefined,
+        contentRevision: undefined,
         projectRevision: 0,
         loadRevision: state.loadRevision + 1,
         savedProjectRevision: action.markSaved === true ? 0 : null,
@@ -320,9 +381,20 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         ...compositionEntryState(action.project, state.seekRevision),
       };
     case "markSaved":
-      if (state.project.id !== action.projectId || action.revision > state.projectRevision)
+      if (
+        state.project.id !== action.projectId ||
+        action.revision > state.projectRevision ||
+        action.revision < (state.savedProjectRevision ?? 0)
+      )
         return state;
-      return { ...state, savedProjectRevision: action.revision, autosave: { status: "idle" } };
+      return {
+        ...state,
+        savedProjectRevision:
+          action.revision >= (state.contentRevision ?? state.projectRevision)
+            ? state.projectRevision
+            : action.revision,
+        autosave: { status: "idle" },
+      };
     case "autosaveStarted":
       if (state.project.id !== action.projectId || action.revision > state.projectRevision)
         return state;
@@ -467,12 +539,13 @@ export function EditorProvider({ children }: PropsWithChildren) {
   const [autosaveSeconds, setAutosaveSeconds] = useState(readAutosaveSeconds);
   const latestState = useRef(state);
   const autosaveInFlight = useRef(false);
-  const dirty = isProjectDirty(state);
+  const dirty = !state.previewBase && isProjectDirty(state);
   latestState.current = state;
 
   const persistRecovery = useCallback(async (candidate: EditorState) => {
     if (
       autosaveInFlight.current ||
+      candidate.previewBase ||
       !isProjectDirty(candidate) ||
       candidate.projectRevision === 0 ||
       (candidate.autosave.status === "saved" &&

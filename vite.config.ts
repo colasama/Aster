@@ -32,6 +32,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     base: "./",
     plugins: [react()],
+    resolve: { tsconfigPaths: true },
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
     },

@@ -345,6 +345,28 @@ impl Effects {
         ])
     }
 
+    pub(crate) fn iris_silk(frame: &dyn Frame) -> [f64; 16] {
+        let cool = Self::color(frame, frame.gradient_color("cool", f64::from(0x5236ff)));
+        let warm = Self::color(frame, frame.gradient_color("warm", f64::from(0xff734d)));
+        Self::pack([
+            269.0,
+            frame.value("centerX", 50.0) / 100.0,
+            frame.value("centerY", 50.0) / 100.0,
+            frame.value("scale", 90.0).max(1.0) / 100.0,
+            frame.value("phase", 18.0).to_radians(),
+            frame.value("folds", 100.0) / 100.0,
+            frame.value("fibers", 100.0) / 100.0,
+            frame.value("blend", 100.0) / 100.0,
+            cool[0],
+            cool[1],
+            cool[2],
+            0.0,
+            warm[0],
+            warm[1],
+            warm[2],
+        ])
+    }
+
     pub(crate) fn multi_stop_gradient(frame: &dyn Frame) -> [f64; 16] {
         let mut stops = [
             [0.0, frame.gradient_color("color1", f64::from(0x38cddd))],

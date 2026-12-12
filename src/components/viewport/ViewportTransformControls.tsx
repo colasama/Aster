@@ -87,7 +87,6 @@ interface TransformGesture {
   readonly historyBase: Project;
   readonly keyframeIds: Map<string, string>;
   latest?: readonly ViewportSelectionMember[];
-  operations?: Operation[];
 }
 
 const HANDLES: readonly ViewportResizeHandle[] = [
@@ -153,19 +152,10 @@ export function ViewportTransformControls({
       if (gesture.pointerTarget?.hasPointerCapture(gesture.pointerId))
         gesture.pointerTarget.releasePointerCapture(gesture.pointerId);
       gesture.release?.();
-      if (gesture.operations)
-        dispatch({
-          type: "previewOperation",
-          operations: cancelGestureOperations(
-            gesture.initial,
-            operationPaths(gesture.mode, gesture.initial.length),
-            time,
-            gesture.keyframeIds,
-          ),
-        });
+      dispatch({ type: "cancelPreview", base: gesture.historyBase });
       return true;
     },
-    [dispatch, time],
+    [dispatch],
   );
 
   useEffect(() => {
@@ -262,8 +252,7 @@ export function ViewportTransformControls({
     gestureRef.current = gesture;
     coalescerRef.current?.cancel();
     coalescerRef.current = new ViewportPreviewCoalescer((operations) => {
-      gesture.operations = operations;
-      dispatch({ type: "previewOperation", operations });
+      dispatch({ type: "previewOperation", base: gesture.historyBase, operations });
     });
   };
 
@@ -360,7 +349,7 @@ export function ViewportTransformControls({
     if (gesture.pointerTarget?.hasPointerCapture(gesture.pointerId))
       gesture.pointerTarget.releasePointerCapture(gesture.pointerId);
     gesture.release?.();
-    coalescerRef.current?.flush();
+    coalescerRef.current?.cancel();
     coalescerRef.current = undefined;
     const operations = operationsFor(
       gesture.latest,
@@ -776,32 +765,6 @@ function propertyValueOperation(
       ...(current?.spatialOut !== undefined ? { spatialOut: current.spatialOut } : {}),
     },
   };
-}
-
-function cancelGestureOperations(
-  members: readonly ControlMember[],
-  paths: readonly PropertyPath[],
-  time: number,
-  keyframeIds: ReadonlyMap<string, string>,
-): Operation[] {
-  return members.flatMap((member) =>
-    paths.flatMap((path): Operation[] => {
-      const property = getProperty(member.layer, path);
-      if (property.mode === "static")
-        return [
-          {
-            type: "setProperty",
-            layerId: member.id,
-            path,
-            value: evaluateAnimatable(property, time),
-          },
-        ];
-      const current = property.keyframes.find((keyframe) => Math.abs(keyframe.time - time) <= 1e-6);
-      if (current) return [{ type: "addKeyframe", layerId: member.id, path, keyframe: current }];
-      const id = keyframeIds.get(`${member.id}:${path}`);
-      return id ? [{ type: "removeKeyframe", layerId: member.id, path, keyframeId: id }] : [];
-    }),
-  );
 }
 
 function operationPaths(mode: GestureMode, memberCount: number): readonly PropertyPath[] {

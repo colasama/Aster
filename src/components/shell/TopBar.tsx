@@ -33,10 +33,12 @@ import {
   activeComposition,
   createBlankComposition,
   createBlankProject,
+  createDemoProject,
 } from "../../core/project/project";
 import {
   clearCurrentProjectPath,
   clearRecoverySnapshot,
+  currentProjectPath,
   packCurrentProject,
   pickPackedProject,
   pickProjectFile,
@@ -64,6 +66,8 @@ import type { WorkspaceDialogKind } from "../settings/WorkspaceDialog";
 import { VIEWPORT_ZOOM_COMMAND } from "../viewport/use-viewport-navigation";
 import { AppMenuBar } from "./AppMenuBar";
 import { CommandPalette } from "./CommandPalette";
+import { SourceEditor } from "./SourceEditor";
+import { type ProjectEntry, StartDialog } from "./StartDialog";
 import type { MenuItemId } from "./topbar-menu";
 import {
   renderTopBarToast,
@@ -215,6 +219,50 @@ export function TopBar() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, [closePalette, closeRender, dispatch, saveWithToast]);
+  const chooseProject = async (entry: ProjectEntry) => {
+    const token = toastActions.beginRequest();
+    try {
+      if (typeof entry === "object") {
+        if ((await lifecycle.openRecent(entry.recent)) === false)
+          toastActions.show(toastError("projectOpen"), token);
+        return;
+      }
+      if (entry === "newProject" || entry === "demo") {
+        if (
+          entry === "demo" &&
+          !state.loadRevision &&
+          !state.projectRevision &&
+          !lifecycle.dirty &&
+          !currentProjectPath()
+        ) {
+          lifecycle.setStartOpen(false);
+          return;
+        }
+        if (!(await lifecycle.guardReplacement())) return;
+        await clearRecoverySnapshot();
+        clearCurrentProjectPath();
+        const project = entry === "demo" ? createDemoProject() : createBlankProject();
+        dispatch({ type: "loadProject", project, markSaved: true });
+        return;
+      }
+      const packed = entry === "openPacked";
+      const pick = packed ? pickPackedProject : pickProjectFile;
+      const selected = await pick(lifecycle.guardReplacement);
+      if (!selected) return;
+      dispatch({ type: "loadProject", project: selected.project, markSaved: true });
+      await lifecycle.refreshPreferences();
+      toastActions.show(
+        toastMessage(packed ? "topbar.toast.unpacked" : "topbar.toast.opened", {
+          name: selected.name,
+        }),
+        token,
+      );
+    } catch (error) {
+      const code = entry === "openPacked" ? "projectPackedOpen" : "projectOpen";
+      reportUiError(t, code, error, { scope: { area: "project" } });
+      toastActions.show(toastError(code), token);
+    }
+  };
   const handleMenuItem = (item: MenuItemId) => {
     const composition = activeComposition(state.project);
     const selectedLayer = composition.layers.find((layer) => layer.id === state.selection[0]);
@@ -234,30 +282,7 @@ export function TopBar() {
       newParticles: "generator",
     };
     const effectTypes: Partial<Record<MenuItemId, string>> = effects.menu;
-    if (item === "newProject") {
-      void lifecycle.guardReplacement().then(async (confirmed) => {
-        if (!confirmed) return;
-        await clearRecoverySnapshot();
-        clearCurrentProjectPath();
-        // An untouched new project has nothing to lose, so it starts clean.
-        dispatch({ type: "loadProject", project: createBlankProject(), markSaved: true });
-      });
-    } else if (item === "open")
-      void openProjectFile(
-        dispatch,
-        toastActions,
-        lifecycle.guardReplacement,
-        lifecycle.refreshPreferences,
-        t,
-      );
-    else if (item === "openPacked")
-      void openPackedProject(
-        dispatch,
-        toastActions,
-        lifecycle.guardReplacement,
-        lifecycle.refreshPreferences,
-        t,
-      );
+    if (item === "newProject" || item === "open" || item === "openPacked") void chooseProject(item);
     else if (item === "recoverAutosave") {
       const requestToken = toastActions.beginRequest();
       void lifecycle
@@ -474,15 +499,23 @@ export function TopBar() {
         type="file"
       />
       <div className="title-bar">
-        <div className="brand-mark">A</div>
+        <button
+          type="button"
+          className="brand-mark"
+          title={t("start.title")}
+          aria-label={t("start.title")}
+          onClick={() => {
+            if (state.playing) dispatch({ type: "setPlaying", playing: false });
+            void lifecycle.refreshPreferences();
+            lifecycle.setStartOpen(true);
+          }}
+        >
+          <img alt="" width="26" height="26" src="./aster-mark.png" />
+        </button>
         <AppMenuBar
           onAction={handleMenuItem}
           recentProjects={lifecycle.recentProjects}
-          onOpenRecent={(path) => {
-            void lifecycle.openRecent(path).then((opened) => {
-              if (!opened) toastActions.show(toastError("projectOpen"));
-            });
-          }}
+          onOpenRecent={(recent) => void chooseProject({ recent })}
         />
         <button
           className="document-title command-hint"
@@ -553,11 +586,19 @@ export function TopBar() {
           </button>
         </div>
         <div className="toolbar-right">
+          <SourceEditor />
           <button className="render-button" onClick={() => setRenderDialog({})} type="button">
             <Play fill="currentColor" size={13} /> {t("topbar.toolbar.render")}
           </button>
         </div>
       </div>
+      {lifecycle.startOpen && (
+        <StartDialog
+          recentProjects={lifecycle.recentProjects}
+          onChoose={chooseProject}
+          onClose={() => lifecycle.setStartOpen(false)}
+        />
+      )}
       {paletteOpen && <CommandPalette commands={commands} onClose={closePalette} />}
       {renderDialog && (
         <RenderJobDialog
@@ -576,46 +617,6 @@ export function TopBar() {
       )}
     </>
   );
-}
-
-async function openProjectFile(
-  dispatch: ReturnType<typeof useEditor>["dispatch"],
-  toast: TopBarToastActions,
-  guardReplacement: () => Promise<boolean>,
-  refreshPreferences: () => Promise<unknown>,
-  t: Translate,
-) {
-  const requestToken = toast.beginRequest();
-  try {
-    const selected = await pickProjectFile(guardReplacement);
-    if (!selected) return;
-    dispatch({ type: "loadProject", project: selected.project, markSaved: true });
-    await refreshPreferences();
-    toast.show(toastMessage("topbar.toast.opened", { name: selected.name }), requestToken);
-  } catch (error) {
-    reportUiError(t, "projectOpen", error, { scope: { area: "project" } });
-    toast.show(toastError("projectOpen"), requestToken);
-  }
-}
-
-async function openPackedProject(
-  dispatch: ReturnType<typeof useEditor>["dispatch"],
-  toast: TopBarToastActions,
-  guardReplacement: () => Promise<boolean>,
-  refreshPreferences: () => Promise<unknown>,
-  t: Translate,
-) {
-  const requestToken = toast.beginRequest();
-  try {
-    const selected = await pickPackedProject(guardReplacement);
-    if (!selected) return;
-    dispatch({ type: "loadProject", project: selected.project, markSaved: true });
-    await refreshPreferences();
-    toast.show(toastMessage("topbar.toast.unpacked", { name: selected.name }), requestToken);
-  } catch (error) {
-    reportUiError(t, "projectPackedOpen", error, { scope: { area: "project" } });
-    toast.show(toastError("projectPackedOpen"), requestToken);
-  }
 }
 
 async function packProject(

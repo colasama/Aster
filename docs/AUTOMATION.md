@@ -5,6 +5,11 @@ The adapter reuses the same command definitions and staged application service a
 agent. Reference decoding uses FFmpeg/FFprobe; imports, persistence and rendering use existing Aster
 services. No model credentials are needed to operate these tools.
 
+For [TypeScript projects](SOURCE_PROJECTS.md), use `aster-cli inspect --layer ID --json`
+to locate the relevant file and line. CLI inspection and checking run in a worker with no editor
+window. Preview several times in one contact sheet. An MCP client can open the same source
+directory, commit commands and flush the resulting source edits using `save_project`.
+
 ## Start a local connection
 
 Aster provides two local modes. Neither requires a token or model credentials.
@@ -96,7 +101,7 @@ automation tools.
 | `commit_workspace` | Merge a workspace as one undoable edit; an unsubmitted workspace is submitted automatically. A changed live revision blocks commit. |
 | `import_assets` | Import up to 32 images, videos, audio files, SVG, PSD compositions or embedded glTF/GLB files (`paths`, or one `path`) into the active composition, one undoable edit each, with per-file layer IDs or errors. `hidden: true` adds switched-off layers; `audioEnabled: false` silences video layers, and video without a decodable audio stream is silenced automatically. |
 | `relink_source` | Replace a still, video or audio source with another local file of the same kind (for example a higher-resolution render). Every layer using it, in every composition, is retargeted as one undoable edit; the old source is removed unless `removeOld: false`. Returns the new `sourceId`. |
-| `open_project`, `save_project` | Open an absolute native bundle directory at `baseRevision` without a file dialog (loads fonts and media, resets history, invalidates workspaces; save first; unpack `.aster` files first). Save an exact revision and collect media into a bundle directory; omit `path` to save back to the current bundle; replacing another existing `project.json` requires `overwrite: true`. |
+| `open_project`, `save_project` | Open an absolute source directory or native snapshot at `baseRevision`. Save pending changes and unpack archives first. Opening resets history and staged workspaces. Omit `path` to save the current document. Use an empty folder for a new TypeScript project or Save As. |
 | `render` | `action: "export"` queues an immutable MP4, PNG sequence or still snapshot and returns only that job; `"wait"` blocks until it settles (up to 100 s per call) and reports black segments of MP4 outputs (FFmpeg `blackdetect`, limited-range aware) or still luminance (`analyze: false` skips); `"status"` lists compact jobs newest first or one `jobId`; `"cancel"` stops a job. |
 | `reference` | `action: "probe"` returns FFprobe metadata for an absolute local path; `"frames"` returns PNG frames with actual decoded timestamps, or one labeled `contactSheet` of up to 64 samples (for example `{ "interval": 5 }` across the file), seeking directly to each sample; `"audio"` returns a bounded mono 16 kHz WAV excerpt; `"compare"` returns reference/render pairs, 50% overlays, difference images and normalized RGB error. |
 | `analyze_beats` | Estimate BPM, a constant-tempo beat grid (offset of beat zero), downbeats and loudness-based sections from project audio (`layerId` maps results onto the composition through the layer's in point and time mapping; `sourceId` reports source time) or a local file (`path`, decoded with FFmpeg). Returns ready-to-paste expressions such as `pow(1 - beatphase(bpm, offset), 3)`. `writeMarkers: true` with `baseRevision` writes beat, downbeat and section markers into the composition as one undoable edit and keeps custom markers. |

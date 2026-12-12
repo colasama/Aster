@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -46,6 +47,7 @@ import { fullAccessDesktopBridgeRequest } from "./full-access-aster-tools.js";
 import { describeFullAccessTarget, FullAccessToolService } from "./full-access-tools.js";
 import { detectGpuMemoryDevices } from "./gpu-memory.js";
 import { startupGpuSwitch } from "./gpu-preference.js";
+import { createLaunchWindow } from "./launch-window.js";
 import { fetchLocalAsset } from "./local-file-response.js";
 import { AsterLogger, isRendererLogPayload, type LogLevel, parseLogLevel } from "./logger.js";
 import { discoverDesktopImageSequence } from "./media-import.js";
@@ -69,6 +71,7 @@ import {
   renderPathKey,
 } from "./render-queue-paths.js";
 import { RenderQueueStore } from "./render-queue-store.js";
+import { SourceHost } from "./source-host.js";
 
 const DEVELOPMENT_URL = "http://127.0.0.1:1420";
 const backgroundAutomation = process.argv.includes("--automation-background");
@@ -258,6 +261,7 @@ let nativeQueueHost: NativeQueueHostFactory | undefined;
 let nativePreviewHost: NativePreviewHost | undefined;
 let automationSettings: AutomationSettingsController | undefined;
 let primaryWindow: BrowserWindow | undefined;
+let launchWindow: ReturnType<typeof createLaunchWindow> | undefined;
 let activeProjectPath: string | undefined;
 let rendererRecoveryDialogOpen = false;
 const MAX_PENDING_PROJECT_OPEN_REQUESTS = 32;
@@ -279,6 +283,7 @@ const fullAccessTools = new FullAccessToolService(async (toolName, input, signal
 });
 const allowedAssets = new Map<string, string>();
 const grantedPaths = new Set<string>();
+const sourceHost = new SourceHost();
 
 interface ProjectOpenRequest {
   path?: string;
@@ -341,6 +346,7 @@ function notifyProjectOpenAvailable(): void {
   const window = primaryWindow;
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
   window.webContents.send("aster:project-open-available");
+  if (backgroundAutomation) return;
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
@@ -348,10 +354,12 @@ function notifyProjectOpenAvailable(): void {
 
 function projectPathsFromCommandLine(commandLine: readonly string[]): string[] {
   return commandLine.flatMap((argument) => {
-    if (!argument || argument.length > 4_096 || !argument.toLocaleLowerCase().endsWith(".aster"))
-      return [];
+    if (!argument || argument.length > 4096 || argument.startsWith("-")) return [];
     const path = resolve(argument);
-    return existsSync(path) ? [path] : [];
+    if (path.toLowerCase().endsWith(".aster") && existsSync(path)) return [path];
+    if (path.endsWith("/project.ts") || path.endsWith("\\project.ts"))
+      return existsSync(path) ? [dirname(path)] : [];
+    return existsSync(join(path, "project.ts")) ? [path] : [];
   });
 }
 
@@ -367,7 +375,7 @@ function parseDocumentState(value: unknown): DocumentState {
 }
 
 async function recordRecentProject(path: string): Promise<AppPreferences | undefined> {
-  activeProjectPath = resolve(path);
+  activeProjectPath = resolve(sourceHost.projectPath(path));
   const preferences = await appPreferences?.recordRecentProject(activeProjectPath);
   if (activeProjectPath.toLocaleLowerCase().endsWith(".aster"))
     app.addRecentDocument(activeProjectPath);
@@ -590,6 +598,15 @@ function registerIpc(
     logger.ingestRenderer(value, event.sender.id);
   });
 
+  sourceHost.register({
+    editor: () => primaryWindow?.webContents,
+    grants: grantedPaths,
+    materialize: async (path, project) => {
+      if (!desktopBridge) throw new Error("Aster desktop bridge is unavailable");
+      authorizeProjectMediaExternalPaths(project, { allowedAssets });
+      return desktopBridge.invoke("save_project", { path, project });
+    },
+  });
   ipcMain.handle("aster:preferences-get", () => preferences.snapshot());
   ipcMain.handle("aster:gpu-memory-devices", () => detectGpuMemoryDevices());
 
@@ -670,6 +687,22 @@ function registerIpc(
   });
 
   ipcMain.handle("aster:project-open-take", () => pendingProjectOpenRequests.shift());
+  ipcMain.handle("aster:startup-autosave", async (event) => {
+    if (event.sender !== primaryWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+      return false;
+    const { lastProjectPath: path, recentProjects } = preferences.snapshot();
+    if (!path || !recentProjects.includes(path)) return false;
+    // A source project stores recovery beside the compiled snapshot. Do not compile it
+    // on startup just to find out whether a recovery candidate exists.
+    const source = await access(join(path, "project.ts")).then(
+      () => true,
+      () => false,
+    );
+    return access(join(path, source ? ".aster" : "", "project.autosave.json")).then(
+      () => true,
+      () => false,
+    );
+  });
 
   ipcMain.on("aster:document-state", (event, value: unknown) => {
     try {
@@ -974,7 +1007,7 @@ async function createWindow(
   const primaryWorkArea = screen.getPrimaryDisplay().workArea;
   const window = new BrowserWindow({
     title: "Aster — Untitled Project",
-    show: !backgroundAutomation,
+    show: !backgroundAutomation && !launchWindow,
     frame: false,
     autoHideMenuBar: true,
     width: restored?.width ?? 1440,
@@ -991,6 +1024,11 @@ async function createWindow(
       webSecurity: true,
       spellcheck: false,
       backgroundThrottling: !backgroundAutomation,
+      additionalArguments: backgroundAutomation
+        ? ["--aster-background-automation"]
+        : referenceRenderer
+          ? ["--aster-reference-renderer"]
+          : [],
     },
   });
   const uiScale = preferences.snapshot().uiScale;
@@ -1080,7 +1118,7 @@ async function createWindow(
   window.webContents.on("did-finish-load", () => {
     logger.info("window", "renderer_loaded", { rendererId: window.webContents.id });
     sendDisplayMetrics(window, preferences.snapshot().uiScale);
-    notifyProjectOpenAvailable();
+    if (pendingProjectOpenRequests.length) notifyProjectOpenAvailable();
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     try {
@@ -1149,10 +1187,14 @@ async function createWindow(
         logger.error("window", "renderer_recovery_prompt_failed", error);
       });
   });
-  if (restored?.maximized) window.maximize();
+  if (restored?.maximized && !launchWindow && !backgroundAutomation) window.maximize();
   if (app.isPackaged || backgroundAutomation || referenceRenderer)
     await window.loadFile(join(app.getAppPath(), editorBundle, "index.html"));
   else await window.loadURL(DEVELOPMENT_URL);
+  if (launchWindow) {
+    launchWindow.reveal(window, restored?.maximized ?? false);
+    launchWindow = undefined;
+  }
   logger.debug("window", "created", { rendererId: window.webContents.id });
   return window;
 }
@@ -1182,8 +1224,8 @@ if (hasSingleInstanceLock) {
   });
   app.on("open-file", (event, path) => {
     event.preventDefault();
-    if (path.toLocaleLowerCase().endsWith(".aster") && existsSync(path))
-      queueProjectOpen({ path, recoverAutosave: false });
+    for (const project of projectPathsFromCommandLine([path]))
+      queueProjectOpen({ path: project, recoverAutosave: false });
   });
 } else {
   app.quit();
@@ -1218,6 +1260,8 @@ if (hasSingleInstanceLock)
       const preferences = new AppPreferencesStore(app.getPath("userData"));
       const preferencesStatus = await preferences.initialize();
       appPreferences = preferences;
+      if (!backgroundAutomation && !referenceRenderer && !pendingProjectOpenRequests.length)
+        launchWindow = createLaunchWindow(preferences.snapshot());
       if (preferencesStatus.recoveredBackup) logger.warn("preferences", "backup_recovered");
       if (preferencesStatus.resetInvalid) logger.warn("preferences", "invalid_document_reset");
       if (preferencesStatus.incompatibleFuture)
@@ -1425,6 +1469,7 @@ if (hasSingleInstanceLock)
       });
     })
     .catch((error: unknown) => {
+      launchWindow?.close();
       applicationLogger?.error("application", "startup_failed", error);
       if (backgroundAutomation) process.stderr.write(`${String(error)}\n`);
       else
@@ -1450,6 +1495,7 @@ app.on("will-quit", (event) => {
     await renderQueueManager?.shutdown();
     await nativeQueueHost?.dispose();
     await nativePreviewHost?.dispose();
+    await sourceHost.close();
     desktopBridge?.dispose();
     await Promise.all([appPreferences?.flush(), applicationLogger?.flush()]);
   })().finally(() => app.exit(0));

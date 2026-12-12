@@ -24,6 +24,18 @@ sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, identit
 contextBridge.exposeInMainWorld(
   "asterDesktop",
   Object.freeze({
+    backgroundAutomation: process.argv.includes("--aster-background-automation"),
+    referenceRenderer: process.argv.includes("--aster-reference-renderer"),
+    source: Object.freeze({
+      request: (request: unknown) => ipcRenderer.invoke("aster:source-request", request),
+      isSource: (root: string) => ipcRenderer.invoke("aster:source-detect", root),
+      watch: (root: string | null) => ipcRenderer.invoke("aster:source-watch", root),
+      onChanged: (listener: (root: string) => void) => {
+        const changed = (_event: IpcRendererEvent, root: string) => listener(root);
+        ipcRenderer.on("aster:source-changed", changed);
+        return () => ipcRenderer.removeListener("aster:source-changed", changed);
+      },
+    }),
     nativePreview: Object.freeze({
       available: () => ipcRenderer.invoke("aster:native-preview-available"),
       open: (snapshot: unknown) => ipcRenderer.invoke("aster:native-preview-open", snapshot),
@@ -119,6 +131,7 @@ contextBridge.exposeInMainWorld(
       confirmReplace: (state: Record<string, unknown>) =>
         ipcRenderer.invoke("aster:document-confirm-replace", state),
       confirmClose: () => ipcRenderer.invoke("aster:document-confirm-close"),
+      hasStartupAutosave: () => ipcRenderer.invoke("aster:startup-autosave"),
       confirmRecovery: (projectName: string) =>
         ipcRenderer.invoke("aster:document-confirm-recovery", projectName),
       onCloseRequested: (listener: (action: "save" | "discard") => void) => {

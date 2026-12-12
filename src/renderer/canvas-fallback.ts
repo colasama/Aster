@@ -1,5 +1,6 @@
 import { evaluateLayerTransform } from "../core/animation/expressions";
 import { evaluateLayerSourceTime } from "../core/animation/layer-time";
+import { evaluateEffectParameter } from "../core/animation/timeline";
 import { configurePreviewVideoAudio } from "../core/audio/audio-preview";
 import { solidRenderColor, solidRenderSize } from "../core/layers/solid-layer";
 import { sourceForLayer, sourceLocator } from "../core/media/footage-source";
@@ -62,6 +63,7 @@ export class CanvasFallbackRenderer {
   readonly #pendingMediaResources = new Map<string, PendingCanvasResource>();
   readonly #mediaResourceErrors = new Map<string, { source: string; error: Error }>();
   #lastRender?: CanvasRenderRequest;
+  #silkPreview?: HTMLImageElement;
   #width = 1;
   #height = 1;
   #disposed = false;
@@ -229,7 +231,38 @@ export class CanvasFallbackRenderer {
         );
       } else if (isDrawableMedia(media?.element))
         context.drawImage(media.element, -anchorX, -anchorY, width, height);
-      else context.fillRect(-anchorX, -anchorY, width, height);
+      else {
+        context.fillRect(-anchorX, -anchorY, width, height);
+        const silk =
+          layer.kind === "solid" &&
+          layer.effects.find((effect) => effect.enabled && effect.type === "iris-silk");
+        if (silk) {
+          // Canvas has no post-processing pass. Use the native phase-18 plate, keeping
+          // the placement and blend controls live while the other layers animate.
+          if (!this.#silkPreview) {
+            this.#silkPreview = new Image();
+            this.#silkPreview.onload = () => this.#invalidate();
+            this.#silkPreview.src = "./iris-silk.webp";
+          }
+          if (this.#silkPreview.naturalWidth) {
+            const value = (key: string, fallback: number) =>
+              evaluateEffectParameter(silk, key, scene.localTime, fallback);
+            const h = (height * value("scale", 90)) / 123;
+            const w = (h * 16) / 9;
+            context.beginPath();
+            context.rect(-anchorX, -anchorY, width, height);
+            context.clip();
+            context.globalAlpha *= value("blend", 100) / 100;
+            context.drawImage(
+              this.#silkPreview,
+              (width * value("centerX", 50)) / 100 - anchorX - w * 0.75,
+              (height * value("centerY", 50)) / 100 - anchorY - h / 2,
+              w,
+              h,
+            );
+          }
+        }
+      }
       context.restore();
     }
     this.#sweepMedia(activeMedia);
@@ -293,6 +326,7 @@ export class CanvasFallbackRenderer {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    if (this.#silkPreview) this.#silkPreview.onload = null;
     for (const resource of this.#mediaResources.values()) disposeCanvasMedia(resource);
     this.#mediaResources.clear();
     this.#pendingMediaResources.clear();
