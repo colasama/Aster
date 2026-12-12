@@ -7,21 +7,35 @@ use resvg::{
         roxmltree::{Document, ParsingOptions},
     },
 };
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+};
 
+#[derive(Default)]
 pub(super) struct Svg {
-    fonts: usvg::FontdbResolver,
-}
-
-impl Default for Svg {
-    fn default() -> Self {
-        Self {
-            fonts: usvg::FontdbResolver::system(),
-        }
-    }
+    fonts: OnceLock<Arc<usvg::FontdbResolver>>,
 }
 
 impl Svg {
+    /// The resolver builds its own font database on the first SVG text run.
+    /// Same-generation snapshots share that lazy index. A session keeps its own lease.
+    fn resolver(&self) -> &usvg::FontdbResolver {
+        static RESOLVER: Mutex<Option<(u64, Arc<usvg::FontdbResolver>)>> = Mutex::new(None);
+        self.fonts.get_or_init(|| {
+            let mut current = RESOLVER.lock().unwrap_or_else(|error| error.into_inner());
+            let generation = aster_text::FontCatalog::platform_generation();
+            if let Some((key, fonts)) = current.as_ref()
+                && *key == generation
+            {
+                return Arc::clone(fonts);
+            }
+            let next = Arc::new(usvg::FontdbResolver::system());
+            *current = Some((generation, Arc::clone(&next)));
+            next
+        })
+    }
+
     fn document(markup: &str) -> Result<Document<'_>, Error> {
         let xml = Document::parse_with_options(
             markup,
@@ -180,7 +194,7 @@ impl Svg {
         let embedded_bytes = AtomicU64::new(0);
         // The default string resolver opens paths. Never pass authored URLs to it, even inside filters.
         let resolvers = usvg::Resolvers {
-            font: &self.fonts,
+            font: self.resolver(),
             image_href: usvg::ImageHrefResolver {
                 resolve_string: Box::new(|_, _, _| None),
                 resolve_data: Box::new(|mime, data, options, resolvers| {

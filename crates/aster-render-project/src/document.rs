@@ -46,7 +46,7 @@ pub struct NativeProjectDocument {
 impl NativeProjectDocument {
     /// Sample before admission so a font event during layout invalidates this snapshot.
     pub fn preview_font_generation(&self) -> u64 {
-        if self.scene.text_sources().0.is_empty() {
+        if self.scene.text_sources().0.is_empty() && !self.catalog.has_svg() {
             0
         } else {
             aster_text::FontCatalog::poll_platform_changes()

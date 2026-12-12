@@ -196,6 +196,13 @@ impl ProjectMediaCatalog {
         Ok(catalog)
     }
 
+    /// SVG can contain text even in a composition without a text layer.
+    pub fn has_svg(&self) -> bool {
+        self.payloads
+            .values()
+            .any(|payload| matches!(payload.as_ref(), ProjectMediaPayload::Svg(_)))
+    }
+
     pub fn bind(&self, source_id: &str) -> Result<ProjectMediaBinding, ProjectError> {
         let source = self
             .sources
