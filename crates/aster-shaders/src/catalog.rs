@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{ProgramDefinition, ProgramFragment, ShaderError, ShaderManifest};
 
 /// Programs become visible only after the entire manifest and all modules validate.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ShaderCatalog {
-    pub(crate) programs: BTreeMap<String, ShaderProgram>,
+    pub(crate) programs: Arc<BTreeMap<String, ShaderProgram>>,
 }
 
 #[derive(Debug)]
@@ -20,6 +20,16 @@ impl ShaderCatalog {
         manifest: &str,
         sources: BTreeMap<String, String>,
     ) -> Result<Self, ShaderError> {
+        let programs = Self::validate_programs(manifest, sources)?;
+        Ok(Self {
+            programs: Arc::new(programs),
+        })
+    }
+
+    pub(crate) fn validate_programs(
+        manifest: &str,
+        sources: BTreeMap<String, String>,
+    ) -> Result<BTreeMap<String, ShaderProgram>, ShaderError> {
         let manifest: ShaderManifest = serde_json::from_str(manifest)?;
         manifest.validate(&sources)?;
         let mut programs = BTreeMap::new();
@@ -57,7 +67,7 @@ impl ShaderCatalog {
             program.validate(id)?;
             programs.insert(id.clone(), program);
         }
-        Ok(Self { programs })
+        Ok(programs)
     }
 
     pub fn program(&self, id: &str) -> Result<&ShaderProgram, ShaderError> {

@@ -1,26 +1,41 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
 use crate::{ShaderCatalog, ShaderError};
 
 impl ShaderCatalog {
-    /// Rust and the browser consume these same checked-in files without generated shader copies.
+    /// Only checked-in sources share a validated catalog. External manifests and
+    /// plugin shaders still pass through their own admission on every load.
     pub fn embedded() -> Result<Self, ShaderError> {
-        let mut catalog = Self::from_json(
+        static CATALOG: OnceLock<ShaderCatalog> = OnceLock::new();
+        if let Some(catalog) = CATALOG.get() {
+            return Ok(catalog.clone());
+        }
+        let mut programs = Self::validate_programs(
             include_str!("../../../shaders/manifest.json"),
             Self::embedded_sources(),
         )?;
-        let effects = Self::from_json(
+        let srgb = programs
+            .get("srgb-display")
+            .ok_or_else(|| ShaderError::UnknownProgram("srgb-display".into()))?;
+        let effects = Self::validate_programs(
             aster_effects::Effects::MANIFEST,
-            aster_effects::Effects::shader_sources(&catalog.program("srgb-display")?.source),
+            aster_effects::Effects::shader_sources(&srgb.source),
         )?;
-        for (id, program) in effects.programs {
-            if catalog.programs.insert(id.clone(), program).is_some() {
+        for (id, program) in effects {
+            if programs.insert(id.clone(), program).is_some() {
                 return Err(ShaderError::Manifest(format!(
                     "Duplicate shader program {id}"
                 )));
             }
         }
-        Ok(catalog)
+        Ok(CATALOG
+            .get_or_init(|| Self {
+                programs: Arc::new(programs),
+            })
+            .clone())
     }
 
     pub(crate) fn embedded_sources() -> BTreeMap<String, String> {
