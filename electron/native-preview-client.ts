@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { PREVIEW_TERMINATED } from "../src/core/rendering/native-preview-protocol.js";
 import type { NativeTextCaretLayout } from "../src/core/rendering/native-text-caret.js";
 import {
   MAX_CHANGE_BYTES,
@@ -556,7 +557,10 @@ export class NativePreviewClient {
 
   #fail(error: unknown): Error {
     const first = !this.#failure;
-    this.#failure ??= error instanceof Error ? error : new Error(String(error));
+    this.#failure ??= new Error(
+      `${PREVIEW_TERMINATED} ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
     if (this.#pending) {
       clearTimeout(this.#pending.timer);
       this.#pending.reject(this.#failure);

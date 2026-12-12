@@ -7,10 +7,11 @@ import {
   type GpuMemorySnapshot,
   resolveGpuMemoryBudget,
 } from "../../core/rendering/gpu-memory-policy";
-import type {
-  DesktopNativePreview,
-  NativePreviewDescriptor,
-  NativePreviewSnapshot,
+import {
+  type DesktopNativePreview,
+  type NativePreviewDescriptor,
+  type NativePreviewSnapshot,
+  PREVIEW_TERMINATED,
 } from "../../core/rendering/native-preview-protocol";
 import { previewFrameCache } from "../../core/rendering/preview-frame-cache";
 import type { SceneObservation } from "../../core/rendering/scene-protocol";
@@ -349,19 +350,21 @@ export class NativePreviewView {
       await this.#restart();
       restarted = true;
     }
-    try {
-      return await operation();
-    } catch (error) {
-      if (
-        restarted ||
-        this.#disposed ||
-        !current() ||
-        (!this.canvas.loss && !/Native preview exited \(|\bEPIPE\b/.test(String(error)))
-      )
-        throw error;
-      await this.#restart();
-      if (this.#disposed || !current()) throw error;
-      return operation();
+    for (;;) {
+      try {
+        return await operation();
+      } catch (error) {
+        if (this.#disposed) throw error;
+        const message = String(error);
+        const retry =
+          !restarted &&
+          current() &&
+          (this.canvas.loss || /Native preview exited \(|\bEPIPE\b/.test(message));
+        if (!retry && !message.includes(PREVIEW_TERMINATED)) throw error;
+        await this.#restart();
+        if (!retry || this.#disposed || !current()) throw error;
+        restarted = true;
+      }
     }
   }
 
@@ -369,13 +372,15 @@ export class NativePreviewView {
     const id = this.#id;
     this.#id = undefined;
     this.#key = undefined;
+    this.#ready = undefined;
+    this.#sample = undefined;
     this.#project = undefined;
     if (id) {
       try {
         await this.api.close(id);
       } catch (error) {
-        // The host retires the private session even when its dead producer rejects shutdown.
-        if (!/Native preview exited \(|\bEPIPE\b/.test(String(error))) throw error;
+        // Closing a failed producer can report its original failure after retiring the store.
+        if (!String(error).includes(PREVIEW_TERMINATED)) throw error;
       }
     }
     if (this.canvas.loss && !this.#disposed) {

@@ -4,6 +4,9 @@ import type { RenderSnapshotIdentity } from "./render-snapshot.js";
 
 import type { SceneObservation, SceneQuery, SceneUpdate } from "./scene-protocol.js";
 
+// Electron serializes thrown IPC errors as messages. Retire only terminal producers.
+export const PREVIEW_TERMINATED = "ASTER_PREVIEW_TERMINATED";
+
 export interface NativePreviewDocument extends RenderSnapshotIdentity {
   projectDocument: string;
   runtimeAssets?: Array<{ relativePath: string; url: string }>;
