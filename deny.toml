@@ -15,6 +15,9 @@ allow = [
   "Unicode-3.0",
   "Zlib",
 ]
+exceptions = [
+  { crate = "notify@8.2.0", allow = ["CC0-1.0"] }, # ADR 0006
+]
 
 [bans]
 multiple-versions = "warn"
