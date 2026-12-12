@@ -93,7 +93,8 @@ if (desktop) {
     ])
       cpSync(name, join(stage, name));
     const bin = join(stage, "bin");
-    cpSync("build/ffmpeg", bin, { recursive: true });
+    // A linked media cache must never become the destination for the native launchers.
+    cpSync("build/ffmpeg", bin, { recursive: true, dereference: true });
     for (const name of renderOnly
       ? ["aster-render-cli"]
       : ["aster-cli", "aster-mcp", "aster-render-cli", "aster-desktop-bridge"]) {

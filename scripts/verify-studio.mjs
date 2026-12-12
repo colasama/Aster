@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -9,6 +9,11 @@ import { createInterface } from "node:readline";
 if (!process.argv[2]) throw new Error("Expected Studio directory and optional Render directory");
 const studio = resolve(process.argv[2]);
 const render = resolve(process.argv[3] ?? studio);
+for (const root of new Set([studio, render]))
+  assert(
+    lstatSync(join(root, "bin")).isDirectory(),
+    "The bundle must contain its own bin directory",
+  );
 const win = process.platform === "win32";
 const exe = (name, dir = studio) => join(dir, "bin", win ? `${name}.exe` : name);
 const compiler = existsSync(join(render, "bin", "dxcompiler.dll"))
