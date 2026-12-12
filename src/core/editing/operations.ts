@@ -70,7 +70,7 @@ export function applyOperations(project: Project, operations: Operation[]): Proj
     applyOperation(draft.project, operation);
   }
   draft.project.updatedAt = new Date().toISOString();
-  return draft.project;
+  return draft.finish();
 }
 
 export function applyOperation(project: Project, operation: Operation): void {

@@ -1,6 +1,7 @@
 import { activeComposition } from "../project/project";
 import type { Composition, Layer, Project } from "../types";
 import type { Operation } from "./operation-types";
+import { LayerWrites, recordLayerChanges } from "./project-changes";
 
 /** Own each mutable branch once per transaction. Resolve targets in operation order:
  * adding, removing or activating a composition can change the next layer's owner. */
@@ -8,12 +9,25 @@ export class ProjectDraft {
   readonly project: Project;
   readonly #owned = new WeakSet<object>();
 
+  #writes?: LayerWrites = new LayerWrites();
+
+  finish() {
+    if (this.#writes) recordLayerChanges(this.base, this.project, this.#writes);
+    return this.project;
+  }
+
   constructor(readonly base: Project) {
     this.project = { ...base };
   }
 
   prepare(operation: Operation) {
     const { base, project } = this;
+    if (
+      !("layerId" in operation) ||
+      operation.type === "reorderLayer" ||
+      operation.type === "removeLayer"
+    )
+      this.#writes = undefined;
     switch (operation.type) {
       case "setActiveComposition":
       case "addProjectFont":
@@ -74,6 +88,7 @@ export class ProjectDraft {
         const index = composition.layers.findIndex((layer) => layer.id === operation.layerId);
         const layer = composition.layers[index];
         if (layer && !this.#owned.has(layer)) {
+          this.#writes?.add(composition.id, layer.id, index);
           const copy = copyEditableLayer(layer);
           this.#owned.add(copy);
           composition.layers[index] = copy;
