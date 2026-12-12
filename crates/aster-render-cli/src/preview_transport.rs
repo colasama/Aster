@@ -327,13 +327,17 @@ impl PreviewTransportArgs {
         let mut output = io::BufWriter::new(io::stdout().lock());
         let mut generation = 1;
         let mut description = producer.describe()?;
-        PreviewReply::Ready {
-            schema_version: 1,
-            generation,
-            slots: self.delivery.slots,
-            description: &description,
-        }
-        .write(&mut output)?;
+        let ready =
+            |output: &mut io::BufWriter<_>, generation, description: &PreviewDescription| {
+                PreviewReply::Ready {
+                    schema_version: 1,
+                    generation,
+                    slots: self.delivery.slots,
+                    description,
+                }
+                .write(output)
+            };
+        ready(&mut output, generation, &description)?;
         let mut reader = io::BufReader::new(io::stdin().lock());
         let mut leases = BTreeMap::new();
         let mut latest = 0;
@@ -560,34 +564,30 @@ impl PreviewTransportArgs {
                     }
                     description = producer.describe()?;
                     generation = requested;
-                    PreviewReply::Ready {
-                        schema_version: 1,
-                        generation,
-                        slots: self.delivery.slots,
-                        description: &description,
-                    }
-                    .write(&mut output)?;
+                    ready(&mut output, generation, &description)?;
                 }
                 PreviewCommand::Replace {
                     generation: requested,
                     project,
                     request,
                 } => {
-                    if !leases.is_empty() || generation.checked_add(1) != Some(requested) {
-                        return Err(
-                            "replacement requires drained leases and next generation".into()
-                        );
+                    let result =
+                        if leases.is_empty() && generation.checked_add(1) == Some(requested) {
+                            producer.replace(&project, &request)
+                        } else {
+                            Err("replacement requires drained leases and next generation".into())
+                        };
+                    if let Err(error) = result {
+                        PreviewReply::Resync {
+                            generation,
+                            reason: error.to_string().chars().take(512).collect(),
+                        }
+                        .write(&mut output)?;
+                        continue;
                     }
-                    producer.replace(&project, &request)?;
                     description = producer.describe()?;
                     generation = requested;
-                    PreviewReply::Ready {
-                        schema_version: 1,
-                        generation,
-                        slots: self.delivery.slots,
-                        description: &description,
-                    }
-                    .write(&mut output)?;
+                    ready(&mut output, generation, &description)?;
                 }
                 PreviewCommand::Release { sequence } => {
                     if leases.remove(&sequence).is_none() {

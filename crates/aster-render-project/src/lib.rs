@@ -46,7 +46,8 @@ pub use materials::{DecodedMaterialPixels, NativeProjectMaterials, ProjectMateri
 pub use raster_frame::ProjectRasterFrame;
 pub use session::caret::NativeTextCaretLayout;
 pub use session::{
-    NativeProjectSession, PreparedProjectFrame, PreviewUpdate, ProjectFrameSettings,
+    AdmittedProject, NativeProjectSession, PreparedProjectFrame, PreviewUpdate,
+    ProjectFrameSettings,
 };
 pub use text::{
     NativeProjectText, PreparedProjectText, ProjectTextRequest, TextCapability, TextFontEvidence,

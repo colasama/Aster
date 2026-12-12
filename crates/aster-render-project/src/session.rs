@@ -57,12 +57,20 @@ pub struct NativeProjectSession {
     text: Option<crate::NativeProjectText>,
 }
 
-impl NativeProjectSession {
+/// Media, fonts and plugins can be validated before retiring the live GPU session.
+pub struct AdmittedProject {
+    files: NativeProjectFileMedia,
+    materials: NativeProjectMaterials,
+    audio: NativeProjectAudio,
+    catalog: GeneratorCatalog,
+    text: Option<crate::NativeProjectText>,
+}
+
+impl AdmittedProject {
     pub fn new(
         files: NativeProjectFileMedia,
         materials: NativeProjectMaterials,
         audio: NativeProjectAudio,
-        gpu: NativeProjectGpu,
         catalog: GeneratorCatalog,
         text: Option<crate::NativeProjectText>,
     ) -> Result<Self, ProjectRenderError> {
@@ -71,22 +79,33 @@ impl NativeProjectSession {
                 "audio and visual snapshots differ".into(),
             ));
         }
-        let analyze_audio = files.document.scene.has_generators();
         Ok(Self {
             files,
             materials,
             audio,
             catalog,
-            analyze_audio,
-            gpu,
-            generation: 0,
-            pending: None,
-            poisoned: false,
-            owner: Arc::new(()),
             text,
         })
     }
 
+    pub fn bind(self, renderer: aster_renderer::NativeRenderer) -> NativeProjectSession {
+        NativeProjectSession {
+            analyze_audio: self.files.document.scene.has_generators(),
+            files: self.files,
+            materials: self.materials,
+            audio: self.audio,
+            catalog: self.catalog,
+            gpu: NativeProjectGpu::new(renderer),
+            generation: 0,
+            pending: None,
+            poisoned: false,
+            owner: Arc::new(()),
+            text: self.text,
+        }
+    }
+}
+
+impl NativeProjectSession {
     /// Carry immutable glyph images across edits without reusing project-specific font decisions.
     pub fn take_preview_resources(
         self,

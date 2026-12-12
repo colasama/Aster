@@ -4,14 +4,11 @@ use crate::{
         PreviewDescription, PreviewFrameTimings, PreviewProducedFrame, PreviewProducer,
         PreviewSource, PreviewTransportArgs,
     },
-    project_runtime::{ProjectPreviewAdmission, ProjectRuntimeArgs},
+    project_runtime::{ProjectAdmission, ProjectPreviewAdmission, ProjectRuntimeArgs},
 };
 use aster_eval::FramePlanRequest;
 use aster_render_ir::DecodeLimits;
-use aster_render_project::{
-    NativeProjectDocument, NativeProjectSession, NativeProjectText, ProjectFrameSettings,
-};
-use aster_renderer::NativeRenderer;
+use aster_render_project::{NativeProjectDocument, NativeProjectSession, ProjectFrameSettings};
 use aster_video::CancellationToken;
 use clap::Args;
 use serde::Deserialize;
@@ -83,35 +80,46 @@ impl PreviewProjectArgs {
 
 impl PreviewProjectSession {
     fn open(
-        &self,
+        &mut self,
         project: &Path,
         mut configuration: PreviewConfiguration,
-        renderer: Option<NativeRenderer>,
-        text: Option<NativeProjectText>,
     ) -> Result<ProjectPreviewState, Box<dyn std::error::Error>> {
         let document = NativeProjectDocument::open(project, self.runtime.project.clone())?;
         let font_generation = document.preview_font_generation();
-        let (mut session, identity) = self.runtime.open_preview(
+        let (mut admitted, identity) = self.runtime.admit(
             document,
-            ProjectPreviewAdmission {
+            ProjectAdmission::Preview(ProjectPreviewAdmission {
                 frame: configuration.frame.clone(),
                 unavailable_generators: configuration.unavailable_generators.clone(),
-            },
+            }),
             &mut configuration.settings,
             &configuration.plugins,
-            renderer,
             &self.cancellation,
         )?;
-        session.reuse_preview_glyphs(text);
+        let caret_layout = admitted.text_caret_layout(
+            &configuration.frame.composition_id,
+            configuration.editing_layer_id.as_deref(),
+            &configuration.settings.resources.locale,
+        )?;
         let size = configuration.frame.target;
-        self.delivery.prepare(&mut session.gpu.renderer, size)?;
+        // The old session remains usable until all fallible admission work has finished.
+        let (renderer, text) =
+            if let Some(previous) = self.state.take_if(|s| s.configuration.frame.target == size) {
+                previous.session.take_preview_resources()
+            } else {
+                let mut renderer = self.runtime.renderer()?;
+                self.delivery.prepare(&mut renderer, size)?;
+                let text = self
+                    .state
+                    .take()
+                    .and_then(|s| s.session.take_preview_resources().1);
+                (renderer, text)
+            };
+        let mut session = admitted.bind(renderer);
+        session.reuse_preview_glyphs(text);
         let description = PreviewDescription {
             font_generation,
-            caret_layout: session.text_caret_layout(
-                &configuration.frame.composition_id,
-                configuration.editing_layer_id.as_deref(),
-                &configuration.settings.resources.locale,
-            )?,
+            caret_layout,
             adapter: session.gpu.renderer.diagnostics.clone(),
             width: size.width,
             height: size.height,
@@ -215,18 +223,7 @@ impl PreviewProducer for PreviewProjectSession {
         {
             return Err("preview plugin count exceeds limit".into());
         }
-        let (renderer, text) = match self.state.take() {
-            Some(state) => {
-                let (device, text) = state.session.take_preview_resources();
-                // Drained same-size snapshots retain the device, shader caches and shared pool.
-                // Resizing retires the entire old allocation generation before admitting a new one.
-                let renderer = (state.configuration.frame.target == configuration.frame.target)
-                    .then_some(device);
-                (renderer, text)
-            }
-            None => (None, None),
-        };
-        self.state = Some(self.open(project, configuration, renderer, text)?);
+        self.state = Some(self.open(project, configuration)?);
         Ok(())
     }
 

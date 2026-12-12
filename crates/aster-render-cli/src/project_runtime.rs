@@ -2,8 +2,8 @@ use aster_eval::FramePlanRequest;
 use aster_media_native::{ProjectMediaLimits, ProjectMediaTools, RadianceLimits, TextureLimits};
 use aster_render::NativeBackend;
 use aster_render_project::{
-    NativeProjectAudio, NativeProjectDocument, NativeProjectFileMedia, NativeProjectGenerators,
-    NativeProjectGpu, NativeProjectMaterials, NativeProjectSession, ProjectAudioLimits,
+    AdmittedProject, NativeProjectAudio, NativeProjectDocument, NativeProjectFileMedia,
+    NativeProjectGenerators, NativeProjectMaterials, NativeProjectSession, ProjectAudioLimits,
     ProjectExportControl, ProjectExportFrames, ProjectFrameSettings, ProjectRenderLimits,
 };
 use aster_renderer::{NativeOptions, NativeRenderer};
@@ -116,26 +116,6 @@ impl ProjectRuntimeArgs {
         )
     }
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-    pub fn open_preview(
-        &self,
-        document: NativeProjectDocument,
-        admission: ProjectPreviewAdmission,
-        settings: &mut ProjectFrameSettings,
-        plugins: &[PathBuf],
-        renderer: Option<NativeRenderer>,
-        cancellation: &CancellationToken,
-    ) -> Result<(NativeProjectSession, ProjectIdentity), Box<dyn std::error::Error>> {
-        self.open_admitted(
-            document,
-            ProjectAdmission::Preview(admission),
-            settings,
-            plugins,
-            renderer,
-            cancellation,
-        )
-    }
-
     pub(crate) fn open_admitted(
         &self,
         document: NativeProjectDocument,
@@ -145,6 +125,23 @@ impl ProjectRuntimeArgs {
         renderer: Option<NativeRenderer>,
         cancellation: &CancellationToken,
     ) -> Result<(NativeProjectSession, ProjectIdentity), Box<dyn std::error::Error>> {
+        let (admitted, identity) =
+            self.admit(document, admission, settings, plugins, cancellation)?;
+        let renderer = match renderer {
+            Some(renderer) => renderer,
+            None => self.renderer()?,
+        };
+        Ok((admitted.bind(renderer), identity))
+    }
+
+    pub(crate) fn admit(
+        &self,
+        document: NativeProjectDocument,
+        admission: ProjectAdmission,
+        settings: &mut ProjectFrameSettings,
+        plugins: &[PathBuf],
+        cancellation: &CancellationToken,
+    ) -> Result<(AdmittedProject, ProjectIdentity), Box<dyn std::error::Error>> {
         let first = match &admission {
             ProjectAdmission::Schedule(admission) => {
                 let first = admission
@@ -244,40 +241,31 @@ impl ProjectRuntimeArgs {
                 catalog.with_unavailable(schedule.unavailable_generators.clone())?
             }
         };
-        let renderer = match renderer {
-            Some(renderer) => renderer,
-            None => {
-                let backend = match self.backend.as_str() {
-                    "dx12" => NativeBackend::Dx12,
-                    "metal" => NativeBackend::Metal,
-                    "vulkan" => NativeBackend::Vulkan,
-                    _ if cfg!(target_os = "windows") => NativeBackend::Dx12,
-                    _ if cfg!(target_os = "macos") => NativeBackend::Metal,
-                    _ => NativeBackend::Vulkan,
-                };
-                NativeRenderer::new(NativeOptions {
-                    backend,
-                    adapter_name: self.adapter.clone(),
-                    dxcompiler: self.dxcompiler.clone(),
-                    gpu_budget_bytes: self.gpu_budget_bytes,
-                    layer_cache_bytes: self.layer_cache_bytes,
-                    effect_pipeline_entries: self.effect_pipeline_entries,
-                    gpu_timestamps: false,
-                    effect_regions: true,
-                    timeout: Duration::from_millis(self.timeout_ms),
-                })?
-            }
-        };
         Ok((
-            NativeProjectSession::new(
-                files,
-                materials,
-                audio,
-                NativeProjectGpu::new(renderer),
-                catalog,
-                text,
-            )?,
+            AdmittedProject::new(files, materials, audio, catalog, text)?,
             identity,
         ))
+    }
+
+    pub(crate) fn renderer(&self) -> Result<NativeRenderer, aster_renderer::RenderError> {
+        let backend = match self.backend.as_str() {
+            "dx12" => NativeBackend::Dx12,
+            "metal" => NativeBackend::Metal,
+            "vulkan" => NativeBackend::Vulkan,
+            _ if cfg!(target_os = "windows") => NativeBackend::Dx12,
+            _ if cfg!(target_os = "macos") => NativeBackend::Metal,
+            _ => NativeBackend::Vulkan,
+        };
+        NativeRenderer::new(NativeOptions {
+            backend,
+            adapter_name: self.adapter.clone(),
+            dxcompiler: self.dxcompiler.clone(),
+            gpu_budget_bytes: self.gpu_budget_bytes,
+            layer_cache_bytes: self.layer_cache_bytes,
+            effect_pipeline_entries: self.effect_pipeline_entries,
+            gpu_timestamps: false,
+            effect_regions: true,
+            timeout: Duration::from_millis(self.timeout_ms),
+        })
     }
 }

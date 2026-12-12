@@ -1,4 +1,4 @@
-use super::{NativeProjectSession, ProjectRenderError};
+use super::{AdmittedProject, ProjectRenderError};
 use aster_text::TextDirection;
 use serde::Serialize;
 
@@ -19,7 +19,7 @@ struct CaretLine {
     spans: Vec<(u32, u32, f32, f32)>,
 }
 
-impl NativeProjectSession {
+impl AdmittedProject {
     /// Expose only edit coordinates from the currently admitted project and selected text layer.
     pub fn text_caret_layout(
         &mut self,
