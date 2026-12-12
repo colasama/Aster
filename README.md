@@ -96,6 +96,7 @@ act without per-action approval. See [AI Operations](docs/AI_OPERATIONS.md) and 
 | `pnpm check` | Run Biome, type checks, frontend and packaging tests, rustfmt, Clippy, and Rust tests. |
 | `pnpm format` | Format frontend and Rust code. |
 | `pnpm build` | Build production assets, the Electron bundle, and the Rust desktop bridge. |
+| `pnpm bench:render` | Measure [native export and Electron preview](docs/RENDER_PERFORMANCE.md) after building. |
 | `pnpm artifact:build` | Build a platform installer using FFmpeg and FFprobe from your environment. |
 
 Read [Architecture](docs/ARCHITECTURE.md) for the project layout and

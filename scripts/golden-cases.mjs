@@ -5,10 +5,13 @@ export const root = resolve(import.meta.dirname, "..");
 export const goldenRoot = join(root, "tests/golden");
 const exe = process.platform === "win32" ? ".exe" : "";
 export const defaultCli = join(root, "target/release", `aster-render-cli${exe}`);
-export const mediaArgs = ["ffmpeg", "ffprobe"].flatMap((name) => [
-  `--${name}`,
-  join(root, "build/ffmpeg", name + exe),
-]);
+export const ffprobe = join(root, "build/ffmpeg", `ffprobe${exe}`);
+export const mediaArgs = [
+  "--ffmpeg",
+  join(root, "build/ffmpeg", `ffmpeg${exe}`),
+  "--ffprobe",
+  ffprobe,
+];
 
 export function selectCases(only) {
   const entries = JSON.parse(readFileSync(join(goldenRoot, "cases.json"), "utf8"));
@@ -40,6 +43,7 @@ export function selectCases(only) {
       tolerance,
       project,
       rate,
+      frameCount: Math.ceil(composition.duration * rate),
       scale: { ssaa2x: 2, ssaa4x: 4 }[entry.aa] ?? 1,
     });
   }

@@ -28,3 +28,5 @@ rate while skipping many 30 FPS source frames. Record coverage and tail interval
 mean; this still measures submitted work, not physical display scanout. Capture development and
 production builds separately because React development diagnostics can amplify repeated prop
 diffing, especially large keyframe snap-target arrays.
+
+See the [render and preview study](RENDER_PERFORMANCE.md) for a reproducible benchmark of native export, shared surfaces and cache replay.

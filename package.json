@@ -33,6 +33,7 @@
     "electron:bridge:dev": "cargo build -p aster-desktop-bridge",
     "electron:compile": "node -e \"require('node:fs').rmSync('dist-electron',{recursive:true,force:true})\" && tsc -p electron/tsconfig.json && node scripts/build-macos-surface.mjs",
     "test": "vitest run",
+    "bench:render": "node scripts/performance/run.mjs",
     "test:golden": "node scripts/golden.mjs",
     "test:packaging": "node --test scripts/prepare-ffmpeg.test.mjs scripts/download-ffmpeg.test.mjs scripts/electron-download-compat.test.mjs",
     "test:watch": "vitest",
