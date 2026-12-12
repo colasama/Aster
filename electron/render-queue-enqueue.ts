@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { renderQueueView } from "../src/core/rendering/render-queue.js";
+import { EMPTY_RENDER_MEDIA_SNAPSHOT } from "../src/render-queue/render-media-codec.js";
 import type { RenderMediaSnapshotStore } from "./render-media-snapshot-store.js";
+import type { RenderQueueManager } from "./render-queue-manager.js";
 
 export interface IdentifiedRenderQueueInput {
   readonly jobId: string;
@@ -29,7 +32,7 @@ export async function captureAuthorizedRenderQueueInput(
     identified.jobId,
     typeof identified.input.renderMediaSnapshot === "string"
       ? identified.input.renderMediaSnapshot
-      : '{"version":1,"entries":[],"payloads":[]}',
+      : EMPTY_RENDER_MEDIA_SNAPSHOT,
     { allowedAssets },
   );
   return {
@@ -48,4 +51,24 @@ function boundedJobId(value: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function enqueueAuthorized(
+  manager: RenderQueueManager,
+  snapshots: RenderMediaSnapshotStore,
+  value: unknown,
+  allowedAssets: Map<string, string>,
+) {
+  const identified = identifyRenderQueueInput(value);
+  const persisted = () =>
+    manager.snapshot().items.some((item) => item.manifest.id === identified.jobId);
+  if (persisted()) throw new Error(`Render job ${identified.jobId} already exists`);
+  const pending = await captureAuthorizedRenderQueueInput(identified, snapshots, allowedAssets);
+  try {
+    return renderQueueView(await manager.enqueue(pending.input));
+  } finally {
+    // Scheduling may fail after persistence. Retain assets for retry only if the job exists.
+    if (persisted()) snapshots.commit(pending.jobId);
+    else await snapshots.discard(pending.jobId);
+  }
 }

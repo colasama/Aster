@@ -2,10 +2,7 @@ import { join } from "node:path";
 import { authorRuntime, resolvePlugins } from "../../electron/author-runtime";
 import { NativeQueueHostFactory } from "../../electron/native-queue-host";
 import { RenderMediaSnapshotStore } from "../../electron/render-media-snapshot-store";
-import {
-  captureAuthorizedRenderQueueInput,
-  identifyRenderQueueInput,
-} from "../../electron/render-queue-enqueue";
+import { enqueueAuthorized } from "../../electron/render-queue-enqueue";
 import { RenderQueueManager } from "../../electron/render-queue-manager";
 import { renderPathKey } from "../../electron/render-queue-paths";
 import { RenderQueueStore } from "../../electron/render-queue-store";
@@ -43,18 +40,7 @@ export async function startJobs(directory: string, media: HeadlessMedia) {
     snapshot: async () => renderQueueView(manager.snapshot()),
     async enqueue(manifest) {
       const allowed = new Map(media.authorizedPaths().map((path) => [renderPathKey(path), path]));
-      const pending = await captureAuthorizedRenderQueueInput(
-        identifyRenderQueueInput(manifest),
-        snapshots,
-        allowed,
-      );
-      try {
-        return renderQueueView(await manager.enqueue(pending.input));
-      } finally {
-        if (manager.snapshot().items.some((item) => item.manifest.id === pending.jobId))
-          snapshots.commit(pending.jobId);
-        else await snapshots.discard(pending.jobId);
-      }
+      return enqueueAuthorized(manager, snapshots, manifest, allowed);
     },
     command: async (command) => renderQueueView(await manager.command(command)),
     onChanged(listener) {
