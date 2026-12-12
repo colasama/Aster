@@ -334,7 +334,7 @@ impl NativeProjectExport {
                         let phase = Instant::now();
                         let packets = encoder.push_surface(
                             index as u64,
-                            surface,
+                            surface.surface(),
                             self.control.cancellation.as_ref(),
                         )?;
                         timings.encoder_submit_ms += phase.elapsed().as_secs_f64() * 1000.0;
