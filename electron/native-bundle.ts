@@ -9,7 +9,7 @@ interface Storage {
   byteIdentity: string;
   resolvedPath?: string;
 }
-interface Imports {
+export interface BundleImports {
   version: number;
   entries: { sourceId: string; payloadId: string }[];
   payloads: { id: string; kind: string; storage: Storage; frames?: { storage: Storage }[] }[];
@@ -20,7 +20,7 @@ export async function freezeBundleMedia(
   directory: string,
   root: string,
   document: NativeQueueDocument,
-  imports?: Imports,
+  imports?: BundleImports,
 ) {
   if (!(await lstat(root)).isDirectory()) throw new Error("Expected a regular project directory");
   const base = await realpath(root);

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { EditError } from "../src/ai/edit-limits.js";
 import type { RenderJobManifest, RenderQueueItem } from "../src/core/rendering/render-queue.js";
 import type { ResolvePreviewPlugins } from "./native-preview-plugins.js";
 import {
@@ -120,7 +121,10 @@ class NativeQueueWorker implements RenderQueueHostHandle {
                 jobId: this.jobId,
                 leaseId: this.leaseId,
                 error: {
-                  code: "native_queue_export_failed",
+                  code:
+                    this.#failure instanceof EditError
+                      ? this.#failure.code
+                      : "native_queue_export_failed",
                   message: String(
                     this.#failure instanceof Error ? this.#failure.message : this.#failure,
                   ).slice(0, 2048),

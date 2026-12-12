@@ -1,9 +1,13 @@
+import { execFile } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { lstatSync } from "node:fs";
-import { extname, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
+import { parseArgs, promisify } from "node:util";
+import { EditError } from "../src/ai/edit-limits.js";
 import type { SourceRequest } from "../src/desktop/source-protocol.js";
 import { type RenderRequest, renderProject } from "./author-render.js";
+import { authorRuntime } from "./author-runtime.js";
 import { SourceClient } from "./source-client.js";
 import { watchSource } from "./source-watch.js";
 
@@ -17,6 +21,7 @@ const help = `Aster · TypeScript projects
   aster preview [root] --out frame.png  Sample a frame or contact sheet
   aster render [root] --out movie.mp4   Render the composition, optionally with --audio
   aster render [root] --out still.png   Export a full-resolution frame
+  aster freeze [root] --out directory   Pin native rendering dependencies and collect assets
   aster save [root] --out directory     Save a native snapshot with assets
   aster from-project <bundle> <root>    Convert a native directory to source
 
@@ -39,7 +44,14 @@ process.once("SIGTERM", () => controller.abort());
 
 function failure(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  if (json) console.log(JSON.stringify({ ok: false, error: message }));
+  if (json)
+    console.log(
+      JSON.stringify({
+        ok: false,
+        code: error instanceof EditError ? error.code : undefined,
+        error: message,
+      }),
+    );
   else console.error(message);
 }
 
@@ -67,7 +79,8 @@ function outputRequest(
   const { out, at, size, audio } = options;
   const preview = command === "preview";
   const render = command === "render" || command === "export";
-  if (!preview && !render && command !== "save") {
+  const snapshot = command === "save" || command === "freeze";
+  if (!preview && !render && !snapshot) {
     if (out !== undefined || at !== undefined || size !== undefined || audio)
       throw new Error(`${command} does not accept output options`);
     return;
@@ -79,7 +92,7 @@ function outputRequest(
     return { kind: "mp4", audio: !!audio };
   }
   if (audio) throw new Error("--audio requires an MP4 output");
-  if (command === "save") {
+  if (snapshot) {
     if (at !== undefined) throw new Error("--at requires a PNG output");
     return;
   }
@@ -103,6 +116,30 @@ function outputRequest(
   if (pixels !== undefined && (!Number.isInteger(pixels) || pixels < 64 || pixels > limit))
     throw new Error(`--size expects an integer between 64 and ${limit}`);
   return { kind: "preview", times, size: pixels };
+}
+
+async function freeze(client: SourceClient, root: string, destination: string) {
+  if (lstatSync(destination, { throwIfNoEntry: false }))
+    throw new Error("Choose a new render bundle directory");
+  const parent = dirname(destination);
+  await mkdir(parent, { recursive: true });
+  const stage = await mkdtemp(join(parent, ".aster-freeze-"));
+  try {
+    const result = await client.request({ type: "snapshot", root, destination: stage });
+    const { activeCompositionId } = JSON.parse(await readFile(join(stage, "project.json"), "utf8"));
+    await promisify(execFile)(
+      authorRuntime().renderer,
+      ["freeze", "--project", stage, "--composition", activeCompositionId],
+      { signal, timeout: 125000, windowsHide: true },
+    ).catch((error) => {
+      throw new Error(error.stdout || error.message);
+    });
+    signal.throwIfAborted();
+    await rename(stage, destination);
+    return { ...result, bundle: destination, compositionId: activeCompositionId };
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
 }
 
 async function main() {
@@ -154,7 +191,8 @@ async function main() {
         compositionId: values.composition,
         layerId: values.layer,
       };
-    } else if (command === "save" && out) request = { type: "snapshot", root, destination: out };
+    } else if ((command === "save" || command === "freeze") && out)
+      request = { type: "snapshot", root, destination: out };
     else if (command === "init" || command === "check") request = { type: command, root };
     else if (render || command === "build" || command === "watch")
       request = { type: "build", root };
@@ -163,7 +201,8 @@ async function main() {
 
   const client = new SourceClient();
   const run = async () => {
-    const result = await client.request(request);
+    const result =
+      command === "freeze" && out ? await freeze(client, root, out) : await client.request(request);
     const output = render && out ? await renderProject(result.bundle, out, render, signal) : {};
     if (json)
       console.log(

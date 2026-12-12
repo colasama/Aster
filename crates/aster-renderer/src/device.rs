@@ -238,7 +238,7 @@ impl NativeRenderer {
                 wgpu::DeviceType::IntegratedGpu => 2,
                 _ => 1,
             })
-            .ok_or_else(|| RenderError::Gpu("no matching hardware adapter".into()))?;
+            .ok_or(RenderError::NoHardwareAdapter)?;
         let diagnostics = AdapterDiagnostics::from_adapter(&adapter);
         let required_features = if options.gpu_timestamps {
             options.gpu_budget_bytes = options

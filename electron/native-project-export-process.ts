@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { EditError } from "../src/ai/edit-limits.js";
 import {
   type NativeProjectExportExpectation,
   type NativeProjectExportProgress,
@@ -162,6 +163,7 @@ export class NativeProjectExportProcess {
     } else if (row.status === "passed") {
       this.#receipt = parseNativeProjectReceipt(row, this.#expected);
     } else {
+      if (row.code === "gpu_unavailable") throw new EditError(row.code, String(row.error));
       throw new Error(
         typeof row.error === "string" ? row.error.slice(0, 8192) : "Unknown native export message",
       );

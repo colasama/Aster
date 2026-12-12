@@ -122,6 +122,8 @@ pub enum RenderError {
     Shader(#[from] aster_shaders::ShaderError),
     #[error("unsupported native feature: {0}")]
     Unsupported(String),
+    #[error("native GPU failure: no matching hardware adapter")]
+    NoHardwareAdapter,
     #[error("native GPU failure: {0}")]
     Gpu(String),
     #[error("invalid supplied frame: {0}")]

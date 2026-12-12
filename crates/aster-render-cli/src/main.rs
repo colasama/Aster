@@ -95,6 +95,8 @@ enum Command {
 #[derive(Serialize)]
 struct Failure {
     schema_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'static str>,
     error: String,
 }
 
@@ -132,6 +134,10 @@ fn main() -> ExitCode {
         Err(error) => {
             let failure = Failure {
                 schema_version: 1,
+                code: match error.downcast_ref::<aster_renderer::RenderError>() {
+                    Some(aster_renderer::RenderError::NoHardwareAdapter) => Some("gpu_unavailable"),
+                    _ => None,
+                },
                 error: error.to_string(),
             };
             match serde_json::to_string(&failure) {

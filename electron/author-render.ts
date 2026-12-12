@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { EditError } from "../src/ai/edit-limits.js";
 import { MAX_RENDER_SNAPSHOT_BYTES } from "../src/core/rendering/render-queue.js";
 import { captureDocument, captureJob, type ExportRequest } from "./author-job.js";
 import { authorRuntime, type NativeResources, resolvePlugins } from "./author-runtime.js";
@@ -64,7 +65,7 @@ export function nativeExport(
     });
     const worker = await host.launch(item, randomUUID(), async (event) => {
       if (event.type === "completed") complete();
-      if (event.type === "failed") fail(new Error(event.error.message));
+      if (event.type === "failed") fail(new EditError(event.error.code, event.error.message));
       if (event.type === "cancelled") fail(signal.reason ?? new Error("Render cancelled"));
     });
     const cancel = () => worker.control("cancel");

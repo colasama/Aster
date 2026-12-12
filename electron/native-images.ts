@@ -12,25 +12,19 @@ import {
   GAP,
   LABEL_HEIGHT,
 } from "../src/ai/contact-sheet-spec.js";
+import { EditError } from "../src/ai/edit-limits.js";
 import {
   type PreviewOptions,
   parsePreviewOptions,
   previewCropPixels,
 } from "../src/ai/preview-options.js";
-import { captureDocument, captureJob } from "./author-job.js";
+import type { AgentPreviewMeasurements as Measurements } from "../src/ai/render-preview.js";
+import { captureDocument } from "./author-job.js";
 import { authorRuntime, type NativeResources, resolvePlugins } from "./author-runtime.js";
 import { preparePreviewSnapshot } from "./native-preview-snapshot.js";
 import type { NativeQueueExportRuntime } from "./native-queue-export.js";
-import { prepareNativeQueueProject } from "./native-queue-project.js";
+import { prepareNativeDocument } from "./native-queue-project.js";
 
-interface Measurements {
-  averageLuminance: number;
-  minimumLuminance: number;
-  maximumLuminance: number;
-  visiblePixelRatio: number;
-  emptyFrame: boolean;
-  differenceFromPrevious?: number;
-}
 interface Report {
   requestSha256: string;
   samples: Measurements[];
@@ -124,8 +118,14 @@ async function sample(
         signal.removeEventListener("abort", cancel);
         if (signal.aborted) return reject(signal.reason);
         try {
-          if (error) throw new Error((stdout || stderr || error.message).slice(-2048));
-          accept(JSON.parse(stdout));
+          if (error && !stdout) throw new Error((stderr || error.message).slice(-2048));
+          const result = JSON.parse(stdout);
+          if (error)
+            throw new EditError(
+              result.code ?? "native_sample_failed",
+              result.error ?? error.message,
+            );
+          accept(result);
         } catch (error) {
           reject(error);
         }
@@ -233,19 +233,17 @@ async function render(
         },
       });
     } else {
-      const { manifest } = captureJob(
-        captured,
-        join(directory, "frame.png"),
-        { kind: "still", time: times[0] },
-        resources,
+      prepared = await prepareNativeDocument(
+        {
+          directory: store,
+          authorizedPaths: resources.authorizedPaths ?? [],
+          resolvePlugins: plugins,
+          bundle: resources.bundle,
+        },
+        captured.project,
+        compositionId,
+        resources.renderMediaSnapshot,
       );
-      prepared = await prepareNativeQueueProject({
-        directory: store,
-        manifest,
-        authorizedPaths: resources.authorizedPaths ?? [],
-        resolvePlugins: plugins,
-        bundle: resources.bundle,
-      });
     }
     const {
       settings,
