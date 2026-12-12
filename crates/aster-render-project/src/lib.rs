@@ -44,6 +44,7 @@ pub use generators::NativeProjectGenerators;
 pub use gpu::NativeProjectGpu;
 pub use materials::{DecodedMaterialPixels, NativeProjectMaterials, ProjectMaterialFrame};
 pub use raster_frame::ProjectRasterFrame;
+pub use session::caret::NativeTextCaretLayout;
 pub use session::{NativeProjectSession, PreparedProjectFrame, ProjectFrameSettings};
 pub use text::{
     NativeProjectText, PreparedProjectText, ProjectTextRequest, TextCapability, TextFontEvidence,

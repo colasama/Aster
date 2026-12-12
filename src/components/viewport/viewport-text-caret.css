@@ -1,0 +1,22 @@
+.viewport-text-editor[data-native-caret]::selection {
+  background: transparent;
+}
+.viewport-text-selection {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 8;
+  overflow: visible;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .viewport-text-selection line {
+    animation: viewport-caret-blink 1s step-end infinite;
+  }
+  @keyframes viewport-caret-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+}

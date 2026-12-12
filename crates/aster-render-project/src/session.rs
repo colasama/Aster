@@ -14,6 +14,7 @@ use aster_renderer::{DecodedTexturePixels, RenderedFrame, SuppliedFrame};
 use aster_video::CancellationToken;
 use std::{collections::BTreeSet, path::Path, sync::Arc, time::Instant};
 
+pub(crate) mod caret;
 mod inputs;
 mod prefetch;
 

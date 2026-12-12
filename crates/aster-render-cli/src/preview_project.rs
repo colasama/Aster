@@ -41,6 +41,8 @@ pub(crate) struct PreviewProjectArgs {
 struct PreviewConfiguration {
     frame: FramePlanRequest,
     settings: ProjectFrameSettings,
+    #[serde(default, rename = "editingLayerId")]
+    editing_layer_id: Option<String>,
     #[serde(default)]
     plugins: Vec<PathBuf>,
     #[serde(default, rename = "unavailableGenerators")]
@@ -88,6 +90,7 @@ impl PreviewProjectSession {
         text: Option<NativeProjectText>,
     ) -> Result<ProjectPreviewState, Box<dyn std::error::Error>> {
         let document = NativeProjectDocument::open(project, self.runtime.project.clone())?;
+        let font_generation = document.preview_font_generation();
         let (mut session, identity) = self.runtime.open_preview(
             document,
             ProjectPreviewAdmission {
@@ -103,6 +106,12 @@ impl PreviewProjectSession {
         let size = configuration.frame.target;
         self.delivery.prepare(&mut session.gpu.renderer, size)?;
         let description = PreviewDescription {
+            font_generation,
+            caret_layout: session.text_caret_layout(
+                &configuration.frame.composition_id,
+                configuration.editing_layer_id.as_deref(),
+                &configuration.settings.resources.locale,
+            )?,
             adapter: session.gpu.renderer.diagnostics.clone(),
             width: size.width,
             height: size.height,

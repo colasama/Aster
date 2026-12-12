@@ -51,6 +51,10 @@ pub(crate) struct PreviewDescription {
     pub width: u32,
     pub height: u32,
     pub source: PreviewSource,
+    #[serde(rename = "fontGeneration")]
+    pub font_generation: u64,
+    #[serde(rename = "caretLayout", skip_serializing_if = "Option::is_none")]
+    pub caret_layout: Option<aster_render_project::NativeTextCaretLayout>,
 }
 
 pub(crate) trait PreviewProducer {
@@ -189,18 +193,19 @@ enum PreviewCommand {
     Release {
         sequence: u64,
     },
+    FontGeneration {},
     Shutdown {},
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-enum PreviewReply {
+enum PreviewReply<'a> {
     Ready {
         schema_version: u32,
         generation: u64,
         slots: u32,
         #[serde(flatten)]
-        description: PreviewDescription,
+        description: &'a PreviewDescription,
     },
     Frame {
         sequence: u64,
@@ -215,10 +220,13 @@ enum PreviewReply {
     Released {
         sequence: u64,
     },
+    FontGeneration {
+        generation: u64,
+    },
     Stopped {},
 }
 
-impl PreviewReply {
+impl PreviewReply<'_> {
     fn write(&self, output: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_writer(&mut *output, self)?;
         output.write_all(b"\n")?;
@@ -256,7 +264,7 @@ impl PreviewTransportArgs {
             schema_version: 1,
             generation,
             slots: self.delivery.slots,
-            description: description.clone(),
+            description: &description,
         }
         .write(&mut output)?;
         let mut reader = io::BufReader::new(io::stdin().lock());
@@ -382,7 +390,7 @@ impl PreviewTransportArgs {
                         schema_version: 1,
                         generation,
                         slots: self.delivery.slots,
-                        description: description.clone(),
+                        description: &description,
                     }
                     .write(&mut output)?;
                 }
@@ -391,6 +399,12 @@ impl PreviewTransportArgs {
                         return Err("unknown or already released preview sequence".into());
                     }
                     PreviewReply::Released { sequence }.write(&mut output)?;
+                }
+                PreviewCommand::FontGeneration {} => {
+                    PreviewReply::FontGeneration {
+                        generation: aster_text::FontCatalog::poll_platform_changes(),
+                    }
+                    .write(&mut output)?;
                 }
                 PreviewCommand::Shutdown {} => {
                     if !leases.is_empty() {

@@ -44,6 +44,15 @@ pub struct NativeProjectDocument {
 }
 
 impl NativeProjectDocument {
+    /// Sample before admission so a font event during layout invalidates this snapshot.
+    pub fn preview_font_generation(&self) -> u64 {
+        if self.scene.text_sources().0.is_empty() {
+            0
+        } else {
+            aster_text::FontCatalog::poll_platform_changes()
+        }
+    }
+
     pub fn open(path: &Path, limits: ProjectRenderLimits) -> Result<Self, ProjectRenderError> {
         if !(32..=268_435_456).contains(&limits.render_project_input_bytes)
             || limits.render_project_frames == 0

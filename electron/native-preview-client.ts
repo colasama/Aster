@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { NativeTextCaretLayout } from "../src/core/rendering/native-text-caret.js";
 import { MacosPreviewSurface } from "./macos-preview-surface.js";
 import {
   MAX_PREVIEW_READBACK_BYTES,
@@ -20,6 +21,8 @@ export interface NativePreviewReady {
   type: "ready";
   schema_version: 1;
   generation: number;
+  fontGeneration: number;
+  caretLayout?: NativeTextCaretLayout;
   width: number;
   height: number;
   slots: number;
@@ -41,6 +44,7 @@ export interface NativePreviewFrame {
 export type NativePreviewReply =
   | NativePreviewReady
   | NativePreviewFrame
+  | { type: "font_generation"; generation: number }
   | { type: "released"; sequence: number }
   | { type: "stopped" };
 type Reply = NativePreviewReply;
@@ -157,6 +161,8 @@ export class NativePreviewClient {
       value.type !== "ready" ||
       value.schema_version !== 1 ||
       value.generation !== generation ||
+      !Number.isSafeInteger(value.fontGeneration) ||
+      value.fontGeneration < 0 ||
       ![value.width, value.height].every((v) => Number.isSafeInteger(v) && v > 0 && v <= 16384) ||
       (this.#readback && value.width * value.height * 4 > MAX_PREVIEW_READBACK_BYTES) ||
       !Number.isSafeInteger(value.slots) ||
@@ -201,6 +207,20 @@ export class NativePreviewClient {
       } catch (error) {
         throw this.#fail(error);
       }
+    });
+  }
+
+  fontGeneration(): Promise<number> {
+    return this.#enqueue(async () => {
+      await this.ready;
+      const reply = await this.#exchange({ type: "font_generation" });
+      if (
+        reply.type !== "font_generation" ||
+        !Number.isSafeInteger(reply.generation) ||
+        reply.generation < 1
+      )
+        throw this.#fail(new Error("Invalid font generation"));
+      return reply.generation;
     });
   }
 
@@ -327,6 +347,7 @@ export class NativePreviewClient {
       | { type: "present"; sequence: number; generation: number; time?: number }
       | { type: "replace"; generation: number; project: string; request: string }
       | { type: "release"; sequence: number }
+      | { type: "font_generation" }
       | { type: "shutdown" },
   ): Promise<Reply> {
     if (this.#failure) return Promise.reject(this.#failure);

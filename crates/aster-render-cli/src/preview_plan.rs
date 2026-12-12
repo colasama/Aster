@@ -99,6 +99,8 @@ struct PreviewPlanSession {
 impl PreviewProducer for PreviewPlanSession {
     fn describe(&self) -> Result<PreviewDescription, Box<dyn std::error::Error>> {
         Ok(PreviewDescription {
+            font_generation: 0,
+            caret_layout: None,
             adapter: self.renderer.diagnostics.clone(),
             width: self.input.output_size.width,
             height: self.input.output_size.height,

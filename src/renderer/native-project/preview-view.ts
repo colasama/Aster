@@ -10,6 +10,7 @@ import {
 } from "../../core/rendering/gpu-memory-policy";
 import type {
   DesktopNativePreview,
+  NativePreviewDescriptor,
   NativePreviewSnapshot,
 } from "../../core/rendering/native-preview-protocol";
 import { previewFrameCache } from "../../core/rendering/preview-frame-cache";
@@ -26,6 +27,7 @@ import { previewProjectClosure } from "./preview-project";
 export interface NativeViewOptions {
   visualization: string;
   selectedLayerId?: string;
+  editingLayerId?: string;
   memoryBudgetMb: number;
   playing: boolean;
   gesture?: PreviewGesture;
@@ -38,6 +40,8 @@ interface Work {
 /** Serial native evaluation with one replaceable foreground request and cancellable idle work. */
 export class NativePreviewView {
   #id?: string;
+  #ready?: NativePreviewDescriptor;
+  #checkingFonts = false;
   #project?: Project;
   #key?: string;
   #latest?: Work;
@@ -62,6 +66,7 @@ export class NativePreviewView {
     readonly api: DesktopNativePreview,
     readonly presented: (metrics: RendererMetrics, diagnostics: GpuDiagnostics) => void,
     readonly failed: (error: unknown) => void,
+    readonly caretChanged: (layout: NativePreviewDescriptor["caretLayout"]) => void,
   ) {
     this.diagnostics.gpuMemory = canvas.memory;
   }
@@ -81,13 +86,48 @@ export class NativePreviewView {
     api: DesktopNativePreview,
     presented: (metrics: RendererMetrics, diagnostics: GpuDiagnostics) => void,
     failed: (error: unknown) => void,
+    caretChanged: (layout: NativePreviewDescriptor["caretLayout"]) => void,
   ) {
     return new NativePreviewView(
       await NativePreviewCanvas.create(canvas, api),
       api,
       presented,
       failed,
+      caretChanged,
     );
+  }
+
+  /** Check only the resident index generation. Re-admit the project on the next foreground frame. */
+  async refreshFonts(): Promise<boolean> {
+    const ready = this.#ready;
+    const id = this.#id;
+    if (
+      !ready?.fontGeneration ||
+      !id ||
+      this.#checkingFonts ||
+      this.#disposed ||
+      this.#exclusive ||
+      this.#capturing
+    )
+      return false;
+    this.#checkingFonts = true;
+    try {
+      const generation = await this.api.fontGeneration(id);
+      if (
+        this.#disposed ||
+        this.#ready !== ready ||
+        this.#id !== id ||
+        generation === ready.fontGeneration
+      )
+        return false;
+      this.#key = undefined;
+      this.#epoch++;
+      this.stopIdle();
+      previewFrameCache.clear();
+      return true;
+    } finally {
+      this.#checkingFonts = false;
+    }
   }
 
   queue(request: BeautyFrameRequest, options: NativeViewOptions): void {
@@ -141,6 +181,7 @@ export class NativePreviewView {
       request.target,
       request.antiAliasing,
       options.visualization,
+      options.editingLayerId,
       options.visualization === "beauty" ? undefined : options.selectedLayerId,
       options.memoryBudgetMb,
       getSceneGeneratorRegistryRevision(),
@@ -161,6 +202,7 @@ export class NativePreviewView {
       time: request.time,
       antiAliasing: request.antiAliasing,
       visualization: options.visualization,
+      editingLayerId: options.editingLayerId,
       selectedLayerId: options.visualization === "beauty" ? undefined : options.selectedLayerId,
       memoryBudgetMb: options.memoryBudgetMb,
       runtimeAssets: project.sources.flatMap((asset) =>
@@ -179,6 +221,9 @@ export class NativePreviewView {
       return;
     }
     this.canvas.bind(opened.id, opened.ready);
+    if (this.#ready?.fontGeneration && opened.ready.fontGeneration !== this.#ready.fontGeneration)
+      previewFrameCache.clear();
+    this.#ready = opened.ready;
     this.#key = key;
     this.#project = request.project;
     this.diagnostics = {
@@ -195,6 +240,7 @@ export class NativePreviewView {
     const started = performance.now();
     await this.#ensure(work);
     if (!current()) return;
+    if (display) this.caretChanged(this.#ready?.caretLayout);
     const plan = previewFramePlan(work.request),
       scope = `native:${plan.scope}`;
     const cacheable =

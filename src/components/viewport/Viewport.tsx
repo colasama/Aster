@@ -11,6 +11,7 @@ import {
 import { planCompositionCrop } from "../../core/project/composition-crop";
 import { activeComposition } from "../../core/project/project";
 import type { FrameRenderSessionOpenRequest } from "../../core/rendering/frame-session";
+import type { NativeTextCaretLayout } from "../../core/rendering/native-text-caret";
 import {
   BoundedRenderSessionController,
   ExclusiveRenderSessionGuard,
@@ -138,6 +139,7 @@ export function Viewport() {
   const [bufferView, setBufferView] = useState<BufferVisualization>("beauty");
   const contextMenu = useContextMenuTrigger();
   const [space, setSpace] = useState<"local" | "world">("local");
+  const [caretLayout, setCaretLayout] = useState<NativeTextCaretLayout>();
   const [textEditSession, setTextEditSession] = useState<ViewportTextEditSession>();
   const textEditRef = useRef<ViewportTextEditSession | undefined>(undefined);
   const textEditorRef = useRef<HTMLTextAreaElement>(null);
@@ -308,6 +310,9 @@ export function Viewport() {
             }
           },
           (error) => logger.error("viewport", "native_preview_failed", error),
+          (layout) => {
+            if (!cancelled) setCaretLayout(layout);
+          },
         );
         if (cancelled) {
           await native.dispose();
@@ -359,6 +364,33 @@ export function Viewport() {
       disposeRenderer(renderer);
     };
   }, [dispatch, publishDiagnostics, resize]);
+
+  useEffect(() => {
+    if (!rendererReady) return;
+    const native = nativePreviewRef.current;
+    if (!native) return;
+    let retired = false;
+    const refresh = () => {
+      if (document.hidden || renderSessionGuardRef.current.active) return;
+      void native
+        .refreshFonts()
+        .then((changed) => {
+          if (!retired && changed) setRendererRevision((revision) => revision + 1);
+        })
+        .catch((error) => {
+          if (!retired) logger.error("fonts", "native_font_refresh_failed", error);
+        });
+    };
+    const timer = window.setInterval(refresh, 1500);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      retired = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [rendererReady]);
 
   useEffect(() => {
     if (!rendererReady) return;
@@ -435,6 +467,7 @@ export function Viewport() {
             {
               visualization: bufferView,
               selectedLayerId: state.selection[0],
+              editingLayerId: textEditSession?.layerId,
               playing: state.playing,
               gesture: state.playing
                 ? undefined
@@ -1020,6 +1053,7 @@ export function Viewport() {
             ) : null}
             {!snapshot.showing && !viewerReadOnly && editingTextLayer && selectedTransform && (
               <ViewportTextEditor
+                caretLayout={caretLayout}
                 label={t("viewport.editText", { name: editingTextLayer.name })}
                 layer={editingTextLayer}
                 onCancel={cancelTextEditing}

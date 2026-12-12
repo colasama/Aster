@@ -1,9 +1,12 @@
-import { type CSSProperties, type KeyboardEvent, type Ref, useMemo } from "react";
-import { cssFontFamily } from "../../core/layers/text-style";
+import { type CSSProperties, type KeyboardEvent, type Ref, useRef, useState } from "react";
+import { cssFontFamily, resolveTextStyle } from "../../core/layers/text-style";
+import type { NativeTextCaretLayout } from "../../core/rendering/native-text-caret";
 import type { Layer } from "../../core/types";
-import { breakTextLines, resolveTextStyle } from "../../renderer/text/text-rasterizer";
+import { caretAt, nearestStop, selectionPath, viewportTextHit } from "./viewport-text-caret";
+import "./viewport-text-caret.css";
 
 interface ViewportTextEditorProps {
+  readonly caretLayout?: NativeTextCaretLayout;
   readonly label: string;
   readonly layer: Layer;
   readonly onCancel: () => void;
@@ -16,6 +19,7 @@ interface ViewportTextEditorProps {
 }
 
 export function ViewportTextEditor({
+  caretLayout,
   label,
   layer,
   onCancel,
@@ -26,43 +30,173 @@ export function ViewportTextEditor({
   value,
   zoom,
 }: ViewportTextEditorProps) {
-  const style = useMemo(
-    () => viewportTextEditorStyle(layer, value, zoom, transformMatrix),
-    [layer, transformMatrix, value, zoom],
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const [composing, setComposing] = useState(false);
+  const overlay = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ pointer: number; anchor: number } | undefined>(undefined);
+  const layout =
+    !composing &&
+    caretLayout?.layerId === layer.id &&
+    caretLayout.text === value &&
+    caretLayout.lines.length
+      ? caretLayout
+      : undefined;
+  const { fontSize, leading } = resolveTextStyle(layer);
+  const style = viewportTextEditorStyle(
+    layer,
+    layout?.lines.length ?? value.split(/\r?\n/).length,
+    zoom,
+    transformMatrix,
   );
+  const height = Math.max(1, Math.min(fontSize, leading > 0 ? leading : fontSize));
+  const caret =
+    layout && selection.start === selection.end ? caretAt(layout, selection.start) : undefined;
+  function readSelection(node: HTMLTextAreaElement) {
+    setSelection({ start: node.selectionStart, end: node.selectionEnd });
+  }
+  function select(node: HTMLTextAreaElement, anchor: number, offset: number) {
+    node.setSelectionRange(
+      Math.min(anchor, offset),
+      Math.max(anchor, offset),
+      anchor > offset ? "backward" : "forward",
+    );
+    readSelection(node);
+  }
+  function handleKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing || composing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      onCommit();
+    } else if (layout && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const node = event.currentTarget;
+      const backward = node.selectionDirection === "backward";
+      const focus = backward ? node.selectionStart : node.selectionEnd;
+      const anchor = backward ? node.selectionEnd : node.selectionStart;
+      const { row, x } = caretAt(layout, focus);
+      let offset: number;
+      switch (event.key) {
+        case "ArrowUp":
+          offset = row === 0 ? 0 : nearestStop(layout.lines[row - 1], x);
+          break;
+        case "ArrowDown":
+          offset =
+            row + 1 === layout.lines.length
+              ? node.value.length
+              : nearestStop(layout.lines[row + 1], x);
+          break;
+        case "Home":
+          offset = layout.lines[row].start;
+          break;
+        case "End":
+          offset = layout.lines[row].end;
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      select(node, event.shiftKey ? anchor : offset, offset);
+    }
+  }
+
   return (
-    <textarea
-      aria-label={label}
-      className="viewport-text-editor"
-      maxLength={20_000}
-      onBlur={onCommit}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={(event) => handleTextEditorKeyDown(event, onCommit, onCancel)}
-      onPointerDown={(event) => event.stopPropagation()}
-      ref={ref}
-      spellCheck="true"
-      style={style}
-      value={value}
-      wrap="soft"
-    />
+    <>
+      <textarea
+        aria-label={label}
+        className="viewport-text-editor"
+        data-native-caret={layout ? "" : undefined}
+        maxLength={20_000}
+        onBlur={onCommit}
+        onChange={(event) => {
+          readSelection(event.currentTarget);
+          onChange(event.currentTarget.value);
+        }}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={(event) => {
+          readSelection(event.currentTarget);
+          setComposing(false);
+        }}
+        onFocus={(event) => readSelection(event.currentTarget)}
+        onSelect={(event) => readSelection(event.currentTarget)}
+        onKeyDown={handleKey}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          if (!layout || !overlay.current || event.button !== 0 || event.pointerType !== "mouse")
+            return;
+          const node = event.currentTarget;
+          const hit = viewportTextHit(layout, overlay.current, event.clientX, event.clientY);
+          if (hit === undefined) return;
+          event.preventDefault();
+          node.focus({ preventScroll: true });
+          const current =
+            node.selectionDirection === "backward" ? node.selectionEnd : node.selectionStart;
+          const anchor = event.shiftKey ? current : hit;
+          drag.current = { pointer: event.pointerId, anchor };
+          node.setPointerCapture(event.pointerId);
+          select(node, anchor, hit);
+        }}
+        onPointerMove={(event) => {
+          if (drag.current?.pointer !== event.pointerId || !layout || !overlay.current) return;
+          const hit = viewportTextHit(layout, overlay.current, event.clientX, event.clientY);
+          if (hit !== undefined) select(event.currentTarget, drag.current.anchor, hit);
+        }}
+        onLostPointerCapture={() => {
+          drag.current = undefined;
+        }}
+        ref={ref}
+        spellCheck="true"
+        style={{ ...style, caretColor: layout ? "transparent" : "#ffffff" }}
+        value={value}
+        wrap="soft"
+      />
+      {layout && (
+        <svg
+          ref={overlay}
+          className="viewport-text-selection"
+          aria-hidden="true"
+          viewBox={`0 0 ${layer.size[0]} ${layer.size[1]}`}
+          width={layer.size[0] * zoom}
+          height={layer.size[1] * zoom}
+          style={{ transform: transformMatrix }}
+        >
+          {caret ? (
+            <line
+              key={selection.start}
+              x1={caret.x}
+              x2={caret.x}
+              y1={caret.y - height / 2}
+              y2={caret.y + height / 2}
+              vectorEffect="non-scaling-stroke"
+              stroke="white"
+              strokeWidth={1.25}
+            />
+          ) : (
+            <path
+              fill="#7097e466"
+              d={selectionPath(layout, selection.start, selection.end, height)}
+            />
+          )}
+        </svg>
+      )}
+    </>
   );
 }
 
-export function viewportTextEditorStyle(
+function viewportTextEditorStyle(
   layer: Layer,
-  value: string,
+  lineCount: number,
   zoom: number,
   transformMatrix: string,
 ): CSSProperties {
   const style = resolveTextStyle(layer);
-  const lineCount = measureVisualLineCount(layer, value, style);
   const contentHeight = lineCount * style.leading;
   const overflowOffset = Math.min(0, (layer.size[1] - contentHeight) / 2) * zoom;
-  const verticalInset = Math.max(0, (layer.size[1] - lineCount * style.leading) / 2) * zoom;
+  const verticalInset = Math.max(0, (layer.size[1] - contentHeight) / 2) * zoom;
   const horizontalInset = layer.size[0] * 0.03 * zoom;
   return {
     WebkitTextFillColor: "transparent",
-    caretColor: "#ffffff",
     color: "transparent",
     fontFamily: cssFontFamily(style.fontFamily),
     fontSize: `${style.fontSize * zoom}px`,
@@ -83,47 +217,4 @@ export function viewportTextEditorStyle(
     transformOrigin: "0 0",
     width: `${layer.size[0] * zoom}px`,
   };
-}
-
-function handleTextEditorKeyDown(
-  event: KeyboardEvent<HTMLTextAreaElement>,
-  commit: () => void,
-  cancel: () => void,
-): void {
-  if (event.nativeEvent.isComposing) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    cancel();
-  } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    commit();
-  }
-}
-
-let measurementCanvas: HTMLCanvasElement | undefined;
-
-function measureVisualLineCount(
-  layer: Layer,
-  value: string,
-  style: ReturnType<typeof resolveTextStyle>,
-): number {
-  try {
-    measurementCanvas ??= document.createElement("canvas");
-    const context = measurementCanvas.getContext("2d");
-    if (context) {
-      context.font = `${style.fontStyle ?? "normal"} ${style.fontWeight} ${style.fontSize}px ${cssFontFamily(style.fontFamily)}`;
-      return Math.max(
-        1,
-        breakTextLines(
-          value,
-          layer.size[0] * 0.94,
-          (text) => context.measureText(text).width,
-          style.tracking,
-        ).length,
-      );
-    }
-  } catch {
-    // DOM-only test environments may not provide a canvas context.
-  }
-  return Math.max(1, value.split(/\r?\n/).length);
 }

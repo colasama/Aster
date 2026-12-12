@@ -7,6 +7,7 @@ import type {
   NativePreviewDescriptor,
   NativePreviewSnapshot,
 } from "../src/core/rendering/native-preview-protocol.js";
+import { invalidateFontInventory } from "./font-access.js";
 import { NativePreviewBroker } from "./native-preview-broker.js";
 import { NativePreviewClient } from "./native-preview-client.js";
 import type { ResolvePreviewPlugins } from "./native-preview-plugins.js";
@@ -97,6 +98,9 @@ export class NativePreviewHost {
           request as number,
         );
       },
+    );
+    ipcMain.handle("aster:native-preview-font-generation", (event, id: unknown) =>
+      this.#owned(event, id).fontGeneration(),
     );
     ipcMain.handle("aster:native-preview-close", async (event, id: unknown) => {
       this.#owned(event, id);
@@ -231,6 +235,8 @@ class PreviewHostSession {
         ready.source.scope !== address.scope ||
         ready.source.revision !== snapshot.projectRevision ||
         ready.source.composition_id !== snapshot.compositionId ||
+        (ready.caretLayout !== undefined &&
+          ready.caretLayout.layerId !== snapshot.editingLayerId) ||
         ready.width !== snapshot.width ||
         ready.height !== snapshot.height
       )
@@ -240,6 +246,15 @@ class PreviewHostSession {
       if (previous) await Promise.all([unlink(previous.project), unlink(previous.request)]);
       return { ...ready, source: ready.source };
     });
+  }
+
+  async fontGeneration(): Promise<number> {
+    const client = this.#client;
+    if (this.#closed || !client) throw new Error("Preview is not ready");
+    // A read-only command can run between present and release without changing a GPU lease.
+    const generation = await client.fontGeneration();
+    if (generation !== client.current.fontGeneration) invalidateFontInventory();
+    return generation;
   }
 
   present(frame: WebFrameMain, id: string, time: number, request: number) {

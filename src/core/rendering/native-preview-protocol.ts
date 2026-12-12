@@ -1,4 +1,5 @@
 import type { AntiAliasingMode } from "./anti-aliasing.js";
+import type { NativeTextCaretLayout } from "./native-text-caret.js";
 import type { RenderSnapshotIdentity } from "./render-snapshot.js";
 
 export interface NativePreviewSnapshot extends RenderSnapshotIdentity {
@@ -10,12 +11,15 @@ export interface NativePreviewSnapshot extends RenderSnapshotIdentity {
   antiAliasing: AntiAliasingMode;
   visualization: string;
   selectedLayerId?: string;
+  editingLayerId?: string;
   memoryBudgetMb: number;
   runtimeAssets?: Array<{ relativePath: string; url: string }>;
 }
 
 export interface NativePreviewDescriptor {
   generation: number;
+  fontGeneration: number;
+  caretLayout?: NativeTextCaretLayout;
   width: number;
   height: number;
   source: {
@@ -38,6 +42,7 @@ export interface DesktopNativePreview {
     time: number,
     request: number,
   ): Promise<{ sequence: number; render_and_share_ms: number }>;
+  fontGeneration(id: string): Promise<number>;
   close(id: string): Promise<void>;
 }
 

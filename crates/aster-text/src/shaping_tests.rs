@@ -250,3 +250,44 @@ fn bidi_reorders_face_runs_while_preserving_utf16_clusters_and_numeric_order()
     );
     Ok(())
 }
+
+#[test]
+fn caret_spans_preserve_utf16_wrap_gaps_combining_marks_and_rtl_advances()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fonts = [ShapingFixture::font(
+        "Caret",
+        &[
+            (32, 1),
+            (65, 2),
+            (66, 3),
+            (0x301, 7),
+            (0x627, 2),
+            (0x628, 3),
+            (0x1f600, 6),
+        ],
+    )?];
+    let request = ShapingFixture::request("😀A\u{301}  AB\r\n\nاب");
+    let layout = TextLayout::new(Default::default())?.evaluate(&request, &fonts)?;
+    assert_eq!(
+        layout
+            .lines
+            .iter()
+            .map(|l| l.source_start)
+            .collect::<Vec<_>>(),
+        [0, 6, 9, 10]
+    );
+    let first = layout.lines[0].caret_spans(TextDirection::LeftToRight);
+    assert_eq!(
+        first.iter().map(|&(a, b, _, _)| (a, b)).collect::<Vec<_>>(),
+        [(0, 2), (2, 4)]
+    );
+    assert!(
+        layout.lines[2]
+            .caret_spans(TextDirection::LeftToRight)
+            .is_empty()
+    );
+    let rtl = layout.lines[3].caret_spans(TextDirection::LeftToRight);
+    assert_eq!(rtl.len(), 2);
+    assert!(rtl[0].2 > rtl[0].3 && rtl[0].3 == rtl[1].2 && rtl[1].2 > rtl[1].3);
+    Ok(())
+}

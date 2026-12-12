@@ -42,6 +42,10 @@ export function parsePreviewSnapshot(value: unknown): NativePreviewSnapshot {
     !Number.isSafeInteger(input.memoryBudgetMb) ||
     input.memoryBudgetMb < 64 ||
     input.memoryBudgetMb > 32768 ||
+    (input.editingLayerId !== undefined &&
+      (typeof input.editingLayerId !== "string" ||
+        !input.editingLayerId ||
+        input.editingLayerId.length > 4096)) ||
     (input.selectedLayerId !== undefined &&
       (typeof input.selectedLayerId !== "string" || input.selectedLayerId.length > 4096))
   )
@@ -201,6 +205,7 @@ export async function preparePreviewSnapshot(options: {
         selectedLayerId: snapshot.selectedLayerId ?? null,
         shadowMapSize: 1024,
       },
+      editingLayerId: snapshot.editingLayerId,
       plugins: plugins.plugins,
       unavailableGenerators: plugins.unavailableGenerators,
     }),
