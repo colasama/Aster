@@ -222,50 +222,55 @@ class PreviewHostSession {
         resolvePlugins: this.options.resolvePlugins,
         save: this.options.save,
       });
-      this.#mediaCache = address.mediaCache;
-      if (this.#closed) throw new Error("Preview closed during snapshot preparation");
-      if (this.#broker) await this.#broker.replace(address.project, address.request);
-      else {
-        this.#client = new NativePreviewClient({
-          executable: this.options.binary,
-          args: [
-            "preview-project",
-            "--project",
-            address.project,
-            "--request",
-            address.request,
-            "--ffmpeg",
-            this.options.ffmpeg,
-            "--ffprobe",
-            this.options.ffprobe,
-            ...(this.options.compiler ? ["--dxcompiler", this.options.compiler] : []),
-            "--gpu-budget-bytes",
-            String(snapshot.memoryBudgetMb * 1048576),
-          ],
-        });
-        this.#broker = new NativePreviewBroker(this.#client);
-        await this.#client.ready;
+      try {
+        if (this.#closed) throw new Error("Preview closed during snapshot preparation");
+        if (this.#broker) await this.#broker.replace(address.project, address.request);
+        else {
+          this.#client = new NativePreviewClient({
+            executable: this.options.binary,
+            args: [
+              "preview-project",
+              "--project",
+              address.project,
+              "--request",
+              address.request,
+              "--ffmpeg",
+              this.options.ffmpeg,
+              "--ffprobe",
+              this.options.ffprobe,
+              ...(this.options.compiler ? ["--dxcompiler", this.options.compiler] : []),
+              "--gpu-budget-bytes",
+              String(snapshot.memoryBudgetMb * 1048576),
+            ],
+          });
+          this.#broker = new NativePreviewBroker(this.#client);
+          await this.#client.ready;
+        }
+        const ready = this.#client?.current;
+        const hash = createHash("sha256")
+          .update(await readFile(address.project))
+          .digest("hex");
+        if (
+          ready?.source.kind !== "project" ||
+          ready.source.authored_sha256 !== hash ||
+          ready.source.scope !== address.scope ||
+          ready.source.revision !== snapshot.projectRevision ||
+          ready.source.composition_id !== snapshot.compositionId ||
+          (ready.caretLayout !== undefined &&
+            ready.caretLayout.layerId !== snapshot.editingLayerId) ||
+          ready.width !== snapshot.width ||
+          ready.height !== snapshot.height
+        )
+          throw new Error("Native preview admitted a different snapshot");
+        this.#mediaCache = address.mediaCache;
+        const previous = this.#address;
+        this.#address = address;
+        if (previous) await Promise.all([unlink(previous.project), unlink(previous.request)]);
+        return { ...ready, source: ready.source };
+      } finally {
+        if (this.#address !== address)
+          await Promise.allSettled([unlink(address.project), unlink(address.request)]);
       }
-      const ready = this.#client?.current;
-      const hash = createHash("sha256")
-        .update(await readFile(address.project))
-        .digest("hex");
-      if (
-        ready?.source.kind !== "project" ||
-        ready.source.authored_sha256 !== hash ||
-        ready.source.scope !== address.scope ||
-        ready.source.revision !== snapshot.projectRevision ||
-        ready.source.composition_id !== snapshot.compositionId ||
-        (ready.caretLayout !== undefined &&
-          ready.caretLayout.layerId !== snapshot.editingLayerId) ||
-        ready.width !== snapshot.width ||
-        ready.height !== snapshot.height
-      )
-        throw new Error("Native preview admitted a different snapshot");
-      const previous = this.#address;
-      this.#address = address;
-      if (previous) await Promise.all([unlink(previous.project), unlink(previous.request)]);
-      return { ...ready, source: ready.source };
     });
   }
 

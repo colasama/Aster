@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CURRENT_PROJECT_SCHEMA_VERSION } from "../src/core/project/project-schema.js";
 import { antiAliasingScale, isAntiAliasingMode } from "../src/core/rendering/anti-aliasing.js";
@@ -115,6 +115,7 @@ export async function preparePreviewSnapshot(options: {
   if (mediaCache?.key === key) {
     // Asset payload identities are immutable within this private session. Editing geometry or time
     // reuses the admitted copies without repeatedly decoding and persisting every media payload.
+    mediaCache = { ...mediaCache };
     persisted = document;
     if (mediaCache.imports === undefined) delete persisted.mediaImports;
     else persisted.mediaImports = structuredClone(mediaCache.imports);
@@ -167,7 +168,6 @@ export async function preparePreviewSnapshot(options: {
   mediaCache.checkedPlugins = checkedPlugins;
   const project = join(directory, `preview-${index}.json`),
     request = join(directory, `request-${index}.json`);
-  await writeFile(project, JSON.stringify(persisted), { flag: "wx" });
   if (
     !persisted.compositions?.some(
       (composition: { id: string }) => composition.id === snapshot.compositionId,
@@ -175,41 +175,47 @@ export async function preparePreviewSnapshot(options: {
   )
     throw new Error("Preview composition is absent");
   const scale = antiAliasingScale(snapshot.antiAliasing);
-  await writeFile(
-    request,
-    JSON.stringify({
-      frame: {
-        snapshotScope: scope,
-        projectRevision: snapshot.projectRevision,
-        compositionId: snapshot.compositionId,
-        time: snapshot.time,
-        target: { width: snapshot.width, height: snapshot.height },
-        renderTarget: { width: snapshot.width * scale, height: snapshot.height * scale },
-        antiAliasing: snapshot.antiAliasing,
-        shadowsEnabled: true,
-      },
-      settings: {
-        resources: {
-          visualization: snapshot.visualization,
-          locale: "en-US",
-          layouts: {},
-          surface: {
-            revision: index,
-            maxTextureDimension: 16384,
-            memoryBudgetMb: snapshot.memoryBudgetMb,
-            renderScale: scale,
-          },
-          maximumRasterDimension: 8192,
-          maximumRasterPixels: 67108864,
+  await writeFile(project, JSON.stringify(persisted), { flag: "wx" });
+  try {
+    await writeFile(
+      request,
+      JSON.stringify({
+        frame: {
+          snapshotScope: scope,
+          projectRevision: snapshot.projectRevision,
+          compositionId: snapshot.compositionId,
+          time: snapshot.time,
+          target: { width: snapshot.width, height: snapshot.height },
+          renderTarget: { width: snapshot.width * scale, height: snapshot.height * scale },
+          antiAliasing: snapshot.antiAliasing,
+          shadowsEnabled: true,
         },
-        selectedLayerId: snapshot.selectedLayerId ?? null,
-        shadowMapSize: 1024,
-      },
-      editingLayerId: snapshot.editingLayerId,
-      plugins: plugins.plugins,
-      unavailableGenerators: plugins.unavailableGenerators,
-    }),
-    { flag: "wx" },
-  );
+        settings: {
+          resources: {
+            visualization: snapshot.visualization,
+            locale: "en-US",
+            layouts: {},
+            surface: {
+              revision: index,
+              maxTextureDimension: 16384,
+              memoryBudgetMb: snapshot.memoryBudgetMb,
+              renderScale: scale,
+            },
+            maximumRasterDimension: 8192,
+            maximumRasterPixels: 67108864,
+          },
+          selectedLayerId: snapshot.selectedLayerId ?? null,
+          shadowMapSize: 1024,
+        },
+        editingLayerId: snapshot.editingLayerId,
+        plugins: plugins.plugins,
+        unavailableGenerators: plugins.unavailableGenerators,
+      }),
+      { flag: "wx" },
+    );
+  } catch (error) {
+    await unlink(project);
+    throw error;
+  }
   return { project, request, mediaCache, scope };
 }

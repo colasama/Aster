@@ -219,11 +219,11 @@ export class NativePreviewClient {
         )
       )
         throw new Error("Invalid preview replacement");
+      const reply = await this.#exchange({ type: "replace", generation, project, request });
+      if (reply.type === "resync" && reply.generation === this.current.generation)
+        throw new Error(reply.reason);
       try {
-        return this.#acceptReady(
-          await this.#exchange({ type: "replace", generation, project, request }),
-          generation,
-        );
+        return this.#acceptReady(reply, generation);
       } catch (error) {
         throw this.#fail(error);
       }
