@@ -1,6 +1,6 @@
 import { buildAiContext } from "../core/editing/ai-context";
 import type { Operation } from "../core/editing/operations";
-import { prepareProjectFonts } from "../core/media/project-font-runtime";
+
 import { activeComposition } from "../core/project/project";
 import {
   copyRenderSnapshotIdentity,
@@ -34,10 +34,10 @@ import {
   getCommandDescriptors,
   searchCommandDescriptors,
 } from "./command-registry";
-import type { ContactSheetRequest } from "./contact-sheet";
+import type { ContactSheetRequest } from "./contact-sheet-spec";
 import { EditExecutions } from "./edit-executions";
 import { EDIT_LIMITS, EditError, encodedBytes, limitExceeded } from "./edit-limits";
-import { type EditTaskRunner, runEditTask } from "./edit-task";
+import type { EditTaskRunner } from "./edit-task";
 import { type PreviewOptions, parsePreviewOptions } from "./preview-options";
 import type { AgentContactSheet, AgentRenderedPreviewFrame } from "./render-preview";
 import { RequestReceipts } from "./request-receipts";
@@ -82,6 +82,7 @@ export interface AgentApplicationContext {
   accessMode: AgentAccessMode;
   primaryModelSupportsImages: boolean;
   runEditTask?: EditTaskRunner;
+  validateFonts?: (project: Project) => Promise<void>;
   /** Script modules exposed to aster.require(); owned by the embedding adapter. */
   scriptModules?: () => Record<string, string>;
   renderPreview?: (
@@ -428,8 +429,7 @@ export class AsterAgentApplicationService {
     const controller = new AbortController();
     this.#activeControllers.set(controller, workspace.id);
     try {
-      const runner =
-        this.#context.runEditTask ?? (typeof Worker !== "undefined" ? runEditTask : undefined);
+      const runner = this.#context.runEditTask;
       const batch = runner
         ? await runner(
             {
@@ -477,7 +477,8 @@ export class AsterAgentApplicationService {
       throw new Error("workspaceRevision requires workspaceId");
     const address = input.workspaceId === undefined ? this.#beginWorkspace(input) : input;
     const workspace = this.#mutableWorkspace(address);
-    const runner = this.#context.runEditTask ?? runEditTask;
+    const runner = this.#context.runEditTask;
+    if (!runner) throw new Error("Script execution requires an isolated worker");
     const code = input.code;
     const started = this.#executions.start(
       workspace.id,
@@ -533,7 +534,7 @@ export class AsterAgentApplicationService {
     };
     this.#assertWorkspaceBudget(candidate);
     if (batch.operations.some((operation) => operation.type === "addProjectFont"))
-      await prepareProjectFonts(candidate.project);
+      await this.#context.validateFonts?.(candidate.project);
     signal?.throwIfAborted();
     if (this.#aborted || this.#workspaces.get(workspace.id) !== workspace)
       throw new EditError("workspace_changed", "Workspace changed during execution");

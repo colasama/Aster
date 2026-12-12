@@ -1,42 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import * as projectFiles from "../core/project/project-file";
-import { createInitialState, editorReducer } from "../state/editor-store";
+import { ProjectSession } from "../core/session/project-session";
+import { desktopAutomation } from "../desktop/automation-context";
+import * as projectFiles from "../desktop/project-file";
+import { createInitialState } from "../state/editor-store";
 import { AutomationApplicationService } from "./automation-service";
 
 function fixture() {
-  let state = createInitialState();
-  const service = new AutomationApplicationService({
-    read: () => state,
-    commit: (operations, summary, expectedRevision) => {
-      expect(state.projectRevision).toBe(expectedRevision);
-      state = editorReducer(state, {
-        type: "operation",
-        operations,
-        metadata: { source: "ai", summary },
-      });
-    },
-    markSaved: (projectId, revision) => {
-      state = editorReducer(state, { type: "markSaved", projectId, revision });
-    },
-    loadProject: (project) => {
-      state = editorReducer(state, { type: "loadProject", project, markSaved: true });
-    },
-  });
+  const initial = createInitialState();
+  const session = new ProjectSession(initial.project);
+  const service = new AutomationApplicationService(desktopAutomation(session, () => initial));
   const call = (name: string, args: Record<string, unknown> = {}) =>
     service.execute({ name, arguments: args, clientId: "test", requestId: "test" });
   const changeLive = () => {
-    state = editorReducer(state, {
+    session.dispatch({
       type: "operation",
       operations: [
         {
           type: "renameLayer",
-          layerId: state.project.compositions[0].layers[0].id,
+          layerId: session.state.project.compositions[0].layers[0].id,
           name: "User edit",
         },
       ],
     });
   };
-  return { call, service, state: () => state, changeLive };
+  return { call, service, session, state: () => session.state, changeLive };
 }
 
 describe("external editor transactions", () => {
@@ -55,7 +42,7 @@ describe("external editor transactions", () => {
       await expect(
         f.call("open_project", { path: "/next", baseRevision: 0 }),
       ).resolves.toMatchObject({ projectId: next.id });
-      expect(f.state().savedProjectRevision).toBe(0);
+      expect(f.state().savedProjectRevision).toBe(1);
       expect(f.state().history.past).toHaveLength(0);
       await expect(
         f.call("commit_workspace", work as Record<string, unknown>),
@@ -66,12 +53,12 @@ describe("external editor transactions", () => {
         commit?.loaded(createInitialState().project);
         return { project: next, name: "next" };
       });
-      await expect(f.call("open_project", { path: "/next", baseRevision: 0 })).rejects.toThrow(
+      await expect(f.call("open_project", { path: "/next", baseRevision: 1 })).rejects.toThrow(
         "Stale",
       );
       expect(f.state().project.compositions[0].layers[0].name).toBe("User edit");
       load.mockClear();
-      await expect(f.call("open_project", { path: "/next", baseRevision: 1 })).rejects.toThrow(
+      await expect(f.call("open_project", { path: "/next", baseRevision: 2 })).rejects.toThrow(
         "Save unsaved",
       );
       expect(load).not.toHaveBeenCalled();
@@ -100,12 +87,13 @@ describe("external editor transactions", () => {
     const result = await f.call("commit_workspace", commit);
     expect(await f.call("commit_workspace", commit)).toEqual(result);
     expect(f.state().history.past).toHaveLength(1);
-    const undone = editorReducer(f.state(), { type: "undo" }).project;
+    f.session.dispatch({ type: "undo" });
+    const undone = f.state().project;
     expect({ ...undone, commandLog: before.commandLog, updatedAt: before.updatedAt }).toEqual(
       before,
     );
-    expect(await f.call("begin_edit_workspace", { baseRevision: 1 })).toMatchObject({
-      baseRevision: 1,
+    expect(await f.call("begin_edit_workspace", { baseRevision: 2 })).toMatchObject({
+      baseRevision: 2,
       workspaceRevision: 0,
     });
   });

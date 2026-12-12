@@ -4,13 +4,17 @@ import { projectFontMetadata } from "../core/project/project-fonts";
 import type { Project } from "../core/types";
 import { installedFontNames, listSystemFonts } from "../desktop/fonts";
 
-export async function listFonts(project: Project, input: Record<string, unknown>) {
+export async function listFonts(
+  project: Project,
+  input: Record<string, unknown>,
+  inventory = listSystemFonts,
+) {
   const source = input.source ?? "all";
   const query = String(input.query ?? "").toLowerCase();
   const system =
     source === "project"
       ? []
-      : (await listSystemFonts()).map((font) => ({ ...font, source: "system" as const }));
+      : (await inventory()).map((font) => ({ ...font, source: "system" as const }));
   const embedded =
     source === "system"
       ? []
@@ -36,13 +40,13 @@ export async function listFonts(project: Project, input: Record<string, unknown>
   };
 }
 
-export async function checkFonts(project: Project, families: string[]) {
+export async function checkFonts(project: Project, families: string[], names = installedFontNames) {
   let installed: Set<string> | undefined;
   let limitation: string | undefined;
   try {
-    installed = await installedFontNames();
+    installed = await names();
   } catch (error) {
-    if (window.asterDesktop) throw error;
+    if (typeof window === "undefined" || window.asterDesktop) throw error;
     limitation = "System inventory is unavailable; fallback-metrics results are heuristic.";
   }
   const fonts = families.map((family) => {

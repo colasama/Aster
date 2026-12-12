@@ -1,41 +1,24 @@
-import { sharedAudioDecodeCache } from "../core/audio/audio-decode-cache";
 import { analyzeBeats, type BeatAnalysis } from "../core/audio/beat-analysis";
 import { applyOperations, type Operation } from "../core/editing/operations";
-import { prepareProjectFonts } from "../core/media/project-font-runtime";
 import { activeComposition } from "../core/project/project";
-import {
-  currentProjectPath,
-  loadProjectFromPath,
-  saveProjectDocument,
-  validateProjectDocument,
-} from "../core/project/project-file";
+import { validateProjectDocument } from "../core/project/project-file";
 import { type ProjectFont, projectFontMetadata } from "../core/project/project-fonts";
 import type { RenderQueueViewItem, RenderQueueViewState } from "../core/rendering/render-queue";
-import { createId, type Project } from "../core/types";
-import { desktopRenderQueue } from "../desktop/api";
-import { sourceSession } from "../desktop/source-session";
+import { isProjectDirty } from "../core/session/project-state";
+import { createId } from "../core/types";
 import {
-  createRenderQueueJobAsync,
   defaultRenderOutputOptions,
   type RenderQueueOutputKind,
   type RenderQueueOutputOptions,
   type RenderQueueRange,
-} from "../render-queue/render-job-builder";
-import { type EditorState, isProjectDirty } from "../state/editor-store";
+} from "../render-queue/frozen-job";
 import { AsterAgentApplicationService } from "./application-service";
-import { importAutomationAsset, relinkAutomationSource } from "./automation-import";
+import type { AutomationContext } from "./automation-context";
+
 import { type AutomationRequest, MAX_RENDER_WAIT_MS } from "./automation-protocol";
 import { beatSummary, mapAnalysisToLayer, markersFromAnalysis } from "./beat-markers";
-import { type ContactSheetRequest, composeContactSheet, formatSheetTime } from "./contact-sheet";
+
 import { EDIT_LIMITS, EditError, encodedBytes, limitExceeded } from "./edit-limits";
-import { checkFonts, listFonts } from "./font-tools";
-import { parsePreviewOptions } from "./preview-options";
-import { compareReferenceFrames, type ReferenceFrame } from "./reference-comparison";
-import {
-  type AgentRenderedPreviewFrame,
-  renderAgentContactSheet,
-  renderAgentPreview,
-} from "./render-preview";
 import { RequestReceipts } from "./request-receipts";
 
 export class AutomationApplicationService {
@@ -49,14 +32,19 @@ export class AutomationApplicationService {
   >();
   /** Script modules outlive workspaces, commits and imports; reset/disconnect clears them. */
   readonly #modules = new Map<string, Map<string, string>>();
-  constructor(
-    readonly context: {
-      read: () => EditorState;
-      commit: (operations: Operation[], summary: string, expectedRevision: number) => void;
-      markSaved: (projectId: string, revision: number) => void;
-      loadProject: (project: Project) => void;
-    },
-  ) {}
+  constructor(readonly context: AutomationContext) {}
+  #read() {
+    return { ...this.context.view(), ...this.context.session.state };
+  }
+
+  #commitOperations(operations: Operation[], summary: string, baseRevision: number) {
+    this.context.session.commit({
+      requestId: crypto.randomUUID(),
+      baseRevision,
+      operations,
+      metadata: { source: "ai", summary },
+    });
+  }
 
   interrupt(clientId: string) {
     const receipts = this.#receipts.get(clientId);
@@ -84,7 +72,7 @@ export class AutomationApplicationService {
   }
 
   #createSession(clientId: string) {
-    const state = this.context.read();
+    const state = this.#read();
     if (this.#sessions.size >= 8) throw new Error("Too many external editing sessions");
     const session = {
       projectId: state.project.id,
@@ -96,8 +84,10 @@ export class AutomationApplicationService {
         currentTime: state.currentTime,
         accessMode: "agent",
         primaryModelSupportsImages: true,
-        renderPreview: renderAgentPreview,
-        renderContactSheet: renderAgentContactSheet,
+        renderPreview: this.context.renderPreview,
+        runEditTask: this.context.runEditTask,
+        validateFonts: this.context.validateFonts,
+        renderContactSheet: this.context.renderContactSheet,
         scriptModules: () => Object.fromEntries(this.#modules.get(clientId) ?? []),
       }),
     };
@@ -107,7 +97,7 @@ export class AutomationApplicationService {
 
   async execute(request: AutomationRequest): Promise<unknown> {
     const existing = this.#sessions.get(request.clientId);
-    const projectId = this.context.read().project.id;
+    const projectId = this.#read().project.id;
     if (
       (existing && existing.projectId !== projectId) ||
       (this.#receipts.has(request.clientId) &&
@@ -142,11 +132,11 @@ export class AutomationApplicationService {
 
   async #execute(request: AutomationRequest): Promise<unknown> {
     const { name, arguments: input, clientId } = request;
-    const state = this.context.read();
+    const state = this.#read();
     if (name === "reset_session") this.cancel(clientId);
     if (name === "put_script_module") return this.#putModule(clientId, input);
-    if (name === "compose_contact_sheet") return composeReferenceSheet(input);
-    if (name === "current_project_path") return { path: currentProjectPath() };
+
+    if (name === "current_project_path") return { path: this.context.path() };
     if (name === "list_script_modules") return this.#listModules(clientId);
     let session = this.#sessions.get(clientId);
     if (session && session.projectId !== state.project.id) {
@@ -225,11 +215,11 @@ export class AutomationApplicationService {
     }
     if (name === "import_asset") {
       this.#assertRevision(input.baseRevision, session.projectId, signal);
-      const imported = await importAutomationAsset(state.project, input, signal);
+      const imported = await this.context.importAsset(state.project, input, signal);
       try {
         this.#assertRevision(input.baseRevision, session.projectId, signal);
         validateProjectDocument(applyOperations(state.project, imported.operations));
-        this.context.commit(
+        this.#commitOperations(
           imported.operations,
           "Import asset through external automation",
           state.projectRevision,
@@ -240,7 +230,7 @@ export class AutomationApplicationService {
       }
       this.cancel(clientId, false, true);
       return {
-        projectRevision: this.context.read().projectRevision,
+        projectRevision: this.#read().projectRevision,
         layerIds: imported.layerIds,
         warnings: imported.warnings,
       };
@@ -248,12 +238,12 @@ export class AutomationApplicationService {
     if (name === "analyze_beats") return this.#analyzeBeats(session, clientId, input, signal);
     if (name === "relink_source") {
       this.#assertRevision(input.baseRevision, session.projectId, signal);
-      const relinked = await relinkAutomationSource(state.project, input, signal);
+      const relinked = await this.context.relinkSource(state.project, input, signal);
       try {
         this.#assertRevision(input.baseRevision, session.projectId, signal);
         if (relinked.operations.length > 0) {
           validateProjectDocument(applyOperations(state.project, relinked.operations));
-          this.context.commit(
+          this.#commitOperations(
             relinked.operations,
             "Relink footage through external automation",
             state.projectRevision,
@@ -265,7 +255,7 @@ export class AutomationApplicationService {
       }
       this.cancel(clientId, false, true);
       return {
-        projectRevision: this.context.read().projectRevision,
+        projectRevision: this.#read().projectRevision,
         previousSourceId: input.sourceId,
         sourceId: relinked.sourceId,
         retargetedLayers: relinked.retargetedLayers,
@@ -275,45 +265,49 @@ export class AutomationApplicationService {
     if (name === "open_project") {
       const assertCurrent = () => {
         this.#assertRevision(input.baseRevision, session.projectId, signal);
-        if (sourceSession.hasDraft() || isProjectDirty(this.context.read()))
+        if (this.context.hasDraft() || isProjectDirty(this.#read()))
           throw new Error("Save unsaved project edits before opening another project");
-        if (this.context.read().project !== state.project)
+        if (this.#read().project !== state.project)
           throw new Error("The live document changed while opening the project");
       };
       assertCurrent();
-      const { project } = await loadProjectFromPath(input.path as string, {
+      const { project } = await this.context.load(input.path as string, {
         assertCurrent,
         loaded: (project) => {
-          this.context.loadProject(project);
+          this.context.session.dispatch({ type: "loadProject", project, markSaved: true });
           this.close();
         },
       });
       return {
         projectId: project.id,
         projectName: project.name,
-        projectRevision: 0,
+        projectRevision: this.#read().projectRevision,
         path: input.path,
       };
     }
     if (name === "save_project") {
       this.#assertRevision(input.baseRevision, session.projectId, signal);
-      if (sourceSession.hasDraft())
+      if (this.context.hasDraft())
         throw new Error("Save the open source draft before saving the project");
-      const path = await saveProjectDocument(
+      const path = await this.context.save(
         state.previewBase ?? state.project,
         false,
         input.path as string,
       );
       // Mark only the captured revision saved, so edits made while saving remain dirty.
-      this.context.markSaved(state.project.id, state.projectRevision);
+      this.context.session.dispatch({
+        type: "markSaved",
+        projectId: state.project.id,
+        revision: state.projectRevision,
+      });
       return {
         path,
         savedRevision: state.projectRevision,
-        currentRevision: this.context.read().projectRevision,
+        currentRevision: this.#read().projectRevision,
       };
     }
     if (name === "get_render_queue") {
-      const queue = await desktopRenderQueue().snapshot();
+      const queue = await this.context.queue().snapshot();
       if (typeof input.jobId === "string")
         return renderJobView(requireRenderJob(queue, input.jobId));
       const items = [...queue.items].sort((left, right) =>
@@ -334,7 +328,7 @@ export class AutomationApplicationService {
     if (name === "cancel_render")
       return renderJobView(
         requireRenderJob(
-          await desktopRenderQueue().command({ type: "cancel", jobId: input.jobId as string }),
+          await this.context.queue().command({ type: "cancel", jobId: input.jobId as string }),
           input.jobId as string,
         ),
       );
@@ -349,7 +343,7 @@ export class AutomationApplicationService {
         kind === "mp4"
           ? { ...defaultRenderOutputOptions("mp4"), includeAudio: input.includeAudio === true }
           : defaultRenderOutputOptions(kind);
-      const manifest = await createRenderQueueJobAsync({
+      const manifest = await this.context.job({
         antiAliasing: state.antiAliasing,
         project: state.project,
         projectRevision: state.projectRevision,
@@ -361,7 +355,7 @@ export class AutomationApplicationService {
       });
       manifest.id = crypto.randomUUID();
       this.#assertRevision(input.baseRevision, session.projectId, signal);
-      const queue = await desktopRenderQueue().enqueue(manifest);
+      const queue = await this.context.queue().enqueue(manifest);
       const job = queue.items.find((item) => item.manifest.id === manifest.id);
       return {
         jobId: manifest.id,
@@ -370,34 +364,21 @@ export class AutomationApplicationService {
         next: "Call render {action:'wait', jobId} to block until the output is written.",
       };
     }
-    if (name === "list_fonts") return listFonts(state.project, input);
-    if (name === "check_fonts") return checkFonts(state.project, input.families as string[]);
+    if (name === "list_fonts") return this.context.listFonts(state.project, input);
+    if (name === "check_fonts")
+      return this.context.checkFonts(state.project, input.families as string[]);
     if (name === "import_font") {
       this.#assertRevision(input.baseRevision, session.projectId, signal);
       const operations: Operation[] = [{ type: "addProjectFont", font: input.font as ProjectFont }];
       const project = validateProjectDocument(applyOperations(state.project, operations));
-      await prepareProjectFonts(project);
+      await this.context.validateFonts(project);
       this.#assertRevision(input.baseRevision, session.projectId, signal);
-      this.context.commit(operations, "Import project font", state.projectRevision);
+      this.#commitOperations(operations, "Import project font", state.projectRevision);
       this.cancel(clientId, false, true);
       return {
-        projectRevision: this.context.read().projectRevision,
+        projectRevision: this.#read().projectRevision,
         font: projectFontMetadata(input.font as ProjectFont),
       };
-    }
-    if (name === "compare_reference") {
-      const references = input.referenceFrames as ReferenceFrame[];
-      const times = references.map(
-        (frame) => frame.actualTime - ((input.offset as number | undefined) ?? 0),
-      );
-      if (times.some((time) => time < 0))
-        throw new Error("Reference time offset falls before the composition");
-      const preview = (await session.service.executeTool("render_preview", {
-        ...input,
-        times,
-      })) as { frames: AgentRenderedPreviewFrame[]; status: string };
-      if (preview.status !== "rendered") throw new Error("Comparison requires rendered pixels");
-      return compareReferenceFrames(preview.frames, references, parsePreviewOptions(input), signal);
     }
     const result = await session.service.executeTool(name, input);
     if (name === "submit_workspace" && result && typeof result === "object")
@@ -426,11 +407,11 @@ export class AutomationApplicationService {
     }
     if (!submitted) throw new Error("Workspace could not be submitted for commit");
     this.#assertRevision(submitted.baseRevision, session.projectId, signal);
-    this.context.commit(submitted.operations, submitted.summary, submitted.baseRevision);
+    this.#commitOperations(submitted.operations, submitted.summary, submitted.baseRevision);
     this.cancel(clientId, true);
     return {
       committed: true,
-      projectRevision: this.context.read().projectRevision,
+      projectRevision: this.#read().projectRevision,
       operationCount: submitted.operations.length,
       verification: submitted.verification,
     };
@@ -442,7 +423,7 @@ export class AutomationApplicationService {
     input: Record<string, unknown>,
     signal: AbortSignal,
   ) {
-    const state = this.context.read();
+    const state = this.#read();
     const project = state.project;
     const composition =
       typeof input.compositionId === "string"
@@ -466,18 +447,8 @@ export class AutomationApplicationService {
         );
       if (source.kind === "video" && !source.audio)
         throw new Error("This video source has no decodable audio stream");
-      const buffer = await sharedAudioDecodeCache.decode(
-        new OfflineAudioContext(1, 1, 44_100),
-        source,
-        signal,
-      );
-      const mono = new Float32Array(buffer.length);
-      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const data = buffer.getChannelData(channel);
-        for (let index = 0; index < data.length; index++)
-          mono[index] += data[index] / buffer.numberOfChannels;
-      }
-      analysis = analyzeBeats(mono, buffer.sampleRate, {
+      const { samples, sampleRate } = await this.context.decodeAudio(source, signal);
+      analysis = analyzeBeats(samples, sampleRate, {
         ...(typeof input.minBpm === "number" ? { minBpm: input.minBpm } : {}),
         ...(typeof input.maxBpm === "number" ? { maxBpm: input.maxBpm } : {}),
         ...(typeof input.beatsPerBar === "number" ? { beatsPerBar: input.beatsPerBar } : {}),
@@ -500,18 +471,18 @@ export class AutomationApplicationService {
       { type: "setCompositionMarkers", compositionId: composition.id, markers },
     ];
     validateProjectDocument(applyOperations(project, operations));
-    this.context.commit(operations, "Write beat markers", state.projectRevision);
+    this.#commitOperations(operations, "Write beat markers", state.projectRevision);
     this.cancel(clientId, false, true);
     return {
       ...summary,
       compositionId: composition.id,
       markersWritten: markers.length,
-      projectRevision: this.context.read().projectRevision,
+      projectRevision: this.#read().projectRevision,
     };
   }
 
   async #waitRender(jobId: string, timeoutMs: number, signal: AbortSignal) {
-    const queue = desktopRenderQueue();
+    const queue = this.context.queue();
     const deadline = Date.now() + Math.min(timeoutMs, MAX_RENDER_WAIT_MS);
     let job = requireRenderJob(await queue.snapshot(), jobId);
     while (!SETTLED_RENDER_STATES.has(job.status) && Date.now() < deadline) {
@@ -567,7 +538,7 @@ export class AutomationApplicationService {
 
   #assertRevision(expected: unknown, projectId: string, signal: AbortSignal) {
     signal.throwIfAborted();
-    const live = this.context.read();
+    const live = this.#read();
     if (live.project.id !== projectId || live.projectRevision !== expected)
       throw new EditError(
         "revision_conflict",
@@ -623,24 +594,4 @@ function renderJobView(item: RenderQueueViewItem) {
 
 function moduleList(modules: ReadonlyMap<string, string>) {
   return [...modules].map(([name, code]) => ({ name, bytes: encodedBytes(code) }));
-}
-
-/** Internal host call: tiles decoded reference PNGs, labeled with their actual timestamps. */
-async function composeReferenceSheet(input: Record<string, unknown>) {
-  const frames = input.frames as Array<{ time: number; actualTime: number; data: string }>;
-  const cells = await Promise.all(
-    frames.map(async (frame) => ({
-      time: frame.actualTime,
-      label: formatSheetTime(frame.actualTime),
-      image: await createImageBitmap(
-        new Blob([Uint8Array.from(atob(frame.data), (character) => character.charCodeAt(0))], {
-          type: "image/png",
-        }),
-      ),
-    })),
-  );
-  return {
-    sheet: await composeContactSheet(cells, input.contactSheet as ContactSheetRequest),
-    samples: frames.map((frame) => ({ requestedTime: frame.time, actualTime: frame.actualTime })),
-  };
 }

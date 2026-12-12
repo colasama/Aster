@@ -26,44 +26,59 @@ export type EditTaskRunner = (
 ) => Promise<EditTaskResult>;
 
 /** One disposable worker per execution makes cancellation independent of guest cooperation. */
-export const runEditTask: EditTaskRunner = (task, signal, progress) =>
-  new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new EditError("cancelled", "Execution cancelled"));
-      return;
-    }
-    const worker = new Worker(new URL("./edit-worker.ts", import.meta.url), { type: "module" });
-    const finish = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", cancel);
-      worker.terminate();
-    };
-    const cancel = () => {
-      finish();
-      reject(new EditError("cancelled", "Execution cancelled"));
-    };
-    const timer = setTimeout(() => {
-      finish();
-      reject(new EditError("execution_timeout", "Execution exceeded 30 seconds"));
-    }, EDIT_LIMITS.executionMs);
-    signal.addEventListener("abort", cancel, { once: true });
-    worker.onerror = (event) => {
-      finish();
-      reject(new EditError("worker_failed", event.message || "Editing worker failed"));
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.type === "progress") {
-        progress(data.value);
+interface ExecutionWorker {
+  start(
+    task: EditTask,
+    receive: (message: EditMessage) => void,
+    fail: (error: Error) => void,
+  ): void;
+  terminate(): void;
+}
+type EditMessage =
+  | { type: "progress"; value: EditProgress }
+  | { type: "result"; value: EditTaskResult }
+  | { type: "error"; error: { code: string; message: string; details: Record<string, unknown> } };
+
+export function editTaskRunner(create: () => ExecutionWorker): EditTaskRunner {
+  return (task, signal, progress) =>
+    new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new EditError("cancelled", "Execution cancelled"));
         return;
       }
-      finish();
-      if (data.type === "result") resolve(data.value as EditTaskResult);
-      else reject(new EditError(data.error.code, data.error.message, data.error.details));
-    };
-    try {
-      worker.postMessage(task);
-    } catch (error) {
-      finish();
-      reject(error);
-    }
-  });
+      const worker = create();
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+        worker.terminate();
+      };
+      const cancel = () => {
+        finish();
+        reject(new EditError("cancelled", "Execution cancelled"));
+      };
+      const timer = setTimeout(() => {
+        finish();
+        reject(new EditError("execution_timeout", "Execution exceeded 30 seconds"));
+      }, EDIT_LIMITS.executionMs);
+      signal.addEventListener("abort", cancel, { once: true });
+      const fail = (event: Error) => {
+        finish();
+        reject(new EditError("worker_failed", event.message || "Editing worker failed"));
+      };
+      const receive = (data: EditMessage) => {
+        if (data.type === "progress") {
+          progress(data.value);
+          return;
+        }
+        finish();
+        if (data.type === "result") resolve(data.value as EditTaskResult);
+        else reject(new EditError(data.error.code, data.error.message, data.error.details));
+      };
+      try {
+        worker.start(task, receive, fail);
+      } catch (error) {
+        finish();
+        reject(error);
+      }
+    });
+}

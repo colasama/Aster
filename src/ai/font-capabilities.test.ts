@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyOperations } from "../core/editing/operations";
 import { createBlankProject } from "../core/project/project";
-import {
-  openPersistedProjectDocument,
-  serializeProject,
-  validateProjectDocument,
-} from "../core/project/project-file";
+import { serializeProject, validateProjectDocument } from "../core/project/project-file";
 import { type ProjectFont, validateProjectFonts } from "../core/project/project-fonts";
-import { createInitialState, editorReducer } from "../state/editor-store";
+import { ProjectSession } from "../core/session/project-session";
+import { desktopAutomation } from "../desktop/automation-context";
+import { openPersistedProjectDocument } from "../desktop/project-file";
+import { createInitialState } from "../state/editor-store";
 import { AsterAgentApplicationService } from "./application-service";
 import { AutomationApplicationService } from "./automation-service";
 
@@ -97,16 +97,10 @@ describe("font capabilities", () => {
 
   it("imports atomically, undoes the import and rejects stale or undecodable fonts", async () => {
     const { loaded } = mockFonts();
-    let state = createInitialState();
-    const service = new AutomationApplicationService({
-      read: () => state,
-      markSaved: () => {},
-      loadProject: () => {},
-      commit: (operations) => {
-        state = editorReducer(state, { type: "operation", operations });
-      },
-    });
-    const call = (fontValue: ProjectFont, baseRevision = state.projectRevision) =>
+    const initial = createInitialState();
+    const session = new ProjectSession(initial.project);
+    const service = new AutomationApplicationService(desktopAutomation(session, () => initial));
+    const call = (fontValue: ProjectFont, baseRevision = session.state.projectRevision) =>
       service.execute({
         requestId: "font",
         clientId: "font",
@@ -115,13 +109,13 @@ describe("font capabilities", () => {
       });
     const imported = font();
     await expect(call(imported)).resolves.toMatchObject({ font: { id: imported.id } });
-    expect(state.project.fonts).toEqual([imported]);
-    state = editorReducer(state, { type: "undo" });
-    expect(state.project.fonts).toBeUndefined();
+    expect(session.state.project.fonts).toEqual([imported]);
+    session.dispatch({ type: "undo" });
+    expect(session.state.project.fonts).toBeUndefined();
     await expect(call(font(), 0)).rejects.toThrow("Stale");
     loaded.mockRejectedValueOnce(new Error("invalid font"));
     await expect(call(font())).rejects.toThrow("Cannot decode");
-    expect(state.project.fonts).toBeUndefined();
+    expect(session.state.project.fonts).toBeUndefined();
     let finish!: (value: object) => void;
     loaded.mockImplementationOnce(
       () =>
@@ -131,9 +125,10 @@ describe("font capabilities", () => {
     );
     const pending = call(font());
     await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-    state = { ...state, projectRevision: state.projectRevision + 1 };
+    session.dispatch({ type: "redo" });
+    session.dispatch({ type: "undo" });
     finish({});
     await expect(pending).rejects.toThrow("Stale");
-    expect(state.project.fonts).toBeUndefined();
+    expect(session.state.project.fonts).toBeUndefined();
   });
 });

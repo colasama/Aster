@@ -1,30 +1,19 @@
 import { useEffect, useRef } from "react";
-import { flushSync } from "react-dom";
+import { desktopAutomation } from "../desktop/automation-context";
 import { useEditor } from "../state/editor-store";
 import { AutomationApplicationService } from "./automation-service";
 import { editErrorData } from "./edit-limits";
 
 export function AutomationConnection() {
-  const { state, dispatch } = useEditor();
+  const { state, session } = useEditor();
   const live = useRef(state);
   live.current = state;
   useEffect(() => {
     const api = window.asterDesktop?.automation;
     if (!api) return;
-    const service = new AutomationApplicationService({
-      read: () => live.current,
-      commit: (operations, summary, expectedRevision) => {
-        if (live.current.projectRevision !== expectedRevision)
-          throw new Error("Live project changed before commit");
-        flushSync(() =>
-          dispatch({ type: "operation", operations, metadata: { source: "ai", summary } }),
-        );
-      },
-      markSaved: (projectId, revision) =>
-        flushSync(() => dispatch({ type: "markSaved", projectId, revision })),
-      loadProject: (project) =>
-        flushSync(() => dispatch({ type: "loadProject", project, markSaved: true })),
-    });
+    const service = new AutomationApplicationService(
+      desktopAutomation(session, () => live.current),
+    );
     const unsubscribe = api.onRequest((request) => {
       void service
         .execute(request)
@@ -47,6 +36,6 @@ export function AutomationConnection() {
       cancel();
       service.close();
     };
-  }, [dispatch]);
+  }, [session]);
   return null;
 }

@@ -23,6 +23,7 @@ import {
 } from "../../ai/provider-settings";
 import { renderAgentContactSheet, renderAgentPreview } from "../../ai/render-preview";
 import type { Operation } from "../../core/editing/operations";
+import { prepareProjectFonts } from "../../core/media/project-font-runtime";
 import { activeComposition } from "../../core/project/project";
 import {
   activateFullAccess,
@@ -34,6 +35,7 @@ import {
   revokeFullAccess,
   runAgent,
 } from "../../desktop/api";
+import { runEditTask } from "../../desktop/edit-task";
 import { reportUiError } from "../../errors/report-ui-error";
 import type { PlainMessageKey } from "../../i18n/core";
 import {
@@ -187,6 +189,8 @@ export function AiPanel() {
         currentTime: state.currentTime,
         accessMode,
         primaryModelSupportsImages: provider.supportsImages,
+        runEditTask,
+        validateFonts: prepareProjectFonts,
         renderPreview: renderAgentPreview,
         renderContactSheet: renderAgentContactSheet,
       });
