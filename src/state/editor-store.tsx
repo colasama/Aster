@@ -12,8 +12,8 @@ import {
 } from "react";
 import { recordCommandMarker, recordOperations } from "../core/editing/command-log";
 import { applyOperations, type Operation } from "../core/editing/operations";
-import { activeComposition, createDemoProject } from "../core/project/project";
-import { storeRecoverySnapshot } from "../core/project/project-file";
+import { createDemoProject } from "../core/project/demo-project";
+import { activeComposition } from "../core/project/project";
 import {
   type AntiAliasingMode,
   DEFAULT_ANTI_ALIASING,
@@ -28,6 +28,7 @@ import { previewFrameCache } from "../core/rendering/preview-frame-cache";
 import type { Id, Project, RendererMetrics } from "../core/types";
 import { isDesktopRuntime, migrateLegacyPreferences } from "../desktop/api";
 import { APP_PREFERENCES_CHANGED_EVENT, type UserPreferencePatch } from "../desktop/preferences";
+import { storeRecoverySnapshot } from "../desktop/project-file";
 import { applyThemeColors, persistThemeColors, readThemeColors } from "../ui/theme-dom";
 import {
   DEFAULT_VIEWPORT_ZOOM,

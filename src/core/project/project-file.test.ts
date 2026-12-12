@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { storeRecoverySnapshot } from "../../desktop/project-file";
 import { createEffect } from "../../effects/registry";
 import { parseCubeLut } from "../../effects/resources/cube-lut";
 import { createLayerForComposition } from "../layers/layer-factory";
@@ -10,7 +11,7 @@ import {
 import { createDefaultParticleSettings } from "../scene/particle-settings";
 import type { ProjectFolder } from "../types";
 import { createBlankProject } from "./project";
-import { serializeProject, storeRecoverySnapshot, validateProjectDocument } from "./project-file";
+import { serializeProject, validateProjectDocument } from "./project-file";
 import { NESTED_ADJUSTMENT_ERROR } from "./project-render-boundaries";
 
 describe("project document boundary", () => {

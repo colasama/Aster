@@ -2,14 +2,14 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankProject } from "../core/project/project";
+import type { FootageSource, Project } from "../core/types";
+import type { AsterDesktopApi } from "../desktop/api";
 import {
   openPersistedProjectDocument,
   projectDocumentWithMediaImports,
   readRecoverySnapshot,
   storeRecoverySnapshot,
-} from "../core/project/project-file";
-import type { FootageSource, Project } from "../core/types";
-import type { AsterDesktopApi } from "../desktop/api";
+} from "../desktop/project-file";
 import { createImageSequenceImport, createPsdImport, createSvgImport } from "./advanced-import";
 import { detectImageSequence } from "./image-sequence";
 import { mediaBytesIdentity } from "./media-import-identity";

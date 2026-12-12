@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { createLayerForComposition } from "../layers/layer-factory";
-import { createBlankComposition, createDemoProject } from "../project/project";
+import { createDemoProject } from "../project/demo-project";
+import { createBlankComposition } from "../project/project";
 import { applyOperations, type Operation } from "./operations";
 
 it("shares only untouched layers across previews and isolates keyframes reused as inputs", () => {

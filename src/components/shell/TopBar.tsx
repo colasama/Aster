@@ -28,13 +28,16 @@ import { getProperty } from "../../core/editing/operations";
 import { createLayerForComposition } from "../../core/layers/layer-factory";
 import { importMediaLayer } from "../../core/media/assets";
 import { createGltfLayerFromFile } from "../../core/media/gltf";
+import { createDemoProject } from "../../core/project/demo-project";
 import { planPrecomposition } from "../../core/project/precomposition";
 import {
   activeComposition,
   createBlankComposition,
   createBlankProject,
-  createDemoProject,
 } from "../../core/project/project";
+import { createParticleLayerForComposition } from "../../core/scene/bundled-particle";
+import { createId, type LayerKind, type Project } from "../../core/types";
+import { exportDiagnostics } from "../../desktop/api";
 import {
   clearCurrentProjectPath,
   clearRecoverySnapshot,
@@ -43,10 +46,7 @@ import {
   pickPackedProject,
   pickProjectFile,
   readRecoverySnapshotForCurrentProject,
-} from "../../core/project/project-file";
-import { createParticleLayerForComposition } from "../../core/scene/bundled-particle";
-import { createId, type LayerKind, type Project } from "../../core/types";
-import { exportDiagnostics } from "../../desktop/api";
+} from "../../desktop/project-file";
 import { useDocumentLifecycle } from "../../desktop/use-document-lifecycle";
 import { createEffect } from "../../effects/registry";
 import { reportUiError } from "../../errors/report-ui-error";

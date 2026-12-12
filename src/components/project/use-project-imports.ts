@@ -6,9 +6,9 @@ import {
   importMediaLayer,
 } from "../../core/media/assets";
 import { activeComposition } from "../../core/project/project";
-import { relinkProjectSource } from "../../core/project/project-file";
 import type { FootageSource, Id } from "../../core/types";
 import { convertFileSrc, discoverImageSequence, isDesktopRuntime, open } from "../../desktop/api";
+import { relinkProjectSource } from "../../desktop/project-file";
 import { reportUiError } from "../../errors/report-ui-error";
 import type { UiErrorCode } from "../../i18n/errors";
 import { useI18n } from "../../i18n/react";

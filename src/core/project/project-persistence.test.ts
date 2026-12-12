@@ -2,13 +2,13 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AsterDesktopApi } from "../../desktop/api";
-import { createBlankProject } from "./project";
 import {
   clearCurrentProjectPath,
   readRecoverySnapshot,
   saveProjectDocument,
   storeRecoverySnapshot,
-} from "./project-file";
+} from "../../desktop/project-file";
+import { createBlankProject } from "./project";
 
 afterEach(() => {
   clearCurrentProjectPath();

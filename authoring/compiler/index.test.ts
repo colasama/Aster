@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import dial from "../../examples/source/dial.ts?raw";
 import source from "../../examples/source/project.ts?raw";
-import { createDemoProject } from "../../src/core/project/project";
+import { createDemoProject } from "../../src/core/project/demo-project";
+
 import { exportSource } from "../roundtrip/export";
 import { checkSourceTypes, compileSource } from "./index";
 

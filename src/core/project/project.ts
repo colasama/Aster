@@ -1,4 +1,3 @@
-import iris from "../../../examples/iris/project";
 import {
   type Composition,
   createId,
@@ -28,10 +27,6 @@ function layer(base: Pick<Layer, "name" | "kind" | "color" | "size"> & Partial<L
   };
   setLayerSizeAndCenterAnchor(created, created.size);
   return created;
-}
-
-export function createDemoProject(): Project {
-  return { ...structuredClone(iris), id: createId(), updatedAt: new Date().toISOString() };
 }
 
 export function createBlankComposition(name = "Composition 1"): Composition {

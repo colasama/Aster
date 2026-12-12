@@ -2,13 +2,13 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 import type { AsterDesktopApi } from "../../desktop/api";
-import { mediaImportRuntime } from "../../importers/media-import-runtime";
-import { createBlankProject } from "./project";
 import {
   clearCurrentProjectPath,
   loadProjectFromPath,
   readNativeRecoverySnapshotForCurrentProject,
-} from "./project-file";
+} from "../../desktop/project-file";
+import { mediaImportRuntime } from "../../importers/media-import-runtime";
+import { createBlankProject } from "./project";
 
 afterEach(() => {
   window.asterDesktop = undefined;

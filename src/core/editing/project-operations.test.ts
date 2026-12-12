@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createLayerForComposition } from "../layers/layer-factory";
+import { createDemoProject } from "../project/demo-project";
 import { planPrecomposition } from "../project/precomposition";
-import { activeComposition, createBlankProject, createDemoProject } from "../project/project";
+import { activeComposition, createBlankProject } from "../project/project";
 import { applyOperations } from "./operations";
 
 describe("project operations", () => {

@@ -1,4 +1,6 @@
 import { logger } from "../core/logger";
+import type { Project } from "../core/types";
+import { authorizeRecentProject, documentLifecycle, isDesktopRuntime } from "./api";
 import {
   clearCurrentProjectPath,
   clearRecoverySnapshot,
@@ -6,9 +8,7 @@ import {
   loadProjectFromPath,
   readNativeRecoverySnapshotForCurrentProject,
   readRecoverySnapshot,
-} from "../core/project/project-file";
-import type { Project } from "../core/types";
-import { authorizeRecentProject, documentLifecycle, isDesktopRuntime } from "./api";
+} from "./project-file";
 
 /** Bind a recovered document to disk only when it belongs to the last saved project. */
 export async function recoverStartupDocument(path: string | undefined, isCurrent: () => boolean) {

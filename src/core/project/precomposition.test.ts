@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createLayerForComposition } from "../layers/layer-factory";
 import { flattenSceneLayers } from "../scene/scene-evaluation";
+import { createDemoProject } from "./demo-project";
 import { precomposeLayers } from "./precomposition";
-import { createBlankProject, createDemoProject } from "./project";
+import { createBlankProject } from "./project";
 import { validateProjectDocument } from "./project-file";
 
 describe("precomposition creation", () => {

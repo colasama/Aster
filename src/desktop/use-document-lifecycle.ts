@@ -8,14 +8,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { logger } from "../core/logger";
-import {
-  clearRecoverySnapshot,
-  loadProjectBundle,
-  openProjectFromSystemPath,
-  projectDocumentWithMediaImports,
-  readRecoverySnapshotForCurrentProject,
-  saveProjectDocument,
-} from "../core/project/project-file";
 import { reportUiError } from "../errors/report-ui-error";
 import { useI18n } from "../i18n/react";
 import type { EditorAction, EditorState } from "../state/editor-store";
@@ -29,6 +21,14 @@ import {
   takeNextProjectOpen,
 } from "./api";
 import type { AppPreferences } from "./preferences";
+import {
+  clearRecoverySnapshot,
+  loadProjectBundle,
+  openProjectFromSystemPath,
+  projectDocumentWithMediaImports,
+  readRecoverySnapshotForCurrentProject,
+  saveProjectDocument,
+} from "./project-file";
 import { sourceSession } from "./source-session";
 import { recoverStartupDocument } from "./startup-document";
 

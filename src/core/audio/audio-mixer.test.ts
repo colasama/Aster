@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createLayerForComposition } from "../layers/layer-factory";
-import { activeComposition, createDemoProject } from "../project/project";
+import { createDemoProject } from "../project/demo-project";
+import { activeComposition } from "../project/project";
 import {
   audibleCompositionLayers,
   evaluateLayerAudioSourceTime,

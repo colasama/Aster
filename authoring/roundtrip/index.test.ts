@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createBlankComposition,
-  createBlankProject,
-  createDemoProject,
-} from "../../src/core/project/project";
+import { createDemoProject } from "../../src/core/project/demo-project";
+import { createBlankComposition, createBlankProject } from "../../src/core/project/project";
 import { checkSourceTypes } from "../compiler";
 import { exportEditableSource, exportSource, readSource, writeSource } from "./index";
 

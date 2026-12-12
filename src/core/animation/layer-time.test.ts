@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { activeComposition, createDemoProject } from "../project/project";
+import { createDemoProject } from "../project/demo-project";
+import { activeComposition } from "../project/project";
 import { evaluateLayerSourceTime } from "./layer-time";
 
 describe("layer source time", () => {
