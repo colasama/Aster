@@ -1,18 +1,11 @@
 import { logger } from "../core/logger";
 import { prepareProjectFonts } from "../core/media/project-font-runtime";
-import {
-  projectDocumentForPersistence,
-  validateProjectDocument,
-} from "../core/project/project-file";
+import { validateProjectDocument } from "../core/project/project-file";
 import { MAX_EMBEDDED_ASSET_CHARACTERS } from "../core/project/validation/sources";
 import { runCpuTask } from "../core/scheduling/cpu-scheduler";
 import type { FootageSource, Project } from "../core/types";
-import {
-  createPersistedMediaImports,
-  hydratePersistedMediaImports,
-  type MediaImportPersistenceMode,
-  type PersistedMediaImports,
-} from "../importers/media-import-persistence";
+import { hydratePersistedMediaImports } from "../importers/media-import-persistence";
+import { projectDocumentWithMediaImports } from "../importers/media-import-persistence-capture";
 import { mediaImportRuntime } from "../importers/media-import-runtime";
 import {
   convertFileSrc,
@@ -24,6 +17,8 @@ import {
   save,
 } from "./api";
 import { sourceSession } from "./source-session";
+
+export { projectDocumentWithMediaImports };
 
 const RECOVERY_KEY = "aster.recoveryProject.v0";
 
@@ -90,7 +85,7 @@ export async function saveProjectDocument(
         title: chooseDirectory ? "Save Aster project as…" : "Choose an empty project folder",
       }));
     if (typeof selected !== "string") return;
-    if (source) await sourceSession.flush(project);
+    if (source) await sourceSession.flush();
     if (selected === source?.root) return selected;
     const summary = sourceSession.summary;
     const result = await api.request(
@@ -468,26 +463,6 @@ export async function relinkProjectSource(
     };
   }
   return { ...source, ...locator };
-}
-
-export async function projectDocumentWithMediaImports(
-  project: Project,
-  mode: MediaImportPersistenceMode,
-): Promise<Project & { mediaImports?: PersistedMediaImports }> {
-  const document = projectDocumentForPersistence(project) as Project & {
-    mediaImports?: PersistedMediaImports;
-  };
-  const mediaImports = await createPersistedMediaImports(project, mode);
-  if (mediaImports) {
-    const represented = new Set(mediaImports.entries.map((entry) => entry.sourceId));
-    for (const source of document.sources)
-      if (represented.has(source.id)) {
-        delete source.dataUrl;
-        delete source.runtimeUrl;
-      }
-    document.mediaImports = mediaImports;
-  }
-  return document;
 }
 
 export async function openPersistedProjectDocument(

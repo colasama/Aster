@@ -1,6 +1,6 @@
 import ts from "typescript-compiler";
+import type { SourceLocation } from "../../src/core/session/source-protocol";
 import type { Project } from "../../src/core/types";
-import type { SourceLocation } from "../../src/desktop/source-protocol";
 
 type Span = Pick<SourceLocation, "file" | "start" | "end" | "line" | "column">;
 type Literal = Span & { path: string; value: string | number | boolean };

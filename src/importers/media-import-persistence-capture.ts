@@ -1,3 +1,4 @@
+import { projectDocumentForPersistence } from "../core/project/project-file";
 import type { FootageSource, Project } from "../core/types";
 import { mediaBytesIdentity, mediaTextIdentity } from "./media-import-identity";
 import {
@@ -27,6 +28,26 @@ import {
   type RuntimeImageSequence,
   type RuntimePsdLayer,
 } from "./media-import-runtime";
+
+export async function projectDocumentWithMediaImports(
+  project: Project,
+  mode: MediaImportPersistenceMode,
+): Promise<Project & { mediaImports?: PersistedMediaImports }> {
+  const document = projectDocumentForPersistence(project) as Project & {
+    mediaImports?: PersistedMediaImports;
+  };
+  const mediaImports = await createPersistedMediaImports(project, mode);
+  if (mediaImports) {
+    const represented = new Set(mediaImports.entries.map((entry) => entry.sourceId));
+    for (const source of document.sources)
+      if (represented.has(source.id)) {
+        delete source.dataUrl;
+        delete source.runtimeUrl;
+      }
+    document.mediaImports = mediaImports;
+  }
+  return document;
+}
 
 export async function createPersistedMediaImports(
   project: Project,

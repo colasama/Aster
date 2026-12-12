@@ -1,6 +1,6 @@
 import { validateProjectDocument } from "../../src/core/project/validation/document";
+import type { SourceLocation } from "../../src/core/session/source-protocol";
 import type { Project } from "../../src/core/types";
-import type { SourceLocation } from "../../src/desktop/source-protocol";
 import { literalGraph } from "./literals";
 import { sourceLocations } from "./locations";
 import { compileGraph } from "./modules";

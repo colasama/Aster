@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { applyOperations, type Operation } from "../src/core/editing/operations";
 import { validateProjectDocument } from "../src/core/project/validation/document";
+import type { SourceItem, SourceRequest, SourceResult } from "../src/core/session/source-protocol";
 import type { Project } from "../src/core/types";
-import type { SourceItem, SourceRequest, SourceResult } from "../src/desktop/source-protocol";
 import { checkSourceTypes } from "./compiler";
 import {
   exportEditableSource,
@@ -19,6 +19,7 @@ import {
   emptyDirectory,
   fingerprint,
   readFiles,
+  withSourceWriteLock,
   writeDocument,
   writeFiles,
 } from "./source-files";
@@ -289,8 +290,10 @@ export class SourceService {
   async #commit(current: Version, build: SourceBuild) {
     const { root } = current;
     const version = await this.#version(root, build);
-    if (fingerprint(await readFiles(root)) !== current.fingerprint) stale();
-    await writeFiles(root, current.build.files, build.files);
-    return this.#finish(version);
+    return withSourceWriteLock(root, async () => {
+      if (fingerprint(await readFiles(root)) !== current.fingerprint) stale();
+      await writeFiles(root, current.build.files, build.files);
+      return this.#finish(version);
+    });
   }
 }

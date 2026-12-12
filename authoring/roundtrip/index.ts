@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import type { SourceLocation } from "../../src/core/session/source-protocol";
 import type { Project } from "../../src/core/types";
-import type { SourceLocation } from "../../src/desktop/source-protocol";
 import { compileSource } from "../compiler";
 import { applyChanges, type Change, changes, child, rebaseSource } from "./changes";
 import { addComposition, compositionModule, exportSource, projectModule } from "./export";

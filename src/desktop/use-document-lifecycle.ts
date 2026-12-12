@@ -1,5 +1,4 @@
 import {
-  type Dispatch,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,8 +9,8 @@ import {
 import { logger } from "../core/logger";
 import { reportUiError } from "../errors/report-ui-error";
 import { useI18n } from "../i18n/react";
-import type { EditorAction, EditorState } from "../state/editor-store";
-import { isProjectDirty } from "../state/editor-store";
+
+import { isProjectDirty, useEditor } from "../state/editor-store";
 import {
   authorizeRecentProject,
   documentLifecycle,
@@ -43,10 +42,8 @@ export interface DocumentLifecycleController {
   openRecent(path: string): Promise<boolean | undefined>;
 }
 
-export function useDocumentLifecycle(
-  state: EditorState,
-  dispatch: Dispatch<EditorAction>,
-): DocumentLifecycleController {
+export function useDocumentLifecycle(): DocumentLifecycleController {
+  const { state, dispatch, session } = useEditor();
   const { t } = useI18n();
   const latestState = useRef(state);
   const firstRequest = useRef(true);
@@ -61,19 +58,13 @@ export function useDocumentLifecycle(
 
   useLayoutEffect(
     () =>
-      sourceSession.connect({
-        state: () => latestState.current,
-        dispatch,
+      sourceSession.connect(session, {
         load: loadProjectBundle,
         document: (project) => projectDocumentWithMediaImports(project, "native"),
         clearRecovery: clearRecoverySnapshot,
       }),
-    [dispatch],
+    [session],
   );
-
-  useLayoutEffect(() => {
-    sourceSession.committed(state.history, state.previewBase);
-  }, [state.history, state.previewBase]);
 
   const refreshPreferences = useCallback(async () => {
     if (!isDesktopRuntime()) return undefined;

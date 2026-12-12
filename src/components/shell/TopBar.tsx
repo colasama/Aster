@@ -134,7 +134,7 @@ export function TopBar() {
   const meshInputRef = useRef<HTMLInputElement>(null);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeRender = useCallback(() => setRenderDialog(undefined), []);
-  const lifecycle = useDocumentLifecycle(state, dispatch);
+  const lifecycle = useDocumentLifecycle();
   const saveWithToast = useCallback(
     async (chooseDirectory = false, requestToken = toastActions.beginRequest()) => {
       try {

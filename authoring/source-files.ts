@@ -201,3 +201,29 @@ export async function assets(
   }
   return hash.digest("hex");
 }
+
+// Register before scanning. Two concurrent writers can both back off, but cannot
+// both enter. Each owns a unique claim so stale cleanup cannot unlink a new lock.
+export async function withSourceWriteLock<T>(root: string, write: () => Promise<T>): Promise<T> {
+  const dir = await bundleDirectory(root);
+  const claim = `.writer-${process.pid}-${randomUUID()}`;
+  const path = join(dir, claim);
+  await writeFile(path, "", { flag: "wx" });
+  try {
+    for (const file of await readdir(dir)) {
+      const match = /^\.writer-(\d+)-[a-f0-9-]{36}$/u.exec(file);
+      if (!match || file === claim) continue;
+      try {
+        process.kill(Number(match[1]), 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        await rm(join(dir, file), { force: true });
+        continue;
+      }
+      throw new Error("Another process is saving this source project. Retry the edit.");
+    }
+    return await write();
+  } finally {
+    await rm(path, { force: true });
+  }
+}
