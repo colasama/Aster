@@ -2,7 +2,9 @@ use aster_render::AdapterDiagnostics;
 use aster_render_ir::Extent2d;
 #[cfg(windows)]
 use aster_renderer::PreviewConsumer;
+#[cfg(any(windows, target_os = "macos"))]
 use aster_renderer::SharedPreviewFrame;
+use aster_renderer::{NativeRenderer, RenderedFrame};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,10 +21,10 @@ pub(crate) struct PreviewTransportArgs {
     #[arg(long)]
     consumer_pid: u32,
     #[cfg(target_os = "macos")]
-    #[arg(long)]
-    mach_service: String,
-    #[arg(long, default_value_t = 2)]
-    pub slots: u32,
+    #[arg(long, required_unless_present = "preview_readback")]
+    mach_service: Option<String>,
+    #[command(flatten)]
+    pub delivery: PreviewDelivery,
     #[arg(long, default_value_t = 4096)]
     max_control_bytes: usize,
     #[arg(long, default_value_t = 5000)]
@@ -32,9 +34,8 @@ pub(crate) struct PreviewTransportArgs {
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum PreviewSource {
-    Plan {
-        sha256: String,
-    },
+    #[cfg(any(windows, target_os = "macos"))]
+    Plan { sha256: String },
     Project {
         authored_sha256: String,
         runtime_sha256: String,
@@ -75,8 +76,100 @@ pub(crate) struct PreviewFrameTimings {
     pub share_ms: f64,
 }
 
+#[derive(Clone, Copy, Debug, Args)]
+pub(crate) struct PreviewDelivery {
+    #[arg(long, default_value_t = 2)]
+    slots: u32,
+    /// Deliver the completed GPU frame as a bounded binary payload. Default on Linux.
+    #[arg(long, default_value_t = cfg!(target_os = "linux"))]
+    preview_readback: bool,
+}
+
+pub(crate) enum PreviewSurface {
+    #[cfg(any(windows, target_os = "macos"))]
+    Shared(SharedPreviewFrame),
+    Readback {
+        size: Extent2d,
+        rgba: Vec<u8>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Transfer {
+    #[cfg(windows)]
+    Windows {
+        nt_handle: Vec<u8>,
+    },
+    #[cfg(target_os = "macos")]
+    Mac {
+        surface_sequence: u64,
+    },
+    Readback {
+        rgba_bytes: usize,
+    },
+}
+
+enum Lease {
+    #[cfg(windows)]
+    Windows {
+        _frame: aster_renderer::RemotePreviewFrame,
+    },
+    #[cfg(target_os = "macos")]
+    Mac {
+        _frame: SharedPreviewFrame,
+    },
+    Readback,
+}
+
+impl PreviewDelivery {
+    pub fn prepare(
+        &self,
+        renderer: &mut NativeRenderer,
+        size: Extent2d,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.preview_readback {
+            let pixels = u64::from(size.width) * u64::from(size.height);
+            if size.width.max(size.height) > 16384 || !(1..=16_777_216).contains(&pixels) {
+                return Err("preview readback requires a positive extent within 64 MiB".into());
+            }
+            return Ok(());
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        renderer.prepare_shared_preview(size, self.slots)?;
+        #[cfg(target_os = "linux")]
+        let _ = renderer;
+        Ok(())
+    }
+
+    pub fn present(
+        &self,
+        renderer: &mut NativeRenderer,
+        frame: &RenderedFrame,
+    ) -> Result<PreviewSurface, Box<dyn std::error::Error>> {
+        #[cfg(any(windows, target_os = "macos"))]
+        if !self.preview_readback {
+            return Ok(PreviewSurface::Shared(renderer.share_preview(frame)?));
+        }
+        Ok(PreviewSurface::Readback {
+            size: frame.size,
+            rgba: renderer.read_rgba(frame)?,
+        })
+    }
+
+    pub fn release(&self, renderer: &mut NativeRenderer) -> Result<(), Box<dyn std::error::Error>> {
+        #[cfg(any(windows, target_os = "macos"))]
+        if !self.preview_readback {
+            renderer.release_shared_preview()?;
+        }
+        #[cfg(target_os = "linux")]
+        let _ = renderer;
+        Ok(())
+    }
+}
+
 pub(crate) struct PreviewProducedFrame {
-    pub surface: SharedPreviewFrame,
+    pub surface: PreviewSurface,
     pub timings: Option<PreviewFrameTimings>,
 }
 
@@ -113,10 +206,8 @@ enum PreviewReply {
         sequence: u64,
         generation: u64,
         time: Option<f64>,
-        #[cfg(windows)]
-        nt_handle: Vec<u8>,
-        #[cfg(target_os = "macos")]
-        surface_sequence: u64,
+        #[serde(flatten)]
+        transfer: Transfer,
         render_and_share_ms: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         timings: Option<PreviewFrameTimings>,
@@ -141,24 +232,30 @@ impl PreviewTransportArgs {
         self,
         producer: &mut impl PreviewProducer,
     ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-        if !(64..=65_536).contains(&self.max_control_bytes) || !(1..=3).contains(&self.slots) {
+        if !(64..=65_536).contains(&self.max_control_bytes)
+            || !(1..=3).contains(&self.delivery.slots)
+        {
             return Err("invalid preview transport limits".into());
         }
         #[cfg(windows)]
-        let consumer = PreviewConsumer::open(
-            self.consumer_pid,
-            &std::env::current_exe()?,
-            self.slots,
-            self.max_control_bytes,
-            std::time::Duration::from_millis(self.handle_guard_timeout_ms),
-        )?;
+        let consumer = if self.delivery.preview_readback {
+            None
+        } else {
+            Some(PreviewConsumer::open(
+                self.consumer_pid,
+                &std::env::current_exe()?,
+                self.delivery.slots,
+                self.max_control_bytes,
+                std::time::Duration::from_millis(self.handle_guard_timeout_ms),
+            )?)
+        };
         let mut output = io::BufWriter::new(io::stdout().lock());
         let mut generation = 1;
         let mut description = producer.describe()?;
         PreviewReply::Ready {
             schema_version: 1,
             generation,
-            slots: self.slots,
+            slots: self.delivery.slots,
             description: description.clone(),
         }
         .write(&mut output)?;
@@ -185,7 +282,7 @@ impl PreviewTransportArgs {
                 } => {
                     if requested != generation
                         || sequence <= latest
-                        || leases.len() >= self.slots as usize
+                        || leases.len() >= self.delivery.slots as usize
                         || time.is_some_and(|t| !t.is_finite())
                     {
                         return Err(
@@ -195,39 +292,78 @@ impl PreviewTransportArgs {
                     }
                     let started = Instant::now();
                     let produced = producer.render(time)?;
-                    let shared = produced.surface;
-                    if shared.size()
-                        != (Extent2d {
-                            width: description.width,
-                            height: description.height,
-                        })
-                    {
-                        return Err("preview generation extent changed".into());
-                    }
-                    #[cfg(windows)]
-                    let remote = consumer.transfer(shared)?;
-                    #[cfg(windows)]
-                    let nt_handle = remote.handle_bytes();
-                    #[cfg(windows)]
-                    leases.insert(sequence, remote);
-                    #[cfg(target_os = "macos")]
-                    {
-                        shared.surface().send(&self.mach_service, sequence)?;
-                        leases.insert(sequence, shared);
-                    }
+                    let extent = Extent2d {
+                        width: description.width,
+                        height: description.height,
+                    };
+                    let (transfer, lease, pixels) = match produced.surface {
+                        #[cfg(any(windows, target_os = "macos"))]
+                        PreviewSurface::Shared(shared) => {
+                            if shared.size() != extent {
+                                return Err("preview generation extent changed".into());
+                            }
+                            #[cfg(windows)]
+                            {
+                                let remote = consumer
+                                    .as_ref()
+                                    .ok_or("missing handle guard")?
+                                    .transfer(shared)?;
+                                (
+                                    Transfer::Windows {
+                                        nt_handle: remote.handle_bytes(),
+                                    },
+                                    Lease::Windows { _frame: remote },
+                                    None,
+                                )
+                            }
+                            #[cfg(target_os = "macos")]
+                            {
+                                shared.surface().send(
+                                    self.mach_service.as_deref().ok_or("missing Mach service")?,
+                                    sequence,
+                                )?;
+                                (
+                                    Transfer::Mac {
+                                        surface_sequence: sequence,
+                                    },
+                                    Lease::Mac { _frame: shared },
+                                    None,
+                                )
+                            }
+                        }
+                        PreviewSurface::Readback { size, rgba } => {
+                            if !self.delivery.preview_readback
+                                || size != extent
+                                || rgba.len() > 64 << 20
+                                || rgba.len() as u64
+                                    != u64::from(size.width) * u64::from(size.height) * 4
+                            {
+                                return Err("invalid readback frame extent".into());
+                            }
+                            (
+                                Transfer::Readback {
+                                    rgba_bytes: rgba.len(),
+                                },
+                                Lease::Readback,
+                                Some(rgba),
+                            )
+                        }
+                    };
+                    leases.insert(sequence, lease);
                     latest = sequence;
                     PreviewReply::Frame {
                         sequence,
                         generation,
                         time,
-                        #[cfg(windows)]
-                        nt_handle,
-                        #[cfg(target_os = "macos")]
-                        surface_sequence: sequence,
+                        transfer,
                         render_and_share_ms: started.elapsed().as_secs_f64() * 1000.0,
                         timings: produced.timings,
                     }
                     .write(&mut output)?;
+                    if let Some(bytes) = pixels {
+                        output.write_all(&bytes)?;
+                        output.flush()?;
+                    }
                 }
                 PreviewCommand::Replace {
                     generation: requested,
@@ -245,7 +381,7 @@ impl PreviewTransportArgs {
                     PreviewReply::Ready {
                         schema_version: 1,
                         generation,
-                        slots: self.slots,
+                        slots: self.delivery.slots,
                         description: description.clone(),
                     }
                     .write(&mut output)?;

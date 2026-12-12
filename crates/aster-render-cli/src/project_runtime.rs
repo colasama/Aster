@@ -53,7 +53,7 @@ pub(crate) struct ProjectIdentity {
 enum ProjectAdmission {
     Schedule(ProjectScheduleAdmission),
     Export(ProjectExportAdmission),
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     Preview(ProjectPreviewAdmission),
 }
 
@@ -68,7 +68,7 @@ pub(crate) struct ProjectExportAdmission {
     pub control: ProjectExportControl,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) struct ProjectPreviewAdmission {
     pub frame: FramePlanRequest,
     pub unavailable_generators: Vec<aster_eval::UnavailableGenerator>,
@@ -116,7 +116,7 @@ impl ProjectRuntimeArgs {
         )
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     pub fn open_preview(
         &self,
         document: NativeProjectDocument,
@@ -166,7 +166,7 @@ impl ProjectRuntimeArgs {
                 .frames
                 .first()
                 .ok_or("native export schedule is empty")?,
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             ProjectAdmission::Preview(admission) => admission.frame.clone(),
         };
         let identity = ProjectIdentity {
@@ -188,7 +188,7 @@ impl ProjectRuntimeArgs {
             cancellation,
         )?;
         let freeze_fonts = match &admission {
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             ProjectAdmission::Preview(_) => false,
             _ => true,
         };
@@ -210,7 +210,7 @@ impl ProjectRuntimeArgs {
                 self.media.clone(),
                 &admission.control,
             )?,
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             ProjectAdmission::Preview(admission) => NativeProjectFileMedia::new_preview(
                 document,
                 &admission.frame,
@@ -233,7 +233,7 @@ impl ProjectRuntimeArgs {
         )?;
         let catalog = NativeProjectGenerators::catalog(installed, self.project.bundle.clone())?;
         let catalog = match &admission {
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             ProjectAdmission::Preview(preview) => {
                 catalog.with_unavailable(preview.unavailable_generators.clone())?
             }

@@ -18,9 +18,9 @@ mod prepare_resources;
 mod preview_guard;
 #[cfg(any(windows, target_os = "macos"))]
 mod preview_plan;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod preview_project;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod preview_transport;
 mod project_capture;
 mod project_runtime;
@@ -62,7 +62,7 @@ enum Command {
     #[cfg(any(windows, target_os = "macos"))]
     PreviewPlan(Box<preview_plan::PreviewPlanArgs>),
     /// Evaluate a project at requested times and publish GPU-resident preview frames.
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     PreviewProject(Box<preview_project::PreviewProjectArgs>),
     /// Evaluate admitted projects and execute native frames without supplied plans.
     RenderProject(Box<render_project::RenderProjectArgs>),
@@ -97,7 +97,7 @@ impl Cli {
             Command::RenderPlan(arguments) => arguments.run(),
             #[cfg(any(windows, target_os = "macos"))]
             Command::PreviewPlan(arguments) => arguments.run(),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             Command::PreviewProject(arguments) => arguments.run(),
             Command::RenderProject(arguments) => arguments.run(),
             Command::PlanProject(arguments) => arguments.run(),

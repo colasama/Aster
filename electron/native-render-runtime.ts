@@ -19,7 +19,7 @@ export function nativeRenderRuntime(
   },
   platform: NodeJS.Platform = process.platform,
 ): NativeRenderRuntime | undefined {
-  if (platform !== "win32" && platform !== "darwin") return undefined;
+  if (platform !== "win32" && platform !== "darwin" && platform !== "linux") return undefined;
   const suffix = platform === "win32" ? ".exe" : "";
   return {
     binary: options.packaged

@@ -6,6 +6,13 @@ interface PreviewPresentation {
   time: number | null;
   render_and_share_ms: number;
   timings?: NativePreviewFrame["timings"];
+  readback?: {
+    rgba: Uint8Array;
+    width: number;
+    height: number;
+    generation: number;
+    source: NativePreviewClient["current"]["source"];
+  };
 }
 
 interface ImportLease {
@@ -57,6 +64,24 @@ export class NativePreviewBroker {
     }
     if (this.#closing || this.#failure) throw this.#failure ?? new Error("Preview is closing");
     const reply = await this.#client.present(time);
+    if (reply.rgba) {
+      // The pipe transfer owns a complete copy, independent of the producer's slot.
+      // Only the invocation's trusted main frame receives these bytes in its preload.
+      await this.#client.release(reply.sequence);
+      return {
+        sequence: reply.sequence,
+        time: reply.time,
+        render_and_share_ms: reply.render_and_share_ms,
+        timings: reply.timings,
+        readback: {
+          rgba: reply.rgba,
+          width: ready.width,
+          height: ready.height,
+          generation: reply.generation,
+          source: ready.source,
+        },
+      };
+    }
     let resolveRelease: () => void = () => undefined;
     let rejectRelease: (error: Error) => void = () => undefined;
     const completion = new Promise<void>((resolve, reject) => {

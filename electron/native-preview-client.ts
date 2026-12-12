@@ -1,5 +1,10 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { MacosPreviewSurface } from "./macos-preview-surface.js";
+import {
+  MAX_PREVIEW_READBACK_BYTES,
+  NativePreviewWire,
+  type PreviewReadback,
+} from "./native-preview-wire.js";
 
 export type NativePreviewSource =
   | { kind: "plan"; sha256: string }
@@ -29,21 +34,24 @@ export interface NativePreviewFrame {
   nt_handle?: number[];
   surface_sequence?: number;
   ioSurface?: Buffer;
+  rgba?: Uint8Array;
   render_and_share_ms: number;
   timings?: { prepare_ms: number; raster_ms: number; render_ms: number; share_ms: number };
 }
-type Reply =
+export type NativePreviewReply =
   | NativePreviewReady
   | NativePreviewFrame
   | { type: "released"; sequence: number }
   | { type: "stopped" };
+type Reply = NativePreviewReply;
 interface Pending {
+  wire: NativePreviewWire;
   resolve(value: Reply): void;
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** A bounded control lane. Pixels never cross this pipe and handles never reach renderer IPC. */
+/** Only the Linux delivery path admits a bounded binary payload after a frame header. */
 export class NativePreviewClient {
   readonly ready: Promise<NativePreviewReady>;
   readonly #child: ChildProcessWithoutNullStreams;
@@ -53,7 +61,7 @@ export class NativePreviewClient {
   readonly #leases = new Set<number>();
   #pending?: Pending;
   #current?: NativePreviewReady;
-  #bytes = Buffer.alloc(0);
+  readonly #readback: boolean;
   #failure?: Error;
   #stopping = false;
   #closed = false;
@@ -72,19 +80,21 @@ export class NativePreviewClient {
     this.#timeout = options.timeoutMs ?? 120000;
     if (!Number.isSafeInteger(this.#timeout) || this.#timeout < 1 || this.#timeout > 300000)
       throw new Error("Invalid preview timeout");
-    if ((options.platform ?? process.platform) === "darwin")
-      this.#macos = new MacosPreviewSurface();
+    const platform = options.platform ?? process.platform;
+    this.#readback = platform === "linux";
+    if (platform === "darwin") this.#macos = new MacosPreviewSurface();
     this.#child = spawn(
       options.executable,
       [
         ...options.args,
+        ...(this.#readback ? ["--preview-readback"] : []),
         "--consumer-pid",
         String(process.pid),
         ...(this.#macos ? ["--mach-service", this.#macos.service] : []),
       ],
       { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
     );
-    this.ready = this.#receive()
+    this.ready = this.#receive(true)
       .then((value) => this.#acceptReady(value, 1))
       .catch((error: unknown) => {
         this.#fail(error);
@@ -93,20 +103,13 @@ export class NativePreviewClient {
     this.#child.stdout.on("data", (chunk: Buffer) => {
       if (this.#failure) return;
       try {
-        if (!this.#pending || this.#bytes.length + chunk.length > 65536)
-          throw new Error("Unsolicited or oversized native preview reply");
-        this.#bytes = Buffer.concat([this.#bytes, chunk]);
-        const end = this.#bytes.indexOf(10);
-        if (end < 0) return;
-        if (end !== this.#bytes.length - 1) throw new Error("Extra native preview reply bytes");
-        const value: unknown = JSON.parse(this.#bytes.subarray(0, end).toString("utf8"));
-        this.#bytes = Buffer.alloc(0);
-        if (!value || typeof value !== "object" || !("type" in value))
-          throw new Error(`Native preview rejected the request: ${JSON.stringify(value)}`);
         const pending = this.#pending;
+        if (!pending) throw new Error("Unsolicited native preview reply");
+        const value = pending.wire.push(chunk);
+        if (!value) return;
         this.#pending = undefined;
         clearTimeout(pending.timer);
-        pending.resolve(value as Reply);
+        pending.resolve(value);
       } catch (error) {
         this.#fail(error);
       }
@@ -155,6 +158,7 @@ export class NativePreviewClient {
       value.schema_version !== 1 ||
       value.generation !== generation ||
       ![value.width, value.height].every((v) => Number.isSafeInteger(v) && v > 0 && v <= 16384) ||
+      (this.#readback && value.width * value.height * 4 > MAX_PREVIEW_READBACK_BYTES) ||
       !Number.isSafeInteger(value.slots) ||
       value.slots < 1 ||
       value.slots > 3 ||
@@ -220,12 +224,14 @@ export class NativePreviewClient {
         reply.sequence !== sequence ||
         reply.generation !== ready.generation ||
         reply.time !== (time ?? null) ||
-        (this.#macos
-          ? reply.surface_sequence !== sequence
-          : !Array.isArray(reply.nt_handle) ||
-            reply.nt_handle.length !== 8 ||
-            !reply.nt_handle.every((v) => Number.isInteger(v) && v >= 0 && v <= 255) ||
-            !reply.nt_handle.some((v) => v !== 0)) ||
+        (this.#readback
+          ? reply.rgba?.byteLength !== ready.width * ready.height * 4
+          : this.#macos
+            ? reply.surface_sequence !== sequence
+            : !Array.isArray(reply.nt_handle) ||
+              reply.nt_handle.length !== 8 ||
+              !reply.nt_handle.every((v) => Number.isInteger(v) && v >= 0 && v <= 255) ||
+              !reply.nt_handle.some((v) => v !== 0)) ||
         !Number.isFinite(reply.render_and_share_ms) ||
         reply.render_and_share_ms < 0
       )
@@ -305,27 +311,35 @@ export class NativePreviewClient {
     return pending;
   }
 
-  #receive(): Promise<Reply> {
+  #receive(readiness: boolean, readback?: PreviewReadback): Promise<Reply> {
     return new Promise((resolve, reject) => {
       if (this.#pending) return reject(new Error("Preview control lane is already occupied"));
       const timer = setTimeout(
         () => this.#fail(new Error("Native preview reply timed out")),
         this.#timeout,
       );
-      this.#pending = { resolve, reject, timer };
+      this.#pending = { resolve, reject, timer, wire: new NativePreviewWire(readiness, readback) };
     });
   }
 
-  #exchange(command: {
-    type: string;
-    sequence?: number;
-    generation?: number;
-    time?: number;
-    project?: string;
-    request?: string;
-  }): Promise<Reply> {
+  #exchange(
+    command:
+      | { type: "present"; sequence: number; generation: number; time?: number }
+      | { type: "replace"; generation: number; project: string; request: string }
+      | { type: "release"; sequence: number }
+      | { type: "shutdown" },
+  ): Promise<Reply> {
     if (this.#failure) return Promise.reject(this.#failure);
-    const reply = this.#receive();
+    const readback =
+      command.type === "present" && this.#readback
+        ? {
+            generation: command.generation,
+            sequence: command.sequence,
+            time: command.time ?? null,
+            bytes: this.current.width * this.current.height * 4,
+          }
+        : undefined;
+    const reply = this.#receive(command.type === "replace", readback);
     this.#child.stdin.write(`${JSON.stringify(command)}\n`, (error) => {
       if (error) this.#fail(error);
     });

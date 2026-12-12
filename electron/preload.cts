@@ -3,23 +3,69 @@ import { contextBridge, type IpcRendererEvent, ipcRenderer, sharedTexture } from
 
 // VideoFrames cross the isolated-world boundary through the browser's transferable channel.
 // The frame retains its own shared-image reference until the canvas receiver closes it.
-sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, identity: unknown) => {
-  const frame = importedSharedTexture.getVideoFrame();
+if (process.platform !== "linux")
+  sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, identity: unknown) => {
+    const frame = importedSharedTexture.getVideoFrame();
+    try {
+      if (
+        !identity ||
+        typeof identity !== "object" ||
+        !("id" in identity) ||
+        !("request" in identity)
+      )
+        throw new Error("Invalid preview delivery");
+      window.postMessage({ ...identity, channel: "aster-native-preview", frame }, "*", [frame]);
+    } catch {
+      frame.close();
+    } finally {
+      importedSharedTexture.release();
+    }
+  });
+
+async function presentNativeFrame(id: string, time: number, request: number) {
+  const result = await ipcRenderer.invoke("aster:native-preview-present", id, time, request);
+  if (!result.readback) return result;
+  const { readback, ...receipt } = result;
+  const { rgba, width, height, generation, source } = readback;
+  if (
+    !(rgba instanceof Uint8Array) ||
+    ![width, height].every((v) => Number.isSafeInteger(v) && v > 0 && v <= 16384) ||
+    rgba.byteLength !== width * height * 4 ||
+    rgba.byteLength > 64 * 1024 * 1024 ||
+    receipt.time !== time ||
+    !Number.isSafeInteger(receipt.sequence)
+  )
+    throw new Error("Invalid native preview readback");
+  const frame = new VideoFrame(rgba, {
+    format: "RGBA",
+    codedWidth: width,
+    codedHeight: height,
+    timestamp: receipt.sequence,
+    colorSpace: { primaries: "bt709", transfer: "iec61966-2-1", matrix: "rgb", fullRange: true },
+  });
   try {
-    if (
-      !identity ||
-      typeof identity !== "object" ||
-      !("id" in identity) ||
-      !("request" in identity)
-    )
-      throw new Error("Invalid preview delivery");
-    window.postMessage({ ...identity, channel: "aster-native-preview", frame }, "*", [frame]);
-  } catch {
+    window.postMessage(
+      {
+        channel: "aster-native-preview",
+        id,
+        request,
+        time,
+        sequence: receipt.sequence,
+        width,
+        height,
+        generation,
+        source,
+        frame,
+      },
+      "*",
+      [frame],
+    );
+  } catch (error) {
     frame.close();
-  } finally {
-    importedSharedTexture.release();
+    throw error;
   }
-});
+  return receipt;
+}
 
 contextBridge.exposeInMainWorld(
   "asterDesktop",
@@ -41,8 +87,7 @@ contextBridge.exposeInMainWorld(
       open: (snapshot: unknown) => ipcRenderer.invoke("aster:native-preview-open", snapshot),
       replace: (id: string, snapshot: unknown) =>
         ipcRenderer.invoke("aster:native-preview-replace", id, snapshot),
-      present: (id: string, time: number, request: number) =>
-        ipcRenderer.invoke("aster:native-preview-present", id, time, request),
+      present: presentNativeFrame,
       close: (id: string) => ipcRenderer.invoke("aster:native-preview-close", id),
     }),
     invoke: (command: string, args: Record<string, unknown> = {}) =>

@@ -56,7 +56,7 @@ struct ProjectPreviewState {
 struct PreviewProjectSession {
     runtime: ProjectRuntimeArgs,
     max_plugins: usize,
-    slots: u32,
+    delivery: crate::preview_transport::PreviewDelivery,
     state: Option<ProjectPreviewState>,
     cancellation: CancellationToken,
 }
@@ -66,14 +66,14 @@ impl PreviewProjectArgs {
         let mut producer = PreviewProjectSession {
             runtime: self.runtime,
             max_plugins: self.max_preview_plugins,
-            slots: self.transport.slots,
+            delivery: self.transport.delivery,
             state: None,
             cancellation: CancellationToken::default(),
         };
         producer.replace(&self.project, &self.request)?;
         let result = self.transport.serve(&mut producer);
         if let Some(state) = &mut producer.state {
-            state.session.gpu.renderer.release_shared_preview()?;
+            producer.delivery.release(&mut state.session.gpu.renderer)?;
         }
         result
     }
@@ -101,10 +101,7 @@ impl PreviewProjectSession {
         )?;
         session.reuse_preview_glyphs(text);
         let size = configuration.frame.target;
-        session
-            .gpu
-            .renderer
-            .prepare_shared_preview(size, self.slots)?;
+        self.delivery.prepare(&mut session.gpu.renderer, size)?;
         let description = PreviewDescription {
             adapter: session.gpu.renderer.diagnostics.clone(),
             width: size.width,
@@ -193,7 +190,9 @@ impl PreviewProducer for PreviewProjectSession {
         let rendered = state.session.render(&prepared, &self.cancellation)?;
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let started = Instant::now();
-        let surface = state.session.gpu.renderer.share_preview(&rendered)?;
+        let surface = self
+            .delivery
+            .present(&mut state.session.gpu.renderer, &rendered)?;
         Ok(PreviewProducedFrame {
             surface,
             timings: Some(PreviewFrameTimings {

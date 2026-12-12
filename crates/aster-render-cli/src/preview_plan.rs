@@ -78,10 +78,15 @@ impl PreviewPlanArgs {
             gpu_timestamps: false,
             timeout: Duration::from_millis(self.timeout_ms),
         })?;
-        renderer.prepare_shared_preview(input.output_size, self.transport.slots)?;
-        let mut producer = PreviewPlanSession { renderer, input };
+        let delivery = self.transport.delivery;
+        delivery.prepare(&mut renderer, input.output_size)?;
+        let mut producer = PreviewPlanSession {
+            renderer,
+            input,
+            delivery,
+        };
         let result = self.transport.serve(&mut producer);
-        producer.renderer.release_shared_preview()?;
+        delivery.release(&mut producer.renderer)?;
         result
     }
 }
@@ -89,6 +94,7 @@ impl PreviewPlanArgs {
 struct PreviewPlanSession {
     renderer: NativeRenderer,
     input: RenderInput,
+    delivery: crate::preview_transport::PreviewDelivery,
 }
 impl PreviewProducer for PreviewPlanSession {
     fn describe(&self) -> Result<PreviewDescription, Box<dyn std::error::Error>> {
@@ -112,7 +118,7 @@ impl PreviewProducer for PreviewPlanSession {
             .renderer
             .render(&self.input.frame, &self.input.registry)?;
         Ok(PreviewProducedFrame {
-            surface: self.renderer.share_preview(&rendered)?,
+            surface: self.delivery.present(&mut self.renderer, &rendered)?,
             timings: None,
         })
     }

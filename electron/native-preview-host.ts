@@ -109,7 +109,9 @@ export class NativePreviewHost {
     return (
       !this.#disposed &&
       this.options.enabled &&
-      (process.platform === "win32" || process.platform === "darwin") &&
+      (process.platform === "win32" ||
+        process.platform === "darwin" ||
+        process.platform === "linux") &&
       this.options.trusted(event.sender) &&
       event.senderFrame === event.sender.mainFrame &&
       [
