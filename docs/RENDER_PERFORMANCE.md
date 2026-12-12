@@ -21,6 +21,73 @@ Both drags produced 71 distinct intermediate frames. The final layer and ruler f
 14.4 ms and 20.3 ms after release, respectively. All four pixel comparisons matched. These are
 local measurements, excluding physical display scanout and initial shader compilation.
 
+## Incremental editing and independent rendering
+
+Run `pnpm build`, `pnpm -s aster build examples/iris` and
+`node scripts/performance/scene-edits.mjs` on a machine with a supported GPU.
+Use the release binaries from the same checkout. The benchmark records the executable and
+input digests, alternating between ASTER and ASTRA at time zero with AA off. It adds hidden
+layers to isolate document size from visible drawing complexity. For each size it warms up
+five edits and measures 120. It checks both final states against separate full admissions
+using geometry, visibility, picking and packed RGBA.
+
+Apple M1 Pro, Metal, Node 22.23.4, 1920 × 1080. Each column reports p50 / p95 / maximum
+in milliseconds. Both clocks start immediately before the project session commits the edit.
+
+| Layers | Rust acknowledgment | Native frame received |
+| ---: | ---: | ---: |
+| 8 | 0.389 / 0.568 / 1.424 | 3.645 / 4.863 / 5.773 |
+| 1,024 | 0.359 / 0.521 / 0.671 | 3.483 / 4.483 / 4.922 |
+| 2,048 | 0.428 / 0.564 / 0.649 | 3.926 / 4.828 / 5.307 |
+
+Each change carried 1,601 bytes and all three runs reached revision 125 without reopening.
+For context, the earlier serialization and full replacement benchmark at 1,024 and 2,048
+layers took 37.81 and 73.32 ms p95 before drawing. Its timer started at snapshot preparation.
+Neither benchmark includes React, desktop presentation or physical scanout.
+
+The desktop sequence above with 100 clicks measured 13.4 / 17.6 / 22.8 ms to GPU completion.
+There were no full admissions after opening, no non-increasing revisions and the last visible
+revision was 100. An earlier 100-click run measured 15.2 / 20.3 / 118.1 ms. Keep the maximum
+when comparing runs. Dragging and scrubbing each produced 72 distinct frames, with final
+presentation 11.1 and 16.6 ms after release. A separate fixed-time desktop sequence entered
+Chinese, Japanese, Hebrew, Arabic and emoji, cancelled and committed drafts. It used one
+initial admission. All ten captured frames matched independent native renders exactly.
+
+For CLI timing, alternate six fresh processes per path. Compare `aster render --at 0` including
+source compilation and output publication with a separate build and direct native export.
+The public command took 715.9 ms on the first run and 714.1 ms median on the next five,
+down from 1,681.5 ms in the hidden editor. Direct build and export took 688.8 ms median.
+All twelve outputs had the same RGBA digest. The first run does not imply a cold OS cache.
+
+## Native frame stages and video decoding
+
+Run `node scripts/performance/native-stages.mjs` after the same build. This bypasses viewport
+caches and records preparation, GPU submission, transfer, receipt, release and encoding.
+For 120 full-size Iris frames, median planning took 0.312 ms, registry work 0.004 ms, plan
+encoding 0.019 ms, validation 0.030 ms, render submission 0.523 ms and sharing 5.913 ms.
+Sharing includes waiting for GPU completion. Native render and share p95 was 7.554 ms at
+1080p, 3.525 ms at 540p and 7.563 ms over 1,800 full-size samples. The 1080p lens blur and
+particle mesh cases measured 5.835 and 2.195 ms p95. These measurements support retaining
+the process boundary. Measure GPU completion and transfer separately before replacing it.
+
+Use `--compare-video` to replay the same 120-frame 1080p H.264 export at two decoder window
+sizes and compare eight sampled RGBA hashes. The following runs used the same machine.
+Background load varied between builds. Compare window sizes within a build first.
+
+| Build | Window per decoder | Native p50 / mean / p95 (ms) |
+| --- | ---: | ---: |
+| Original | 16 MiB | 96.94 / 318.57 / 1,017.50 |
+| Original | 64 MiB | 67.73 / 115.33 / 433.70 |
+| ARM SHA-256 | 64 MiB | 17.73 / 108.39 / 592.66 |
+| Verified seek | 16 MiB | 18.88 / 93.45 / 245.57 |
+| Verified seek | 64 MiB | 17.10 / 43.33 / 170.78 |
+
+The larger window costs up to 48 MiB more per decoder. Seek starts near a sync sample only
+for eligible constant-rate, zero-origin H.264 without B-frames. Verify each timestamp and
+retain sequential decoding for other streams. A separate reverse-window check matched all
+494 reference frames across six clips, including variable rates, offsets and B-frames.
+Video tail latency still exceeds the 60 Hz frame budget.
+
 ## Isolating a bundled effect
 
 Use identical input pixels, parameters, time, target format and resolution for each revision.

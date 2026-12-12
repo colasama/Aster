@@ -129,7 +129,7 @@ function percentiles(rows) {
     Object.keys(rows[0]).map((key) => {
       const sorted = rows.map((row) => row[key]).sort((a, b) => a - b);
       const at = (p) => +sorted[Math.ceil(sorted.length * p) - 1].toFixed(3);
-      return [key, { p50: at(0.5), p95: at(0.95), p99: at(0.99) }];
+      return [key, { p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }];
     }),
   );
 }
