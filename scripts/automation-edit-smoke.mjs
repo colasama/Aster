@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 // pnpm build && node scripts/automation-edit-smoke.mjs
-// The MCP adapter owns a private, hidden Electron editor and shuts it down on disconnect.
+// The stdio process owns this isolated document, worker and render queue.
 const root = resolve(import.meta.dirname, "..");
 const output = join(root, "artifacts", `automation-edit-${Date.now()}`);
 await mkdir(output, { recursive: true });
