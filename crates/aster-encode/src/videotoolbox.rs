@@ -16,18 +16,13 @@ impl VtEncoder {
         frames: u64,
         options: EncoderOptions,
     ) -> Result<Self, EncodeError> {
-        options.validate(&video, frames)?;
-        let bytes = u64::from(video.size.width) * u64::from(video.size.height) * 4;
-        if bytes > options.encoder_inflight_byte_budget {
-            return Err(EncodeError::Invalid(
-                "IOSurface encoder exceeds input budget".into(),
-            ));
-        }
+        let slots = options.surface_slots(&video, frames)?;
         let encoder = VideoEncoder::new(
             [video.size.width, video.size.height],
             [video.frame_rate.numerator, video.frame_rate.denominator],
             video.bitrate_bps,
             options.max_encoder_packet_bytes as usize,
+            slots as usize,
         )
         .map_err(EncodeError::Platform)?;
         Ok(Self {
@@ -44,7 +39,7 @@ impl VtEncoder {
     pub(crate) fn push_surface(
         &mut self,
         frame: u64,
-        surface: &Surface,
+        surface: impl AsRef<Surface> + 'static,
         cancel: &AtomicBool,
     ) -> Result<Vec<EncodedPacket>, EncodeError> {
         if cancel.load(Ordering::Acquire) {
@@ -69,17 +64,27 @@ impl VtEncoder {
             self.cancel();
             return Err(EncodeError::Cancelled);
         }
-        let mut metadata = FrameClock::at(self.video.frame_rate, frame)?;
-        metadata.payload_bytes = u32::try_from(bytes.len())
-            .map_err(|_| EncodeError::Invalid("packet too large".into()))?;
         self.statistics.accepted_frames += 1;
-        self.statistics.encoded_frames += 1;
-        self.statistics.encoded_bytes += bytes.len() as u64;
         self.statistics.gpu_input_frames += 1;
-        self.statistics.retired_gpu_frames += 1;
-        self.statistics.peak_gpu_leases = 1;
-        self.statistics.peak_inflight_frames = 1;
-        Ok(vec![EncodedPacket { metadata, bytes }])
+        let active = (self.statistics.accepted_frames - self.statistics.encoded_frames) as u32;
+        self.statistics.peak_gpu_leases = self.statistics.peak_gpu_leases.max(active);
+        self.statistics.peak_inflight_frames = self.statistics.peak_gpu_leases;
+        self.packets(bytes)
+    }
+
+    fn packets(&mut self, batch: Vec<Vec<u8>>) -> Result<Vec<EncodedPacket>, EncodeError> {
+        let mut packets = Vec::with_capacity(batch.len());
+        for bytes in batch {
+            let mut metadata =
+                FrameClock::at(self.video.frame_rate, self.statistics.encoded_frames)?;
+            metadata.payload_bytes = u32::try_from(bytes.len())
+                .map_err(|_| EncodeError::Invalid("packet too large".into()))?;
+            self.statistics.encoded_frames += 1;
+            self.statistics.encoded_bytes += bytes.len() as u64;
+            self.statistics.retired_gpu_frames += 1;
+            packets.push(EncodedPacket { metadata, bytes });
+        }
+        Ok(packets)
     }
 
     pub(crate) fn finish(
@@ -90,17 +95,27 @@ impl VtEncoder {
             self.cancel();
             return Err(EncodeError::Cancelled);
         }
-        if self.encoder.is_none()
-            || self.statistics.drain_completed
-            || self.statistics.encoded_frames != self.frames
-        {
+        if self.statistics.drain_completed || self.statistics.accepted_frames != self.frames {
             return Err(EncodeError::Invalid(
                 "VideoToolbox drain is incomplete".into(),
             ));
         }
+        let bytes = self
+            .encoder
+            .take()
+            .ok_or(EncodeError::Cancelled)?
+            .finish()
+            .map_err(EncodeError::Platform)?;
+        if cancel.load(Ordering::Acquire) {
+            self.cancel();
+            return Err(EncodeError::Cancelled);
+        }
+        let packets = self.packets(bytes)?;
+        if self.statistics.encoded_frames != self.frames {
+            return Err(EncodeError::Invalid("missing VideoToolbox output".into()));
+        }
         self.statistics.drain_completed = true;
-        self.encoder.take();
-        Ok(Vec::new())
+        Ok(packets)
     }
 
     pub(crate) fn cancel(&mut self) {

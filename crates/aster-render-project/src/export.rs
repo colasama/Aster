@@ -184,7 +184,10 @@ impl NativeProjectExport {
         })();
         #[cfg(target_os = "macos")]
         let shared_encoder = (|| -> Result<HardwareEncoder, ProjectRenderError> {
-            renderer.prepare_shared_preview(video.size, 1)?;
+            renderer.prepare_shared_preview(
+                video.size,
+                self.encoder_options.surface_slots(&video, count)?,
+            )?;
             Ok(HardwareEncoder::new_macos(
                 video.clone(),
                 count,
@@ -334,7 +337,7 @@ impl NativeProjectExport {
                         let phase = Instant::now();
                         let packets = encoder.push_surface(
                             index as u64,
-                            surface.surface(),
+                            surface,
                             self.control.cancellation.as_ref(),
                         )?;
                         timings.encoder_submit_ms += phase.elapsed().as_secs_f64() * 1000.0;

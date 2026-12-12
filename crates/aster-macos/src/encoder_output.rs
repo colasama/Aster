@@ -14,13 +14,14 @@ pub(crate) struct EncoderOutput {
 
 impl EncoderOutput {
     pub(crate) unsafe extern "C-unwind" fn callback(
-        context: *mut c_void,
         _: *mut c_void,
+        context: *mut c_void,
         status: i32,
         flags: VTEncodeInfoFlags,
         sample: *mut CMSampleBuffer,
     ) {
-        // The session owns callback scheduling; VideoEncoder keeps this box alive until invalidate.
+        // Each submission owns a stable slot until its sole callback returns or the session
+        // is invalidated. Never rely on the callback order for frame identity.
         let output = unsafe { &*context.cast::<Mutex<Self>>() };
         if let Ok(mut output) = output.lock() {
             if !matches!(output.packet, Ok(None)) {

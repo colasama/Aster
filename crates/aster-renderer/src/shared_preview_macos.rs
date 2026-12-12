@@ -8,6 +8,12 @@ pub struct SharedPreviewFrame {
     pub(crate) target: Arc<SharedPreviewTarget>,
 }
 
+impl AsRef<Surface> for SharedPreviewFrame {
+    fn as_ref(&self) -> &Surface {
+        &self.target.surface
+    }
+}
+
 impl SharedPreviewFrame {
     pub fn size(&self) -> Extent2d {
         self.target.size

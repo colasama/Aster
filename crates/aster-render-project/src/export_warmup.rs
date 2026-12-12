@@ -24,7 +24,11 @@ impl NativeProjectExport {
         #[cfg(not(target_os = "macos"))]
         renderer.prepare_nv12(self.schedule.video.size)?;
         #[cfg(target_os = "macos")]
-        renderer.prepare_shared_preview(self.schedule.video.size, 1)?;
+        renderer.prepare_shared_preview(
+            self.schedule.video.size,
+            self.encoder_options
+                .surface_slots(&self.schedule.video, self.schedule.frames.len() as u64)?,
+        )?;
         #[cfg(windows)]
         if renderer
             .prepare_shared_nv12(

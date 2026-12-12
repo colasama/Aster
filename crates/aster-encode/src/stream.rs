@@ -25,6 +25,28 @@ pub struct EncoderOptions {
 }
 
 impl EncoderOptions {
+    #[cfg(target_os = "macos")]
+    pub fn surface_slots(
+        &self,
+        video: &ExportVideoConfig,
+        frames: u64,
+    ) -> Result<u32, EncodeError> {
+        self.validate(video, frames)?;
+        let bytes = aster_macos::Surface::allocation_bytes(video.size.width, video.size.height)
+            .map_err(EncodeError::Invalid)?;
+        let slots = 3_u64
+            .min(frames)
+            .min(u64::from(self.max_encoder_inflight_frames))
+            .min(self.encoder_inflight_byte_budget / bytes)
+            .min(self.max_encoder_batch_bytes / u64::from(self.max_encoder_packet_bytes));
+        if slots == 0 {
+            return Err(EncodeError::Invalid(
+                "IOSurface encoder exceeds input budget".into(),
+            ));
+        }
+        Ok(slots as u32)
+    }
+
     pub(crate) fn validate(
         &self,
         video: &ExportVideoConfig,
@@ -33,8 +55,9 @@ impl EncoderOptions {
         self.probe.validate(video)?;
         let frame_bytes = u64::from(video.size.width) * u64::from(video.size.height) * 3 / 2;
         if !(1..=32).contains(&self.max_encoder_inflight_frames)
-            || frame_bytes * u64::from(self.max_encoder_inflight_frames)
-                > self.encoder_inflight_byte_budget
+            || (!cfg!(target_os = "macos")
+                && frame_bytes * u64::from(self.max_encoder_inflight_frames)
+                    > self.encoder_inflight_byte_budget)
             || self.max_encoder_packet_bytes == 0
             || u64::from(self.max_encoder_packet_bytes) > self.max_encoder_batch_bytes
             || self.max_encoder_batch_bytes > u64::from(u32::MAX)
@@ -164,7 +187,7 @@ impl HardwareEncoder {
     pub fn push_surface(
         &mut self,
         frame: u64,
-        surface: &aster_macos::Surface,
+        surface: impl AsRef<aster_macos::Surface> + 'static,
         cancel: &AtomicBool,
     ) -> Result<Vec<EncodedPacket>, EncodeError> {
         self.stream.push_surface(frame, surface, cancel)
