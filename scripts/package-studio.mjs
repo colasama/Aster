@@ -71,7 +71,7 @@ if (desktop) {
   cpSync(join(prefix, "LICENSE"), join(output, "NODE_LICENSE"));
 } else {
   if (existsSync(output)) throw new Error(`Choose a new Studio output directory: ${output}`);
-  if (renderOnly)
+  if (renderOnly && !process.env.ASTER_NATIVE_ARCH)
     execFileSync("cargo", ["build", "--locked", "--release", "-p", "aster-render-cli"], {
       stdio: "inherit",
     });
@@ -82,6 +82,14 @@ if (desktop) {
   const stage = mkdtempSync(`${output}.tmp-`);
   try {
     if (!renderOnly) await bundle(join(stage, "studio"));
+    for (const name of [
+      "LICENSE",
+      "NOTICE",
+      "THIRD_PARTY_LICENSES.md",
+      "Cargo.lock",
+      "pnpm-lock.yaml",
+    ])
+      cpSync(name, join(stage, name));
     const bin = join(stage, "bin");
     cpSync("build/ffmpeg", bin, { recursive: true });
     for (const name of renderOnly

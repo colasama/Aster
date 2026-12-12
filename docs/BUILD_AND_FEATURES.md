@@ -14,9 +14,10 @@ the separate preview publisher.
 
 CI caches the pnpm store and Rust build outputs per operating system. It caches compressed
 FFmpeg assets by manifest and checks their pinned SHA-256 hashes before use. Each bundle job
-uploads its installers and a `SHA256SUMS.txt` file under an artifact name containing the commit
-SHA. The artifacts expire after 14 days. macOS preview builds use ad-hoc signatures for the
-native tools and application. They run without hardened runtime, Developer ID or notarization.
+uploads its installers, separate Studio and Render tarballs, and a `SHA256SUMS.txt` file under
+an artifact name containing the commit SHA. The artifacts expire after 14 days. macOS preview
+builds use ad-hoc signatures for the native tools and application. They run without hardened
+runtime, Developer ID or notarization.
 
 To publish the installers, include release notes at `docs/releases/<version>.md` in the
 release commit and push its `v<version>` tag. **Publish desktop release** runs automatically after
@@ -32,9 +33,9 @@ To build from a Windows machine without configuring a macOS cross-toolchain:
    default branch for the manual trigger to appear.
 2. Open **Actions → Build desktop artifacts → Run workflow**, select the branch, and run it.
 3. After the platform bundles succeed, download `aster-macos-arm64-<sha>` (or
-   `aster-macos-x64-<sha>`) from the run's **Artifacts** section. Each contains the DMG, ZIP, and
-   checksums for one Mac architecture; a local Mac, signing certificate, and GitHub release are not
-   required.
+   `aster-macos-x64-<sha>`) from the run's **Artifacts** section. Each contains the DMG, ZIP, two
+   standalone archives and checksums for one Mac architecture. You can download them without a
+   local Mac, signing certificate or GitHub release.
 
 Pull requests and pushes to `main` run `pnpm check` in the separate **CI** workflow.
 Lefthook runs Biome and incremental TypeScript checks in parallel. Start **CI** manually

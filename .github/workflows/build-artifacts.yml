@@ -98,17 +98,31 @@ jobs:
         run: pnpm build
       - name: Package desktop bundles
         run: pnpm exec electron-builder --config scripts/electron-builder.ts --publish never ${{ matrix.builder_args }}
-      - name: Write installer checksums
+      - name: Package Studio and Render
+        shell: bash
+        env:
+          ASTER_NATIVE_ARCH: ${{ matrix.native_arch }}
+          PLATFORM: ${{ matrix.artifact }}
+        run: |
+          node scripts/package-studio.mjs artifacts/independent/Studio
+          node scripts/package-studio.mjs --render-only artifacts/independent/Render
+          version=$(node -p 'require("./package.json").version')
+          for bundle in Studio Render; do
+            tar -czf "release/Aster-$bundle-$version-${PLATFORM#aster-}.tar.gz" -C artifacts/independent "$bundle"
+          done
+      - name: Write installer and archive checksums
         shell: bash
         working-directory: release
         run: |
           shopt -s nullglob
           installers=(Aster-*.{exe,dmg,zip,AppImage,deb})
+          archives=(Aster-*.tar.gz)
+          (( ${#archives[@]} == 2 ))
           (( ${#installers[@]} > 0 ))
           if command -v sha256sum >/dev/null; then
-            sha256sum "${installers[@]}" > SHA256SUMS.txt
+            sha256sum "${installers[@]}" "${archives[@]}" > SHA256SUMS.txt
           else
-            shasum -a 256 "${installers[@]}" > SHA256SUMS.txt
+            shasum -a 256 "${installers[@]}" "${archives[@]}" > SHA256SUMS.txt
           fi
       - name: Upload desktop bundles
         uses: actions/upload-artifact@v7
@@ -120,6 +134,7 @@ jobs:
             release/*.zip
             release/*.AppImage
             release/*.deb
+            release/*.tar.gz
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
