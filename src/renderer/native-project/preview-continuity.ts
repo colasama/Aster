@@ -21,12 +21,8 @@ export function continuesPreview(previous: PreviewStream | undefined, next: Prev
   )
     return false;
 
-  // Draft revisions have distinct derived scopes within a single text editing session.
-  if (gesture.kind === "draft")
-    return (
-      previous.time === next.time &&
-      previous.snapshot.projectRevision === next.snapshot.projectRevision
-    );
+  // The draft gesture ID already identifies a unique text transaction.
+  if (gesture.kind === "draft") return previous.time === next.time;
   if (previous.snapshot.snapshotScope !== next.snapshot.snapshotScope) return false;
   if (gesture.kind === "edit") return previous.time === next.time;
   // Scrubbing can reverse direction. Request order, not timeline order, governs presentation.

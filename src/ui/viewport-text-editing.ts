@@ -1,4 +1,4 @@
-import type { Operation } from "../core/editing/operations";
+import { applyOperations, type Operation } from "../core/editing/operations";
 import {
   copyRenderSnapshotIdentity,
   type RenderSnapshotIdentity,
@@ -62,8 +62,8 @@ export function viewportTextSnapshotIdentity(
   if (!session || session.historyBase !== project)
     throw new Error("Text preview does not belong to its document snapshot");
   return copyRenderSnapshotIdentity({
-    snapshotScope: `${session.snapshotScope}:${session.draftRevision}`,
-    projectRevision: document.projectRevision,
+    snapshotScope: session.snapshotScope,
+    projectRevision: session.draftRevision,
   });
 }
 
@@ -82,20 +82,7 @@ export function previewViewportTextEdit(
   if (project.activeCompositionId !== session.compositionId) return project;
   const layer = editableViewportTextLayer(composition, session.layerId, time);
   if (!layer || (layer.text ?? "") === session.value) return project;
-  const compositionIndex = project.compositions.findIndex(
-    (candidate) => candidate.id === session.compositionId,
-  );
-  if (compositionIndex < 0) return project;
-  const sourceComposition = project.compositions[compositionIndex];
-  const layerIndex = sourceComposition.layers.findIndex(
-    (candidate) => candidate.id === session.layerId,
-  );
-  if (layerIndex < 0) return project;
-  const layers = sourceComposition.layers.slice();
-  layers[layerIndex] = { ...layers[layerIndex], text: session.value };
-  const compositions = project.compositions.slice();
-  compositions[compositionIndex] = { ...sourceComposition, layers };
-  return { ...project, compositions };
+  return applyOperations(project, [textContentOperation(session)]);
 }
 
 export function commitViewportTextEdit(

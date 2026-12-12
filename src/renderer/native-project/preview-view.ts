@@ -1,4 +1,3 @@
-import { projectDocumentWithMediaImports } from "../../core/project/project-file";
 import {
   compositionFrameIndex,
   compositionFrameTime,
@@ -16,6 +15,7 @@ import type {
 import { previewFrameCache } from "../../core/rendering/preview-frame-cache";
 import { getSceneGeneratorRegistryRevision } from "../../core/scene/scene-generator-registry";
 import type { GpuDiagnostics, Project, RendererMetrics } from "../../core/types";
+import { projectDocumentWithMediaImports } from "../../desktop/project-file";
 import { previewFramePlan } from "../frame-cache/cached-beauty-presenter";
 import { idleSlot } from "../frame-cache/preview-prerenderer";
 import type { RawVideoFrame } from "../gpu/frame-readback";
@@ -23,6 +23,7 @@ import type { BeautyFrameRequest } from "../presentation/beauty-frame";
 import { NativePreviewCanvas } from "./preview-canvas";
 import { continuesPreview, type PreviewGesture, type PreviewStream } from "./preview-continuity";
 import { previewProjectClosure } from "./preview-project";
+import { sceneUpdate } from "./scene-update";
 
 export interface NativeViewOptions {
   visualization: string;
@@ -44,6 +45,7 @@ export class NativePreviewView {
   #checkingFonts = false;
   #project?: Project;
   #key?: string;
+  #residentKey?: string;
   #latest?: Work;
   #pump?: Promise<void>;
   #capturing?: Promise<unknown>;
@@ -191,6 +193,46 @@ export class NativePreviewView {
   async #ensure({ request, options }: Work): Promise<void> {
     const key = this.#configuration({ request, options });
     if (this.#project === request.project && this.#key === key) return;
+    const residentKey = JSON.stringify([
+      request.snapshot.snapshotScope,
+      this.#outputKey({ request, options }),
+    ]);
+    const update =
+      this.#key && this.#residentKey === residentKey && this.#ready && this.#project
+        ? sceneUpdate(
+            this.#project,
+            request.project,
+            this.#ready,
+            request.snapshot.projectRevision,
+            options.editingLayerId,
+            options.visualization === "beauty" ? undefined : options.selectedLayerId,
+          )
+        : undefined;
+    const changed = this.#id && update ? await this.api.applyChanges(this.#id, update) : undefined;
+    const opened =
+      this.#id && changed
+        ? { id: this.#id, ready: changed }
+        : await this.#admit({ request, options });
+    this.#residentKey = residentKey;
+    this.#id = opened.id;
+    if (this.#disposed) {
+      await this.api.close(opened.id);
+      this.#id = undefined;
+      return;
+    }
+    this.canvas.bind(opened.id, opened.ready);
+    if (this.#ready?.fontGeneration && opened.ready.fontGeneration !== this.#ready.fontGeneration)
+      previewFrameCache.clear();
+    this.#ready = opened.ready;
+    this.#key = key;
+    this.#project = request.project;
+    this.diagnostics = {
+      ...this.diagnostics,
+      adapter: String(opened.ready.adapter.name ?? "Rust GPU"),
+    };
+  }
+
+  async #admit({ request, options }: Work) {
     const project = previewProjectClosure(request.project, request.composition.id);
     const document = await projectDocumentWithMediaImports(project, "native");
     const snapshot: NativePreviewSnapshot = {
@@ -211,25 +253,9 @@ export class NativePreviewView {
           : [],
       ),
     };
-    const opened = this.#id
+    return this.#id
       ? { id: this.#id, ready: await this.api.replace(this.#id, snapshot) }
       : await this.api.open(snapshot);
-    this.#id = opened.id;
-    if (this.#disposed) {
-      await this.api.close(opened.id);
-      this.#id = undefined;
-      return;
-    }
-    this.canvas.bind(opened.id, opened.ready);
-    if (this.#ready?.fontGeneration && opened.ready.fontGeneration !== this.#ready.fontGeneration)
-      previewFrameCache.clear();
-    this.#ready = opened.ready;
-    this.#key = key;
-    this.#project = request.project;
-    this.diagnostics = {
-      ...this.diagnostics,
-      adapter: String(opened.ready.adapter.name ?? "Rust GPU"),
-    };
   }
 
   async #render(work: Work, current: () => boolean, display: boolean): Promise<void> {
