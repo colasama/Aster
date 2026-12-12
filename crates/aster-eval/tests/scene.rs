@@ -128,7 +128,7 @@ fn selection_shares_posterized_time_parent_transform_and_half_open_visibility()
 #[test]
 fn layer_transaction_checks_the_entire_parent_graph_and_rolls_back_on_admission_failure()
 -> Result<(), Box<dyn Error>> {
-    use aster_eval::{EvaluationError, LayerReplacement};
+    use aster_eval::{EvaluationError, LayerOrder, LayerReplacement};
     use aster_types::editor::Layer;
     let bytes = include_bytes!("../../../examples/projects/minimal-golden.aster.json");
     let mut scene = SceneProject::compile_document(
@@ -156,25 +156,38 @@ fn layer_transaction_checks_the_entire_parent_graph_and_rolls_back_on_admission_
     b.parent_id = Field::Value(a.id.clone());
     assert!(
         scene
-            .apply_layer_changes(vec![replace(&a)?, replace(&b)?], bytes.len(), accept)
+            .apply_layer_changes(
+                vec![replace(&a)?, replace(&b)?],
+                vec![],
+                bytes.len(),
+                accept
+            )
             .is_err()
     );
     b.parent_id = Field::Absent;
     a.visible = false;
     assert!(
         scene
-            .apply_layer_changes(vec![replace(&a)?], bytes.len(), |_, _| Err::<(), _>(
-                EvaluationError::InvalidTime
-            ))
+            .apply_layer_changes(
+                vec![replace(&a)?],
+                vec![],
+                bytes.len(),
+                |_, _| Err::<(), _>(EvaluationError::InvalidTime)
+            )
             .is_err()
     );
     assert_eq!(scene.layer(root, &a.id)?, &composition.layers[0]);
     assert!(
         scene
-            .apply_layer_changes(vec![replace(&a)?], 1, accept)
+            .apply_layer_changes(vec![replace(&a)?], vec![], 1, accept)
             .is_err()
     );
-    scene.apply_layer_changes(vec![replace(&a)?, replace(&b)?], bytes.len(), accept)?;
+    scene.apply_layer_changes(
+        vec![replace(&a)?, replace(&b)?],
+        vec![],
+        bytes.len(),
+        accept,
+    )?;
     assert_eq!(scene.layer(root, &a.id)?, &a);
     let mut updated = source.clone();
     updated.compositions[0].layers[0] = a.clone();
@@ -195,5 +208,34 @@ fn layer_transaction_checks_the_entire_parent_graph_and_rolls_back_on_admission_
             compiled.visible_layer_ids(root, time)?
         );
     }
+    let before = scene.composition(root)?.layers.clone();
+    let order = |ids| {
+        vec![LayerOrder {
+            composition_id: root.clone(),
+            ids,
+        }]
+    };
+    let orphan = vec![a.id.clone()];
+    assert!(
+        scene
+            .apply_layer_changes(vec![], order(orphan), bytes.len(), accept)
+            .is_err()
+    );
+    assert_eq!(scene.composition(root)?.layers, before);
+    let mut inserted = a.clone();
+    inserted.id = "inserted".into();
+    inserted.visible = true;
+    let reordered = vec![before[1].id.clone(), inserted.id.clone(), a.id.clone()];
+    scene.apply_layer_changes(
+        vec![replace(&inserted)?],
+        order(reordered),
+        bytes.len() * 2,
+        accept,
+    )?;
+    assert_eq!(scene.composition(root)?.layers[1], inserted);
+    assert_eq!(
+        scene.world_transform(root, &a.id, 0.)?,
+        scene.world_transform(root, &inserted.id, 0.)?
+    );
     Ok(())
 }

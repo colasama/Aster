@@ -1,6 +1,6 @@
 use super::{NativeProjectSession, ProjectFrameSettings};
 use crate::{NativeTextCaretLayout, ProjectRenderError, text_units::NativeTextUnits};
-use aster_eval::{FramePlanRequest, LayerReplacement};
+use aster_eval::{FramePlanRequest, LayerOrder, LayerReplacement};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PreviewChanges {
     layers: Vec<LayerReplacement>,
+    #[serde(default)]
+    orders: Vec<LayerOrder>,
     editing_layer_id: Option<String>,
     selected_layer_id: Option<String>,
 }
@@ -49,15 +51,24 @@ impl NativeProjectSession {
         let root = &frame.composition_id;
         let caret_layout = document.scene.apply_layer_changes(
             changes.layers,
+            changes.orders,
             document.limits.render_project_input_bytes,
             |scene, dirty| -> Result<_, ProjectRenderError> {
                 let Some(engine) = self.text.as_mut() else {
+                    if !dirty.is_empty() {
+                        return Err(ProjectRenderError::Invalid(
+                            "first text layer requires font admission".into(),
+                        ));
+                    }
                     return Ok(None);
                 };
                 let mut caret = None;
                 let mut layouts = Vec::new();
                 for (composition, id) in dirty {
-                    let layer = scene.layer(composition, id)?;
+                    let Ok(layer) = scene.layer(composition, id) else {
+                        layouts.push((composition, id, None));
+                        continue;
+                    };
                     let layout = engine.layout_layer(layer, &resources.locale)?;
                     if composition == root && editing == Some(id.as_str()) {
                         caret = NativeTextCaretLayout::from_layout(layer, &layout)?;

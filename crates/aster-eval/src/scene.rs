@@ -5,7 +5,7 @@ pub use audio_mix::{
     ClipProtection, CompositionAudioReader,
 };
 mod changes;
-pub use changes::LayerReplacement;
+pub use changes::{LayerOrder, LayerReplacement};
 mod effects;
 mod generators;
 pub use generators::GeneratorFrameSettings;

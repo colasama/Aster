@@ -87,8 +87,9 @@ pub use scene::{
     ClipProtection, CompositionAudioReader,
 };
 pub use scene::{
-    EvaluatedSceneLayer, LayerClock, LayerReplacement, LayerSelection, PrecompositionSurface,
-    SceneGeometry, SceneGeometryRecord, SceneLimits, SceneProject, SceneQuery,
+    EvaluatedSceneLayer, LayerClock, LayerOrder, LayerReplacement, LayerSelection,
+    PrecompositionSurface, SceneGeometry, SceneGeometryRecord, SceneLimits, SceneProject,
+    SceneQuery,
 };
 pub use scene::{
     PrecompositionSources, SurfaceBudget, SurfaceLimits, SurfacePreparation, SurfaceRequest,
