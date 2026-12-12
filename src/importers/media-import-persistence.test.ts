@@ -40,7 +40,7 @@ describe("advanced media project persistence", () => {
       kind: "audio",
       name: "Original soundtrack",
       mimeType,
-      contentIdentity: "legacy:audio",
+      contentIdentity: mediaBytesIdentity(new Uint8Array([0])),
       dataUrl: "data:audio/mp4;base64,AA==",
       interpretation: { alpha: "ignore", colorSpace: "srgb" },
       duration: 1,
@@ -50,46 +50,6 @@ describe("advanced media project persistence", () => {
     });
     const document = await projectDocumentWithMediaImports(project, "native");
     expect(document.mediaImports?.payloads[0]).toMatchObject({ kind: "audio", extension });
-  });
-
-  it("migrates legacy embedded video into a recoverable media payload", async () => {
-    const project = createBlankProject();
-    const bytes = new Uint8Array([0, 0, 0, 8, 102, 116, 121, 112]);
-    const source: FootageSource = {
-      id: "legacy-video",
-      kind: "video",
-      name: "legacy.mp4",
-      mimeType: "video/mp4",
-      contentIdentity: await sha256Identity(bytes),
-      dataUrl: `data:video/mp4;base64,${btoa(String.fromCharCode(...bytes))}`,
-      interpretation: { alpha: "straight", colorSpace: "srgb" },
-      width: 16,
-      height: 9,
-      duration: 1,
-    };
-    project.sources.push(source);
-
-    const document = await projectDocumentWithMediaImports(project, "native");
-    expect(document.sources[0]?.dataUrl).toBeUndefined();
-    expect(JSON.stringify(document)).not.toContain("data:video/mp4");
-    expect(document.mediaImports?.entries[0]).toMatchObject({
-      sourceId: source.id,
-      kind: "video",
-    });
-    expect(document.mediaImports?.payloads[0]).toMatchObject({
-      kind: "video",
-      mimeType: "video/mp4",
-      extension: ".mp4",
-      storage: { kind: "inline" },
-    });
-
-    const reopened = await openPersistedProjectDocument(structuredClone(document));
-    expect(reopened.sources[0]).toMatchObject({
-      id: source.id,
-      kind: "video",
-      runtimeUrl: expect.stringMatching(/^blob:/),
-    });
-    expect(mediaImportRuntime.get(source.id)).toMatchObject({ kind: "video" });
   });
 
   it("captures picker-authorized native footage without embedding its bytes", async () => {
@@ -184,25 +144,6 @@ describe("advanced media project persistence", () => {
       kind: "audio",
       originalPath: resolvedPath,
     });
-  });
-
-  it("continues to open legacy embedded footage without a sidecar", async () => {
-    const project = createBlankProject();
-    project.sources.push({
-      id: "legacy-audio",
-      kind: "audio",
-      name: "legacy.wav",
-      mimeType: "audio/wav",
-      contentIdentity: "legacy:audio",
-      dataUrl: "data:audio/wav;base64,AA==",
-      interpretation: { alpha: "ignore", colorSpace: "srgb" },
-      duration: 1,
-      channels: 1,
-      sampleRate: 8_000,
-      streamIndex: 0,
-    });
-    const reopened = await openPersistedProjectDocument(structuredClone(project));
-    expect(reopened.sources[0]?.dataUrl).toBe("data:audio/wav;base64,AA==");
   });
 
   it("roundtrips a rerasterizable SVG without persisting a runtime URL", async () => {
@@ -558,12 +499,6 @@ function minimalPsd(): ArrayBuffer {
   writer.patchU32(layerMaskLength, writer.length - layerMaskStart);
   writer.u16(0).bytes([255, 0]).bytes([0, 255]).bytes([0, 0]);
   return writer.buffer();
-}
-
-async function sha256Identity(bytes: Uint8Array): Promise<string> {
-  const exact = new Uint8Array(bytes).buffer;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", exact));
-  return `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 class BinaryWriter {

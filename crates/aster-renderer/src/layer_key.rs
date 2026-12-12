@@ -99,7 +99,7 @@ impl LayerKey {
             ) == 0.0
             && plan.operations.chunks_exact(64).all(|op| {
                 let code = f32::from_le_bytes([op[0], op[1], op[2], op[3]]);
-                !crate::program_time::ProgramTime::depends(code)
+                !aster_effects::Opcode::depends_on_time(code)
             })
         {
             uniforms[8..12].fill(0);

@@ -1,9 +1,7 @@
-mod legacy;
 mod model;
 mod sequence;
 use crate::{MediaSourceReader, MediaSourceSnapshot, ProjectError};
 use aster_types::editor::Source;
-use legacy::LegacyMediaLocator;
 use model::Document;
 pub use model::{FootagePayload, MediaEntry, ProjectMediaPayload, PsdPayload, SvgPayload};
 pub use sequence::{
@@ -231,7 +229,7 @@ impl ProjectMediaBinding {
         self.read_retained(reader, frame, max_bytes, true)
     }
 
-    /// File grants carry authenticated metadata; inline and historical inline data retain bytes.
+    /// File grants carry authenticated metadata; inline data retains bytes.
     pub fn inspect(
         &self,
         reader: &mut MediaSourceReader,
@@ -253,24 +251,7 @@ impl ProjectMediaBinding {
                 ProjectMediaPayload::Still(p)
                 | ProjectMediaPayload::Video(p)
                 | ProjectMediaPayload::Audio(p),
-            ) => {
-                if let Some(legacy) = &p.legacy_locator {
-                    if frame.is_some() {
-                        return Err(ProjectError::InvalidMedia(
-                            "ordinary payload cannot authorize a sequence member",
-                        ));
-                    }
-                    let snapshot = reader.read_retained(
-                        &p.storage,
-                        None,
-                        max_bytes,
-                        retain_file_bytes || matches!(legacy, LegacyMediaLocator::Inline { .. }),
-                    )?;
-                    legacy.verify(&self.source, &p.storage, &snapshot.bytes)?;
-                    return Ok(snapshot);
-                }
-                (&p.storage, Some(p.content_identity.as_str()))
-            }
+            ) => (&p.storage, Some(p.content_identity.as_str())),
             Some(ProjectMediaPayload::Svg(p)) => (&p.storage, Some(p.content_identity.as_str())),
             Some(ProjectMediaPayload::Psd(p)) => (&p.storage, Some(p.document_identity.as_str())),
             Some(ProjectMediaPayload::ImageSequence(p)) => {
@@ -321,7 +302,5 @@ impl ProjectMediaBinding {
     }
 }
 
-#[cfg(test)]
-mod legacy_tests;
 #[cfg(test)]
 mod tests;

@@ -10,6 +10,7 @@ test("snapshot media reuse retains old documents and invalidates when source ide
   try {
     let saves = 0;
     const project = {
+      schemaVersion: 10,
       sources: [{ id: "source", contentIdentity: "first", relativePath: "old.wav" }],
       compositions: [{ id: "scene", width: 320 }],
     };
@@ -74,6 +75,7 @@ test("snapshot requests bind trusted plugin contents and explicit unavailable id
   try {
     const reference = { pluginId: "com.example.cloud", nodeType: "cloud" };
     const project = {
+      schemaVersion: 10,
       sources: [],
       compositions: [{ id: "scene", layers: [{ kind: "generator", generator: reference }] }],
     };

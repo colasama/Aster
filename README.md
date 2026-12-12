@@ -115,8 +115,8 @@ Read [Architecture](docs/ARCHITECTURE.md) for the project layout and
    the change's purpose and validation results.
 
 Lefthook runs checks before commits and pushes. Rust changes must pass `cargo fmt` and Clippy with
-warnings treated as errors. Project format and plugin ABI changes need compatibility or migration
-consideration.
+warnings treated as errors. This build opens only [v10 projects](docs/PROJECT_FORMAT.md). See the
+[plugin model](docs/PLUGINS.md) for the bundled effect pack and installable plugin ABI.
 
 Follow the [Contributing Guide](CONTRIBUTING.md), [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md),
 and [Code of Conduct](CODE_OF_CONDUCT.md).

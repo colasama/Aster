@@ -5,7 +5,7 @@ import { extname, join, toNamespacedPath } from "node:path";
 import type { NativePreviewSnapshot } from "../src/core/rendering/native-preview-protocol.js";
 import { renderPathKey } from "./render-queue-paths.js";
 
-/** Preserve legacy bundle assets through authorized, immutable private copies. */
+/** Preserve linked bundle assets through authorized, immutable private copies. */
 export async function materializePreviewAssets(
   directory: string,
   document: unknown,
@@ -53,14 +53,8 @@ export async function materializePreviewAssets(
   }
   const project = document as {
     sources?: Array<{ relativePath?: string }>;
-    compositions?: Array<{ layers?: Array<{ asset?: { relativePath?: string } }> }>;
   };
-  for (const asset of [
-    ...(project.sources ?? []),
-    ...(project.compositions ?? []).flatMap((composition) =>
-      (composition.layers ?? []).flatMap((layer) => (layer.asset ? [layer.asset] : [])),
-    ),
-  ]) {
+  for (const asset of project.sources ?? []) {
     const replacement = asset.relativePath && replacements.get(asset.relativePath);
     if (replacement) asset.relativePath = replacement;
   }

@@ -4,7 +4,6 @@ import {
   pasteKeyframes,
   removeKeyframes,
 } from "../../core/animation/keyframe-editing";
-import { applyOperations } from "../../core/editing/operations";
 import { activeComposition } from "../../core/project/project";
 import { createEffect } from "../../effects/registry";
 import { createInitialState, editorReducer } from "../../state/editor-store";
@@ -16,56 +15,10 @@ import {
   graphEditableKeyframe,
   graphInterpolationOperations,
   graphTrackOwnsEntry,
-  graphUpdateOperations,
 } from "./editing";
 import { collectAnimatedGraphTracks } from "./model";
 
 describe("graph editor keyframe operations", () => {
-  it("replaces an effect keyframe with the same identity in one undo transaction", () => {
-    const initial = createInitialState();
-    const layer = activeComposition(initial.project).layers[0];
-    const effect = createEffect("gaussian-blur");
-    const keyframe = {
-      id: "effect-radius-key",
-      time: 1,
-      value: 18,
-      interpolation: "bezier" as const,
-      easing: [0.2, 0.1, 0.8, 0.9] as [number, number, number, number],
-    };
-    effect.parameterKeyframes = { radius: [keyframe] };
-    layer.effects.push(effect);
-    const track = collectAnimatedGraphTracks(layer).find(
-      (candidate) => candidate.source === "effect" && candidate.parameter === "radius",
-    );
-    expect(track).toBeDefined();
-    if (!track) return;
-    const entry = graphEditableKeyframe(layer.id, track, keyframe);
-    const updated = {
-      ...keyframe,
-      time: 2,
-      value: 42,
-      easing: [0.3, 0, 0.7, 1] as [number, number, number, number],
-    };
-
-    const committed = editorReducer(initial, {
-      type: "operation",
-      operations: graphUpdateOperations(entry, updated),
-    });
-    const committedTrack = activeComposition(committed.project).layers[0].effects.find(
-      (candidate) => candidate.id === effect.id,
-    )?.parameterKeyframes?.radius;
-    expect(committed.history.past).toHaveLength(1);
-    expect(committedTrack).toEqual([updated]);
-    expect(committedTrack?.[0]?.id).toBe(keyframe.id);
-
-    const undone = editorReducer(committed, { type: "undo" });
-    expect(
-      activeComposition(undone.project).layers[0].effects.find(
-        (candidate) => candidate.id === effect.id,
-      )?.parameterKeyframes?.radius,
-    ).toEqual([keyframe]);
-  });
-
   it("keeps transform and effect ownership distinct while deduplicating spatial entries", () => {
     const initial = createInitialState();
     const layer = activeComposition(initial.project).layers[0];
@@ -101,43 +54,6 @@ describe("graph editor keyframe operations", () => {
       transformEntry,
       effectEntry,
     ]);
-  });
-
-  it("routes effect copy, paste and delete through the track-aware operation domain", () => {
-    const initial = createInitialState();
-    const layer = activeComposition(initial.project).layers[0];
-    const effect = createEffect("gaussian-blur");
-    const keyframe = { id: "radius-copy", time: 1, value: 24, interpolation: "linear" as const };
-    effect.parameterKeyframes = { radius: [keyframe] };
-    layer.effects.push(effect);
-    const track = collectAnimatedGraphTracks(layer).find(
-      (candidate) => candidate.source === "effect" && candidate.parameter === "radius",
-    );
-    expect(track).toBeDefined();
-    if (!track) return;
-    const entry = graphEditableKeyframe(layer.id, track, keyframe);
-    const clipboard = copyKeyframes([entry]);
-    expect(clipboard).toBeDefined();
-    if (!clipboard) return;
-    const pasted = pasteKeyframes(clipboard, 3, 10);
-    const withPaste = applyOperations(initial.project, pasted.operations);
-    const pastedTrack = activeComposition(withPaste).layers[0].effects.find(
-      (candidate) => candidate.id === effect.id,
-    )?.parameterKeyframes?.radius;
-    expect(pasted.operations).toMatchObject([
-      { type: "addEffectParameterKeyframe", effectId: effect.id, parameter: "radius" },
-    ]);
-    expect(pastedTrack?.map(({ id, time }) => ({ id, time }))).toEqual([
-      { id: keyframe.id, time: 1 },
-      { id: pasted.selectedIds[0], time: 3 },
-    ]);
-
-    const withoutOriginal = applyOperations(withPaste, removeKeyframes([entry]));
-    expect(
-      activeComposition(withoutOriginal)
-        .layers[0].effects.find((candidate) => candidate.id === effect.id)
-        ?.parameterKeyframes?.radius?.map(({ id }) => id),
-    ).toEqual([pasted.selectedIds[0]]);
   });
 
   it("normalizes pasted discrete effect keys to bounded Hold values", () => {

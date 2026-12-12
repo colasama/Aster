@@ -1,3 +1,4 @@
+import { EFFECT_BY_TYPE } from "../../effects/registry";
 import { layerSupportsMotionBlur, normalizeMotionBlurSettings } from "../animation/motion-blur";
 
 import { assertMatchingPathTopology } from "../animation/path-morph";
@@ -97,8 +98,6 @@ export function applyOperation(project: Project, operation: Operation): void {
     return;
   }
   if (operation.type === "addProjectFolder") {
-    project.folders ??= [];
-    project.itemFolderIds ??= {};
     if (project.folders.some((folder) => folder.id === operation.folder.id))
       throw new Error("Project folder already exists");
     if (
@@ -134,8 +133,6 @@ export function applyOperation(project: Project, operation: Operation): void {
     return;
   }
   if (operation.type === "moveProjectItem") {
-    project.folders ??= [];
-    project.itemFolderIds ??= {};
     if (operation.folderId && !project.folders.some((folder) => folder.id === operation.folderId))
       throw new Error("Project folder does not exist");
     const itemExists =
@@ -707,7 +704,8 @@ export function applyOperation(project: Project, operation: Operation): void {
     case "setEffectLut": {
       const effect = layer.effects.find((entry) => entry.id === operation.effectId);
       if (!effect) throw new Error("Effect does not exist");
-      if (effect.type !== "lut") throw new Error("LUT resources require a 3D LUT effect");
+      if (EFFECT_BY_TYPE.get(effect.type)?.resource !== "lut3d")
+        throw new Error("LUT resources require a 3D LUT effect");
       assertLayerEffectLimits(layer);
       effect.resource = operation.resource;
       break;

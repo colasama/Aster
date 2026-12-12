@@ -57,10 +57,6 @@ fn embedded_shader_preserves_reviewed_browser_bytes() -> Result<(), ShaderError>
         "115e982faeb62b663b6d704c1583c44720338a32d7e99154be0a138c549b14f4"
     );
     assert_eq!(program.definition.entry_points.len(), 3);
-    assert_eq!(
-        catalog.programs.len(),
-        Fixture::load()?.manifest.programs.len()
-    );
     assert!(matches!(
         catalog.program("absent"),
         Err(ShaderError::UnknownProgram(_))

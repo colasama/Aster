@@ -2,7 +2,6 @@ import {
   createDefaultTextAnimator,
   normalizeTextAnimatorSettings,
 } from "../core/animation/text-animator";
-import { migrateLegacyTextAnimator } from "../core/animation/text-animator-migration";
 import type { TextAnimatorGroup } from "../core/animation/text-animator-stack";
 import { cloneTimelineLayers } from "../core/editing/clone-layers";
 import { applyOperation, type Operation, type PropertyPath } from "../core/editing/operations";
@@ -363,30 +362,7 @@ function normalizeCommand(
             groups: input.groups.map(textAnimatorGroupInput),
           }),
         };
-      const hasLegacyReveal = [
-        input.delay,
-        input.stagger,
-        input.duration,
-        input.position,
-        input.scale,
-        input.opacity,
-      ].some((value) => value !== undefined);
-      const base = hasLegacyReveal
-        ? migrateLegacyTextAnimator(
-            {
-              enabled: typeof input.enabled === "boolean" ? input.enabled : true,
-              delay: typeof input.delay === "number" ? input.delay : 0,
-              stagger: typeof input.stagger === "number" ? input.stagger : 0.04,
-              duration: typeof input.duration === "number" ? input.duration : 0.5,
-              position: Array.isArray(input.position)
-                ? [Number(input.position[0]), Number(input.position[1])]
-                : [0, 64],
-              scale: typeof input.scale === "number" ? input.scale : 80,
-              opacity: typeof input.opacity === "number" ? input.opacity : 0,
-            },
-            `${existing.id}:ai`,
-          )
-        : (existing.textAnimator ?? createDefaultTextAnimator(true));
+      const base = existing.textAnimator ?? createDefaultTextAnimator(true);
       return {
         type: "setTextAnimator",
         layerId,

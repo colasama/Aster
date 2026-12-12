@@ -1,5 +1,4 @@
-// Renders tests/golden cases with the native CLI and compares them with committed reference PNGs.
-// Usage: node scripts/golden.mjs [--update] [--only id,id] [--cli path]
+// Usage: pnpm test:golden [--only id,id] [--cli path] [--update]
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -11,131 +10,139 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import {
+  defaultCli,
+  frameRequest,
+  frameSettings,
+  goldenRoot,
+  mediaArgs,
+  root,
+  selectCases,
+} from "./golden-cases.mjs";
+import { nativeReleaseBuild } from "./native-build.mjs";
 
-const root = resolve(import.meta.dirname, "..");
 const { values } = parseArgs({
   options: { update: { type: "boolean" }, only: { type: "string" }, cli: { type: "string" } },
 });
-const exe = process.platform === "win32" ? ".exe" : "";
-const cli = values.cli ?? join(root, "target/release", `aster-render-cli${exe}`);
-if (!values.cli)
-  execFileSync("cargo", ["build", "--release", "-p", "aster-render-cli"], {
-    cwd: root,
-    stdio: "inherit",
-  });
+const cases = selectCases(values.only);
+const cli = values.cli ?? defaultCli;
+if (!values.cli) {
+  const { file, args } = nativeReleaseBuild("golden");
+  execFileSync(file, args, { cwd: root, stdio: "inherit" });
+}
 
-const goldenRoot = join(root, "tests/golden");
-const only = values.only?.split(",");
-const cases = JSON.parse(readFileSync(join(goldenRoot, "cases.json"), "utf8")).filter(
-  (entry) => !only || only.includes(entry.id),
-);
+const start = performance.now();
 const work = mkdtempSync(join(tmpdir(), "aster-golden-"));
 const failures = [];
+let identical = 0;
+let compared = 0;
 
-try {
-  for (const entry of cases) {
-    const project = join(goldenRoot, "projects", `${entry.id}.json`);
-    const composition = JSON.parse(readFileSync(project, "utf8")).compositions.find(
-      (item) => item.id === entry.composition,
-    );
-    const rate = composition.frameRate.numerator / composition.frameRate.denominator;
-    const scale = { ssaa2x: 2, ssaa4x: 4 }[entry.aa] ?? 1;
-    const renderTarget = { width: entry.size.width * scale, height: entry.size.height * scale };
+function renderBatch() {
+  const jobs = cases.map((entry) => {
     const request = join(work, `${entry.id}.request.json`);
     writeFileSync(
       request,
       JSON.stringify({
-        settings: {
-          resources: {
-            visualization: "beauty",
-            locale: "en-US",
-            layouts: {},
-            surface: {
-              revision: 1,
-              maxTextureDimension: 4096,
-              memoryBudgetMb: 512,
-              renderScale: scale,
-            },
-            maximumRasterDimension: 8192,
-            maximumRasterPixels: 67108864,
-          },
-          selectedLayerId: null,
-          shadowMapSize: 1024,
-        },
-        frames: entry.frames.map((frame) => ({
-          frame: {
-            snapshotScope: "golden",
-            projectRevision: 1,
-            compositionId: entry.composition,
-            time: frame / rate,
-            target: entry.size,
-            renderTarget,
-            antiAliasing: entry.aa,
-            shadowsEnabled: true,
-          },
-        })),
+        settings: frameSettings(entry),
+        frames: entry.frames.map((frame) => ({ frame: frameRequest(entry, frame) })),
         plugins: [],
       }),
     );
-    const out = join(work, entry.id);
-    const render = spawnSync(
-      cli,
-      [
-        "render-project",
-        ...["--project", project, "--request", request, "--out", out],
-        ...["--ffmpeg", join(root, "build/ffmpeg", `ffmpeg${exe}`)],
-        ...["--ffprobe", join(root, "build/ffmpeg", `ffprobe${exe}`)],
-      ],
-      { encoding: "utf8" },
+    return { project: entry.project, request, out: join(work, entry.id) };
+  });
+  const batch = join(work, "jobs.json");
+  writeFileSync(batch, JSON.stringify(jobs));
+  const result = spawnSync(
+    cli,
+    ["render-project", "--batch", batch, "--temporary-capture", ...mediaArgs],
+    {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const failed = cases.find(({ id }) => !existsSync(join(work, id, "report.json")));
+    throw new Error(
+      `Render failed at ${failed?.id ?? "batch end"}: ${result.stderr || result.stdout.trim().split("\n").at(-1) || result.signal}`,
     );
-    if (render.status !== 0) {
-      failures.push(`${entry.id}: render failed\n${(render.stderr || render.stdout).trim()}`);
-      continue;
-    }
-    const backend = JSON.parse(
-      readFileSync(join(out, "report.json"), "utf8"),
-    ).adapter.backend.toLowerCase();
-    for (const [index, frame] of entry.frames.entries()) {
-      const candidate = join(out, String(index), "candidate.png");
-      const reference = join(goldenRoot, backend, entry.id, `${frame}.png`);
-      if (values.update) {
-        mkdirSync(join(goldenRoot, backend, entry.id), { recursive: true });
-        copyFileSync(candidate, reference);
-        continue;
-      }
-      if (!existsSync(reference)) {
-        failures.push(`${entry.id}@${frame}: no ${backend} reference`);
-        continue;
-      }
-      try {
-        execFileSync(
-          cli,
-          [
-            "compare",
-            "--reference",
-            reference,
-            "--candidate",
-            candidate,
-            "--tolerance",
-            entry.tolerance ?? "gpu",
-          ],
-          { stdio: "ignore" },
-        );
-      } catch {
-        failures.push(`${entry.id}@${frame}: differs from ${reference}`);
-      }
-    }
-    console.log(
-      `${entry.id}: ${values.update ? "updated" : "checked"} ${entry.frames.length} frames`,
+  }
+}
+
+function compare(entry, frame, candidate, reference) {
+  const label = `${entry.id}@${frame}`;
+  if (!existsSync(reference)) {
+    failures.push(`${label}: missing ${reference}`);
+    return;
+  }
+  // Different PNG encodings can represent the same pixels. Keep the native comparator authoritative.
+  if (readFileSync(candidate).equals(readFileSync(reference))) {
+    identical++;
+    return;
+  }
+  compared++;
+  const result = spawnSync(
+    cli,
+    ["compare", "--reference", reference, "--candidate", candidate, "--tolerance", entry.tolerance],
+    { encoding: "utf8" },
+  );
+  if (result.error) throw result.error;
+  if (result.status === 1)
+    failures.push(`${label}: outside ${entry.tolerance} tolerance for ${reference}`);
+  else if (result.status !== 0)
+    failures.push(
+      `${label}: comparison failed: ${result.stderr || result.stdout || result.signal}`,
     );
+}
+
+try {
+  renderBatch();
+  const outputs = cases.flatMap((entry) => {
+    const directory = join(work, entry.id);
+    const report = JSON.parse(readFileSync(join(directory, "report.json"), "utf8"));
+    const backend = report.adapter.backend.toLowerCase();
+    if (
+      !/^[a-z0-9]+$/.test(backend) ||
+      report.status !== "passed" ||
+      report.frames.length !== entry.frames.length
+    )
+      throw new Error(`Invalid batch report for ${entry.id}`);
+    return entry.frames.map((frame, index) => {
+      const receipt = report.frames[index];
+      const candidate = join(directory, String(index), "candidate.png");
+      if (
+        receipt.index !== index ||
+        receipt.width !== entry.size.width ||
+        receipt.height !== entry.size.height ||
+        !existsSync(candidate)
+      )
+        throw new Error(`Missing or invalid capture for ${entry.id}@${frame}`);
+      return {
+        entry,
+        frame,
+        candidate,
+        reference: join(goldenRoot, backend, entry.id, `${frame}.png`),
+      };
+    });
+  });
+  for (const { entry, frame, candidate, reference } of outputs) {
+    if (values.update) {
+      mkdirSync(dirname(reference), { recursive: true });
+      copyFileSync(candidate, reference);
+    } else compare(entry, frame, candidate, reference);
+  }
+  const detail = values.update
+    ? "updated"
+    : `${identical} identical, ${compared} compared, ${failures.length} failed`;
+  console.log(
+    `${cases.length} cases, ${outputs.length} frames (${detail}) in ${((performance.now() - start) / 1000).toFixed(2)}s`,
+  );
+  if (failures.length) {
+    console.error(failures.join("\n"));
+    process.exitCode = 1;
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
-}
-
-if (failures.length) {
-  console.error(failures.join("\n"));
-  process.exitCode = 1;
 }

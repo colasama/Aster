@@ -302,7 +302,7 @@ export async function readRecoverySnapshot(
   try {
     return await openPersistedProjectDocument(JSON.parse(document), false);
   } catch {
-    storage.removeItem(RECOVERY_KEY);
+    // An unreadable snapshot may belong to another build. Keep the original bytes.
     return undefined;
   }
 }
@@ -457,6 +457,8 @@ export async function openPersistedProjectDocument(
 ): Promise<Project> {
   const { document, mediaImports } = splitPersistedMediaImports(value);
   const project = validateProjectDocument(document);
+  if (project.sources.some((source) => source.dataUrl !== undefined))
+    throw new Error("Stored footage requires a mediaImports payload or a linked source");
   await prepareProjectFonts(project);
   await hydratePersistedMediaImports(project, mediaImports, {
     allowResolvedPaths: allowResolvedMediaPaths,
@@ -480,7 +482,6 @@ function hydrateRuntimeAssetUrls(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
   const document = value as {
     sources?: Array<Record<string, unknown>>;
-    compositions?: Array<{ layers?: Array<{ asset?: Record<string, unknown> }> }>;
   };
   for (const source of document.sources ?? []) {
     const resolvedPath = source.resolvedPath;
@@ -488,13 +489,6 @@ function hydrateRuntimeAssetUrls(value: unknown): unknown {
     source.runtimeUrl = convertFileSrc(resolvedPath);
     delete source.resolvedPath;
   }
-  for (const composition of document.compositions ?? [])
-    for (const layer of composition.layers ?? []) {
-      const resolvedPath = layer.asset?.resolvedPath;
-      if (typeof resolvedPath !== "string" || !layer.asset) continue;
-      layer.asset.runtimeUrl = convertFileSrc(resolvedPath);
-      delete layer.asset.resolvedPath;
-    }
   return value;
 }
 

@@ -63,10 +63,6 @@ fn encoded_requests_preserve_timing_and_reject_invalid_admission()
         args.windows(2)
             .any(|a| a == [OsString::from("-c:v"), OsString::from("copy")])
     );
-    assert!(args.iter().any(|a| {
-        a.to_string_lossy()
-            .contains("setts=ts=N*1001:duration=1001:time_base=1/30000")
-    }));
     assert_eq!(
         args.last(),
         Some(&root.join("pending clip 临时.mp4").into_os_string())

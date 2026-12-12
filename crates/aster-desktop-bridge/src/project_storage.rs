@@ -59,7 +59,7 @@ impl ProjectStorage {
         mut project: serde_json::Value,
     ) -> Result<(), String> {
         let bundle = PathBuf::from(path);
-        aster_project::ProjectBundle::validate_editor(&project, false)
+        aster_project::ProjectBundle::validate_editor(&project)
             .map_err(|error| error.to_string())?;
         let bundle = self
             .bundle(&bundle)
@@ -124,7 +124,7 @@ impl ProjectStorage {
         mut project: serde_json::Value,
     ) -> Result<(), String> {
         let bundle = PathBuf::from(path);
-        aster_project::ProjectBundle::validate_editor(&project, false)
+        aster_project::ProjectBundle::validate_editor(&project)
             .map_err(|error| error.to_string())?;
         let bundle = self
             .bundle(&bundle)
@@ -184,29 +184,6 @@ impl ProjectStorage {
             };
             if let Some(resolved) = Self::resolve_asset(bundle, source)? {
                 assets.push(resolved);
-            }
-        }
-        for composition in project
-            .get_mut("compositions")
-            .and_then(serde_json::Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            for layer in composition
-                .get_mut("layers")
-                .and_then(serde_json::Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                let Some(asset) = layer
-                    .get_mut("asset")
-                    .and_then(serde_json::Value::as_object_mut)
-                else {
-                    continue;
-                };
-                if let Some(resolved) = Self::resolve_asset(bundle, asset)? {
-                    assets.push(resolved);
-                }
             }
         }
         Ok(assets)

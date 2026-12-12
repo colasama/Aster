@@ -68,7 +68,8 @@ pub use preview_consumer::{PreviewConsumer, RemotePreviewFrame};
 #[cfg(windows)]
 pub use preview_guard::{PreviewGuardError, PreviewHandleGuard};
 mod output;
-mod program_time;
+#[cfg(test)]
+mod program_time_tests;
 mod pyramid;
 mod pyramid_levels;
 mod region_program;

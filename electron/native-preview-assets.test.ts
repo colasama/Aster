@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { materializePreviewAssets } from "./native-preview-assets";
 import { admittedPath, renderPathKey } from "./render-queue-paths";
 
-test("legacy snapshots preserve authorized assets and never rewrite an earlier content copy", async () => {
+test("preview snapshots preserve authorized assets and never rewrite an earlier content copy", async () => {
   const directory = await mkdtemp(join(tmpdir(), "aster-preview-assets-"));
   try {
     const source = join(directory, "source.wav");

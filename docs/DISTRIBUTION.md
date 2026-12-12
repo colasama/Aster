@@ -32,9 +32,8 @@ Auto-update remains disabled for the MVP. Enabling it requires all of the follow
    before stable metadata is updated.
 
 The updater may replace application binaries only. It never rewrites project files, plugins, caches,
-or preferences. The project loader now has a sequential migration registry, but version 1 remains the
-earliest supported schema; release notes must call out schema changes and their registered migration
-range before users save with a new build.
+or preferences. This build reads and writes only v10 projects. Release notes must identify any
+change to the accepted project schema.
 
 ## Crash reporting opt-in
 

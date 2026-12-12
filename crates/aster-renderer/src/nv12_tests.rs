@@ -5,7 +5,6 @@ use std::{
     time::Duration,
 };
 
-use aster_render::NativeBackend;
 use aster_render_ir::Extent2d;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -29,7 +28,10 @@ struct Nv12Evidence {
 impl Nv12Fixture {
     fn reference(rgba: &[u8], size: Extent2d) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut command = Command::new(root.join("build/ffmpeg/ffmpeg.exe"));
+        let mut command = Command::new(
+            root.join("build/ffmpeg/ffmpeg")
+                .with_extension(std::env::consts::EXE_EXTENSION),
+        );
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -107,7 +109,7 @@ fn nv12_budget_counts_both_buffers_and_rejects_odd_dimensions()
 }
 
 #[test]
-#[ignore = "requires GPU"]
+#[ignore = "requires GPU and packaged FFmpeg"]
 fn gpu_nv12_matches_explicit_bt709_swscale_colors_and_chroma_phase()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -116,15 +118,8 @@ fn gpu_nv12_matches_explicit_bt709_swscale_colors_and_chroma_phase()
         height: 32,
     };
     let mut renderer = NativeRenderer::new(NativeOptions {
-        backend: NativeBackend::Dx12,
-        adapter_name: None,
-        dxcompiler: Some(root.join("node_modules/electron/dist/dxcompiler.dll")),
-        gpu_budget_bytes: 64 * 1024 * 1024,
-        layer_cache_bytes: 0,
-        effect_pipeline_entries: 16,
-        gpu_timestamps: false,
-        effect_regions: true,
-        timeout: Duration::from_secs(30),
+        dxcompiler: cfg!(windows).then(|| root.join("node_modules/electron/dist/dxcompiler.dll")),
+        ..NativeOptions::for_gpu_test(64 * 1024 * 1024, 0)
     })?;
     renderer.prepare_nv12(size)?;
     assert!(

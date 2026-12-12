@@ -55,7 +55,6 @@ pub use camera::{
 pub use cloner::{ClonerFrame, ClonerInstance, ClonerLimits, ClonerTrack};
 pub use effects::{
     EffectColorTrack, EffectFrame, EffectLimits, EffectMaskInput, EffectProgram, EffectTrack,
-    PixelParameter,
 };
 pub use expression::{
     ExpressionBinding, ExpressionContext, ExpressionError, ExpressionLimits, ExpressionProgram,

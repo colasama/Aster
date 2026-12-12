@@ -36,29 +36,7 @@ impl RegionProgram {
             if op.iter().any(|value| !value.is_finite()) {
                 return None;
             }
-            match op[0] {
-                2.0 if (2.0..=65536.0).contains(&op[1]) => {}
-                3.0 if op[1..8].iter().all(|value| (0.0..=1.0).contains(value)) => {}
-                4.0 if op[1..5].iter().all(|value| (0.0..=1.0).contains(value)) => {}
-                32.0 if (0.0..=1.0).contains(&op[1])
-                    && op[2..9].iter().all(|value| value.abs() <= 65504.0) => {}
-                132.0
-                    if op[1..5].iter().all(|value| (0.0..=1.0).contains(value))
-                        && (0.0..=1_000_000.0).contains(&op[5])
-                        && (0.0..=1.0).contains(&op[6])
-                        && (0.05..=64.0).contains(&op[7]) =>
-                {
-                    padding += f64::from(op[5]);
-                }
-                134.0
-                    if op[1..5].iter().all(|value| (0.0..=1.0).contains(value))
-                        && op[5].abs() <= 1_000_000.0
-                        && (0.0..=2.0).contains(&op[6]) =>
-                {
-                    padding += f64::from(op[5].abs());
-                }
-                _ => return None,
-            }
+            padding += aster_effects::Opcode::padding(&op)?;
         }
         Some(padding)
     }

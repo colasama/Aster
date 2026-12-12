@@ -184,6 +184,20 @@ impl SceneProject {
         evaluation_limits: &EvaluationLimits,
         expression_limits: &ExpressionLimits,
     ) -> Result<Self, EvaluationError> {
+        if project.schema_version != Project::SCHEMA_VERSION {
+            return Err(EvaluationError::InvalidScene(format!(
+                "unsupported project schema v{}",
+                project.schema_version
+            )));
+        }
+        if project
+            .composition(&project.active_composition_id)
+            .is_none()
+        {
+            return Err(EvaluationError::InvalidScene(
+                "missing active composition".into(),
+            ));
+        }
         if project.compositions.len() > limits.max_compositions
             || project
                 .compositions

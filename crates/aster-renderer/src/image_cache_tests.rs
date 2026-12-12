@@ -45,23 +45,8 @@ impl ImageFixture {
 #[ignore = "requires GPU"]
 fn native_image_cache_reuses_generations_and_admits_atomically()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut renderer = NativeRenderer::new(NativeOptions {
-        effect_regions: true,
-        layer_cache_bytes: 67_108_864,
-        effect_pipeline_entries: 16,
-        gpu_timestamps: false,
-        dxcompiler: None,
-        backend: if cfg!(target_os = "windows") {
-            aster_render::NativeBackend::Dx12
-        } else if cfg!(target_os = "macos") {
-            aster_render::NativeBackend::Metal
-        } else {
-            aster_render::NativeBackend::Vulkan
-        },
-        adapter_name: None,
-        gpu_budget_bytes: 1024 * 1024,
-        timeout: std::time::Duration::from_secs(30),
-    })?;
+    let mut renderer =
+        NativeRenderer::new(NativeOptions::for_gpu_test(1024 * 1024, 64 * 1024 * 1024))?;
     let gpu = (&renderer.device, &renderer.queue);
     let timeout = renderer.options.timeout;
     let mut registry = ResourceRegistry::new(ResourceLimits::default())?;

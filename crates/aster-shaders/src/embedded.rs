@@ -5,10 +5,22 @@ use crate::{ShaderCatalog, ShaderError};
 impl ShaderCatalog {
     /// Rust and the browser consume these same checked-in files without generated shader copies.
     pub fn embedded() -> Result<Self, ShaderError> {
-        Self::from_json(
+        let mut catalog = Self::from_json(
             include_str!("../../../shaders/manifest.json"),
             Self::embedded_sources(),
-        )
+        )?;
+        let effects = Self::from_json(
+            aster_effects::Effects::MANIFEST,
+            aster_effects::Effects::shader_sources(&catalog.program("srgb-display")?.source),
+        )?;
+        for (id, program) in effects.programs {
+            if catalog.programs.insert(id.clone(), program).is_some() {
+                return Err(ShaderError::Manifest(format!(
+                    "Duplicate shader program {id}"
+                )));
+            }
+        }
+        Ok(catalog)
     }
 
     pub(crate) fn embedded_sources() -> BTreeMap<String, String> {
@@ -128,7 +140,6 @@ impl ShaderCatalog {
         ]
         .into_iter()
         .map(|(path, source)| (path.to_owned(), source.to_owned()))
-        .chain(Self::embedded_post_process_sources())
         .chain(Self::embedded_runtime_sources())
         .collect()
     }

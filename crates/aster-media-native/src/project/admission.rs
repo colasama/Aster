@@ -70,14 +70,7 @@ impl NativeProjectMediaSession {
             } else {
                 Some(binding.inspect(reader, None, maximum)?)
             };
-            // The project authenticates historical locator identities before granting decoder bytes.
-            let content_identity = match (binding.payload.as_deref(), ordinary.as_ref()) {
-                (
-                    Some(ProjectMediaPayload::Still(p) | ProjectMediaPayload::Video(p)),
-                    Some(snapshot),
-                ) if p.legacy_locator.is_some() => format!("sha256:{}", snapshot.sha256),
-                _ => binding.source.content_identity.clone(),
-            };
+            let content_identity = binding.source.content_identity.clone();
             let resource = VerifiedResource::new(
                 ResourceKind::MediaSource,
                 ResourceDescriptor::MediaSource(MediaSourceDescriptor {

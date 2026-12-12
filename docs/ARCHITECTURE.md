@@ -59,8 +59,9 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 | Crate | Responsibility |
 | --- | --- |
 | `aster-types` | Shared project data and time-addressable property types |
-| `aster-timeline` | Rational time, frame rates, interpolation |
-| `aster-project` | Versioned documents, bounded upgrades, bundles, atomic persistence |
+| `aster-effect-api` | Time-sampled effect inputs and native effect definitions |
+| `aster-standard-effects` | Effect kernels, opcode metadata and the post-process WGSL program |
+| `aster-project` | Current schema validation, bundles, atomic persistence |
 | `aster-eval` | Project evaluation: animation, expressions, scene geometry, effects, text animators, audio analysis; produces frame plans |
 | `aster-render-ir` | Typed frame plans and resource descriptors with bounded validation |
 | `aster-render` | Render graph, resource lifetimes and transient aliasing |
@@ -81,7 +82,7 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/core/project` | Documents, compatibility, validation, persistence |
+| `src/core/project` | Documents, validation, persistence |
 | `src/core/editing` | Operation contracts and application, source guards, property access |
 | `src/core/animation`, `audio`, `media`, `scene`, `layers` | Time evaluation used by editor UI (inspector values, gizmos, graph editor) |
 | `src/components` | Feature panels: project, timeline, graph editor, inspector, viewport, settings, shell |
@@ -89,7 +90,9 @@ and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).
 | `src/renderer` | Canvas 2D fallback, native preview client, raster service page |
 | `src/ai` | Command registry, normalizer and scripting API shared by the agent and MCP |
 | `electron/` | Main process, preloads, preview broker, render queue, raster host |
-| `shaders/` | WGSL sources and `manifest.json`, embedded by `aster-shaders` |
+| `src/effects/` | Registration, parameter editing, resources and user presets |
+| `plugins/standard/` | Standard effect definitions, presets, Rust kernels and WGSL |
+| `shaders/` | Shared host WGSL and manifest embedded by `aster-shaders` |
 
 Tests stay beside the code they exercise; see the test policy in `AGENTS.md`.
 

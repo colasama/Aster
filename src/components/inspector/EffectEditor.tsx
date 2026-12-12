@@ -261,7 +261,7 @@ export function EffectEditor({
             )}
           />
         ))}
-      {effect.type === "lut" && (
+      {definition?.resource === "lut3d" && (
         <div className="lut-resource-editor">
           <input
             accept=".cube,text/plain"

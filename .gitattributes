@@ -4,21 +4,3 @@
 *.png binary
 *.ico binary
 *.icns binary
-tests/parity/material-draw/reference/*.bin binary
-
-tests/parity/lut-draw/reference/*.bin binary
-tests/parity/root-scene/reference/*.bin binary
-tests/parity/native-surface-post/*.bin binary
-tests/parity/native-surface-post/*.fpln binary
-tests/parity/native-auxiliary-primary/*.bin binary
-tests/parity/native-auxiliary-primary/*.fpln binary
-tests/parity/native-surface-frame/**/*.bin binary
-tests/parity/native-surface-frame/**/*.fpln binary
-tests/parity/native-temporal-text/*.fpln binary
-tests/parity/native-temporal-text/*.rgba binary
-tests/parity/native-glyph-composite/*.rgba binary
-tests/parity/native-temporal-frame/**/*.fpln binary
-tests/parity/native-temporal-frame/resources/*.bin binary
-
-tests/parity/native-motion-frame/**/*.fpln binary
-tests/parity/native-motion-frame/**/*.bin binary

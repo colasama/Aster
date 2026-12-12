@@ -1,9 +1,10 @@
+import { effects } from "../../plugins";
 import type { Operation } from "../core/editing/operations";
 import type { Layer } from "../core/types";
 import { createEffect } from "./registry";
 
-export const LAYER_STYLE_TYPES = ["outer-glow", "drop-shadow", "color-overlay"] as const;
-export type LayerStyleType = (typeof LAYER_STYLE_TYPES)[number];
+export type LayerStyleType = keyof typeof effects.styles;
+export const LAYER_STYLE_TYPES = Object.keys(effects.styles) as LayerStyleType[];
 
 export function canAddLayerStyle(layers: readonly Layer[]): boolean {
   return (
@@ -22,7 +23,7 @@ export function addLayerStyleOperations(
   if (!canAddLayerStyle(layers)) return [];
   return layers.map((layer) => {
     const effect = createEffect(type);
-    if (type === "color-overlay") effect.parameters.opacity = 100;
+    Object.assign(effect.parameters, effects.styles[type]);
     return { type: "addEffect", layerId: layer.id, effect };
   });
 }

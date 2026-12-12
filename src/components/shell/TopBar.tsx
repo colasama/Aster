@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { effects } from "../../../plugins";
 import { evaluateAnimatable } from "../../core/animation/timeline";
 import { getProperty } from "../../core/editing/operations";
 import { createLayerForComposition } from "../../core/layers/layer-factory";
@@ -232,12 +233,7 @@ export function TopBar() {
       newLight: "light",
       newParticles: "generator",
     };
-    const effectTypes: Partial<Record<MenuItemId, string>> = {
-      glow: "glow",
-      blur: "kawase-blur",
-      colorMatrix: "color-matrix",
-      looks: "looks-color-lab",
-    };
+    const effectTypes: Partial<Record<MenuItemId, string>> = effects.menu;
     if (item === "newProject") {
       void lifecycle.guardReplacement().then(async (confirmed) => {
         if (!confirmed) return;

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 10,
   "id": "11111111-1111-4111-8111-111111111111",
   "name": "Minimal Golden Motion",
   "activeCompositionId": "22222222-2222-4222-8222-222222222222",
@@ -14,7 +14,10 @@
         "denominator": 1
       },
       "duration": 2,
-      "workArea": { "start": 0, "end": 2 },
+      "workArea": {
+        "start": 0,
+        "end": 2
+      },
       "background": [0.015, 0.02, 0.04, 1],
       "layers": [
         {
@@ -32,26 +35,65 @@
           "size": [320, 180],
           "transform": {
             "position": [
-              { "mode": "static", "value": 160 },
-              { "mode": "static", "value": 90 },
-              { "mode": "static", "value": 0 }
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
             ],
             "rotation": [
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 }
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
             ],
             "scale": [
-              { "mode": "static", "value": 100 },
-              { "mode": "static", "value": 100 },
-              { "mode": "static", "value": 100 }
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
             ],
             "anchor": [
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 }
+              {
+                "mode": "static",
+                "value": 160
+              },
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
             ],
-            "opacity": { "mode": "static", "value": 100 }
+            "opacity": {
+              "mode": "static",
+              "value": 100
+            }
           },
           "effects": [],
           "shape": {
@@ -66,7 +108,8 @@
             "dashGap": 0,
             "lineCap": "round",
             "lineJoin": "round"
-          }
+          },
+          "motionBlur": false
         },
         {
           "id": "44444444-4444-4444-8444-444444444444",
@@ -100,23 +143,56 @@
                   }
                 ]
               },
-              { "mode": "static", "value": 90 },
-              { "mode": "static", "value": 0 }
+              {
+                "mode": "static",
+                "value": 90
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
             ],
             "rotation": [
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 }
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
             ],
             "scale": [
-              { "mode": "static", "value": 100 },
-              { "mode": "static", "value": 100 },
-              { "mode": "static", "value": 100 }
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              },
+              {
+                "mode": "static",
+                "value": 100
+              }
             ],
             "anchor": [
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 },
-              { "mode": "static", "value": 0 }
+              {
+                "mode": "static",
+                "value": 32
+              },
+              {
+                "mode": "static",
+                "value": 32
+              },
+              {
+                "mode": "static",
+                "value": 0
+              }
             ],
             "opacity": {
               "mode": "animated",
@@ -155,11 +231,22 @@
             "dashGap": 0,
             "lineCap": "round",
             "lineJoin": "round"
-          }
+          },
+          "motionBlur": false
         }
-      ]
+      ],
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngle": 180,
+        "shutterPhase": -90,
+        "samplesPerFrame": 8,
+        "adaptiveSampleLimit": 32
+      }
     }
   ],
   "commandLog": [],
-  "updatedAt": "2026-08-20T00:00:00.000Z"
+  "updatedAt": "2026-08-20T00:00:00.000Z",
+  "sources": [],
+  "folders": [],
+  "itemFolderIds": {}
 }

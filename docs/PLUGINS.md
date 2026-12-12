@@ -1,11 +1,28 @@
 # Plugin model
 
-Aster plugins are declarative and capability-based. A `plugin.toml` manifest supplies a stable ID,
+Installable Aster plugins are declarative and capability-based. A `plugin.toml` manifest supplies a stable ID,
 numeric semantic version, API version, WGSL entry point, capabilities, and typed parameters.
 
 Plugin authors can copy `examples/plugin-ci-template.yml` into their repository and replace the two
 repository/ref placeholders with the final Aster slug and a pinned tag or commit. The workflow runs
 the same manifest, WGSL, ABI, capability, and parameter validation used by the host application.
+
+## Bundled effect pack
+
+The workspace selects a trusted effect pack at build time. `plugins/index.ts` supplies the
+editor catalog, action defaults and presets through `plugins/api.ts`. The Cargo workspace
+dependency `aster-effects` selects the matching native implementation in `plugins/standard`.
+Change both entries together when replacing a pack.
+
+`aster-effect-api` defines a sampled frame and a definition containing the execution mode,
+pixel-scaled parameters, animated color tracks, LUT requirement and encoder. The host evaluates
+tracks at the requested time and packs up to 64 operations of 16 floats each, including masks.
+The pack owns opcode validation, sampling bounds, specialization and clock dependencies.
+Its WGSL manifest imports the shared display helper and passes through the same Naga validation
+as host shaders. The browser loads only the host shader manifest.
+
+This pack ships with the binary. The plugin manager and safe mode govern separately installed
+packages. Project files cannot supply Rust code or replace the bundled opcode table.
 
 ## Levels
 

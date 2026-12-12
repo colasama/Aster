@@ -5,6 +5,7 @@ import type { AsterDesktopApi } from "../../desktop/api";
 import { createBlankProject } from "./project";
 import {
   clearCurrentProjectPath,
+  readRecoverySnapshot,
   saveProjectDocument,
   storeRecoverySnapshot,
 } from "./project-file";
@@ -16,6 +17,18 @@ afterEach(() => {
 });
 
 describe("native project persistence", () => {
+  it("recovers unsaved edits and preserves unreadable snapshots for manual recovery", async () => {
+    const project = createBlankProject();
+    project.name = "Unsaved edit";
+    await storeRecoverySnapshot(project);
+    expect((await readRecoverySnapshot())?.name).toBe(project.name);
+    const key = window.localStorage.key(0);
+    if (!key) throw new Error("Missing browser recovery key");
+    window.localStorage.setItem(key, "{broken");
+    expect(await readRecoverySnapshot()).toBeUndefined();
+    expect(window.localStorage.getItem(key)).toBe("{broken");
+  });
+
   it("queues a newer autosave behind an in-flight primary save", async () => {
     let releasePrimarySave: (() => void) | undefined;
     const primarySave = new Promise<void>((resolve) => {

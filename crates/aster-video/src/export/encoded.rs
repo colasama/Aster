@@ -85,12 +85,10 @@ impl EncodedVideoExportRequest {
         if let Some(audio) = &self.audio {
             args.extend(["-i".into(), audio.source_path.as_os_str().to_owned()]);
         }
-        let timestamps = format!(
-            "setts=ts=N*{}:duration={}:time_base=1/{}",
-            self.frame_rate_denominator, self.frame_rate_denominator, self.frame_rate_numerator
-        );
+        // One tick per encoded frame, including fractional frame rates.
         let bitstream = format!(
-            "{timestamps},h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
+            "setts=ts=N:duration=1:time_base={}/{},h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+            self.frame_rate_denominator, self.frame_rate_numerator
         );
         args.extend([
             "-map".into(),

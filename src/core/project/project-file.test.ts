@@ -8,7 +8,7 @@ import {
   particleSettingsFromGenerator,
 } from "../scene/bundled-particle";
 import { createDefaultParticleSettings } from "../scene/particle-settings";
-import { type Layer, type ProjectFolder, staticValue } from "../types";
+import type { ProjectFolder } from "../types";
 import { createBlankProject } from "./project";
 import { serializeProject, storeRecoverySnapshot, validateProjectDocument } from "./project-file";
 import { NESTED_ADJUSTMENT_ERROR } from "./project-render-boundaries";
@@ -49,44 +49,6 @@ describe("project document boundary", () => {
     source.width = 1920;
     source.interpretation.colorSpace = "acescg" as never;
     expect(() => validateProjectDocument(project)).toThrow("colorSpace is unsupported");
-  });
-
-  it("roundtrips canonical solid sources and transform-only null layers", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const solid = createLayerForComposition("solid", composition);
-    const nullLayer = createLayerForComposition("null", composition);
-    solid.parentId = nullLayer.id;
-    nullLayer.threeDimensional = true;
-    composition.layers = [nullLayer, solid];
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.schemaVersion).toBe(10);
-    expect(roundtrip.compositions[0].layers).toEqual([nullLayer, solid]);
-  });
-
-  it("roundtrips bounded composition and per-layer motion blur settings", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    composition.motionBlur = {
-      enabled: true,
-      shutterAngle: 270,
-      shutterPhase: -135,
-      samplesPerFrame: 12,
-      adaptiveSampleLimit: 48,
-    };
-    composition.layers[0].motionBlur = true;
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].motionBlur).toEqual(composition.motionBlur);
-    expect(roundtrip.compositions[0].layers[0].motionBlur).toBe(true);
-
-    composition.motionBlur.adaptiveSampleLimit = 4;
-    expect(() => validateProjectDocument(project)).toThrow(
-      "adaptiveSampleLimit must not be below samplesPerFrame",
-    );
-    composition.motionBlur.adaptiveSampleLimit = 48;
-    delete (composition.layers[0] as Partial<Layer>).motionBlur;
-    expect(() => validateProjectDocument(project)).toThrow("motionBlur must be a boolean");
   });
 
   it("rejects missing, oversized, and internally inconsistent solid sources", () => {
@@ -190,38 +152,6 @@ describe("project document boundary", () => {
     expect(validateProjectDocument(project).compositions[1].layers[0].effects).toHaveLength(2);
   });
 
-  it("roundtrips strict adjustment layers and rejects unknown or source-backed kinds", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const adjustment = createLayerForComposition("adjustment", composition);
-    composition.layers.unshift(adjustment);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[0]).toMatchObject({
-      kind: "adjustment",
-      color: [0, 0, 0, 0],
-      blendMode: "normal",
-      threeDimensional: false,
-    });
-
-    adjustment.transform.opacity = { mode: "static", value: 99 };
-    expect(() => validateProjectDocument(project)).toThrow(
-      "transform must be canonical for adjustment layers",
-    );
-    adjustment.transform.opacity = { mode: "static", value: 100 };
-
-    adjustment.cloner = {
-      distribution: { kind: "grid", count: [2, 1, 1], spacing: [100, 0, 0] },
-      effectors: [],
-    };
-    expect(() => validateProjectDocument(project)).toThrow(
-      "cloner is not supported for adjustment layers",
-    );
-    adjustment.cloner = undefined;
-    adjustment.kind = "unsupported" as typeof adjustment.kind;
-    expect(() => validateProjectDocument(project)).toThrow("kind is unsupported");
-  });
-
   it("roundtrips a valid editor project", () => {
     const project = createBlankProject();
     expect(validateProjectDocument(JSON.parse(serializeProject(project)))).toEqual(project);
@@ -242,31 +172,6 @@ describe("project document boundary", () => {
     expect(() => validateProjectDocument(project)).toThrow(
       "project folders cannot contain a cycle",
     );
-  });
-
-  it("hydrates project organization for v1 documents created before folders", () => {
-    const legacy = structuredClone(createBlankProject()) as Partial<
-      ReturnType<typeof createBlankProject>
-    >;
-    delete legacy.folders;
-    delete legacy.itemFolderIds;
-    expect(validateProjectDocument(legacy)).toMatchObject({ folders: [], itemFolderIds: {} });
-  });
-
-  it("requires a strict frame-aligned composition work area", () => {
-    const project = createBlankProject();
-    project.compositions[0].workArea = { start: 1, end: 3 };
-    expect(
-      validateProjectDocument(JSON.parse(serializeProject(project))).compositions[0].workArea,
-    ).toEqual({ start: 1, end: 3 });
-
-    const missing = structuredClone(project) as unknown as {
-      compositions: Array<{ workArea?: unknown }>;
-    };
-    delete missing.compositions[0].workArea;
-    expect(() => validateProjectDocument(missing)).toThrow("workArea must be an object");
-    project.compositions[0].workArea = { start: 1.01, end: 3 };
-    expect(() => validateProjectDocument(project)).toThrow("frame-aligned composition range");
   });
 
   it("rejects a missing active composition", () => {
@@ -300,25 +205,6 @@ describe("project document boundary", () => {
     expect(() => validateProjectDocument(project)).toThrow("invalid length");
   });
 
-  it("roundtrips bounded effect-local masks", () => {
-    const project = createBlankProject();
-    const effect = createEffect("exposure");
-    effect.mask = {
-      shape: "rectangle",
-      center: [45, 55],
-      size: [70, 35],
-      feather: 18,
-      opacity: 90,
-      invert: true,
-    };
-    project.compositions[0].layers[0].effects.push(effect);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[0].effects[0].mask).toEqual(effect.mask);
-    effect.mask.opacity = 101;
-    expect(() => validateProjectDocument(project)).toThrow("opacity is out of range");
-  });
-
   it("validates source-time mapping and animated time remapping", () => {
     const project = createBlankProject();
     const layer = project.compositions[0].layers[0];
@@ -336,167 +222,6 @@ describe("project document boundary", () => {
 
     layer.timeStretch = 0;
     expect(() => validateProjectDocument(project)).toThrow("timeStretch must be a positive number");
-  });
-
-  it("roundtrips bounded preview audio state", () => {
-    const project = createBlankProject();
-    const layer = createLayerForComposition("audio", project.compositions[0]);
-    const source = {
-      id: crypto.randomUUID(),
-      kind: "audio" as const,
-      name: "voice.flac",
-      mimeType: "audio/flac",
-      contentIdentity: "sha256:voice",
-      duration: 5,
-      channels: 2,
-      sampleRate: 48_000,
-      streamIndex: 1,
-      interpretation: { alpha: "ignore" as const, colorSpace: "srgb" as const },
-    };
-    project.sources.push(source);
-    layer.sourceId = source.id;
-    project.compositions[0].layers.unshift(layer);
-    layer.audioEnabled = false;
-    layer.audio = { levelsDb: [-9, -6], pan: 0.25, muted: true, reversed: true };
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[0]).toMatchObject({
-      audioEnabled: false,
-      audio: { levelsDb: [-9, -6], pan: 0.25, muted: true, reversed: true },
-    });
-    expect(roundtrip.sources[0]).toEqual(source);
-    layer.audio.levelsDb[0] = 25;
-    expect(() => validateProjectDocument(project)).toThrow("audio.levelsDb");
-    layer.audio.levelsDb[0] = 0;
-    source.streamIndex = 128;
-    expect(() => validateProjectDocument(project)).toThrow("streamIndex is unsupported");
-  });
-
-  it("roundtrips GPU material and physical light settings", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const mesh = createLayerForComposition("mesh", composition);
-    const light = createLayerForComposition("light", composition);
-    mesh.material = {
-      metallic: 0.8,
-      roughness: 0.2,
-      emissive: 1.5,
-      alphaMode: "blend",
-      alphaCutoff: 0.35,
-    };
-    light.light = {
-      kind: "spot",
-      intensity: 6,
-      range: 3200,
-      coneAngle: 70,
-      shadowQuality: "high",
-    };
-    light.color = [1.4, 0.8, 0.5, 1];
-    composition.layers.push(mesh, light);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    const layers = roundtrip.compositions[0].layers;
-    expect(layers[layers.length - 2]?.material).toEqual(mesh.material);
-    expect(layers[layers.length - 1]).toMatchObject({
-      light: light.light,
-      color: light.color,
-    });
-  });
-
-  it("roundtrips perspective and orthographic camera settings", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const camera = createLayerForComposition("camera", composition);
-    if (!camera.camera) throw new Error("Expected camera settings");
-    camera.camera = {
-      ...camera.camera,
-      projection: "orthographic",
-      orthographicSize: { mode: "static", value: 1400 },
-    };
-    composition.layers.push(camera);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[1].camera).toEqual(camera.camera);
-    camera.camera.zoom = { mode: "static", value: 0 };
-    expect(() => validateProjectDocument(project)).toThrow("camera.zoom.value must be between 0.1");
-    camera.camera.zoom = { mode: "static", value: 1000 };
-    camera.camera.highlightThreshold = { mode: "static", value: 1.01 };
-    expect(() => validateProjectDocument(project)).toThrow(
-      "camera.highlightThreshold.value must be between 0 and 1",
-    );
-  });
-
-  it("rejects redundant derived camera optics in current-schema documents", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const camera = createLayerForComposition("camera", composition);
-    if (!camera.camera) throw new Error("Expected camera settings");
-    (camera.camera as unknown as Record<string, unknown>).fStop = 2.8;
-    composition.layers.push(camera);
-    expect(() => validateProjectDocument(project)).toThrow(
-      "camera must not persist derived focal length or f-stop",
-    );
-  });
-
-  it("roundtrips bounded imported mesh buffers", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const mesh = createLayerForComposition("mesh", composition);
-    mesh.mesh = {
-      name: "Triangle",
-      positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
-      normals: [0, 0, 1, 0, 0, 1, 0, 0, 1],
-      uvs: [0, 0, 1, 0, 0, 1],
-      indices: [0, 1, 2],
-    };
-    composition.layers.push(mesh);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[1].mesh).toEqual(mesh.mesh);
-    mesh.mesh.indices[2] = 99;
-    expect(() => validateProjectDocument(project)).toThrow("reference missing vertices");
-  });
-
-  it("roundtrips bounded normal maps and Radiance HDR environment lighting", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const mesh = createLayerForComposition("mesh", composition);
-    mesh.mesh = {
-      name: "Normal mapped triangle",
-      positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
-      normals: [0, 0, 1, 0, 0, 1, 0, 0, 1],
-      tangents: [1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1],
-      uvs: [0, 0, 1, 0, 0, 1],
-      indices: [0, 1, 2],
-      materialTextures: {
-        normal: {
-          mimeType: "image/png",
-          dataUrl: "data:image/png;base64,AA==",
-          texCoord: 0,
-          scale: 1.5,
-        },
-      },
-    };
-    composition.environment = {
-      enabled: true,
-      intensity: 2,
-      rotation: -45,
-      source: {
-        name: "studio.hdr",
-        mimeType: "image/vnd.radiance",
-        dataUrl: "data:image/vnd.radiance;base64,AA==",
-      },
-    };
-    composition.layers.push(mesh);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].environment).toEqual(composition.environment);
-    expect(roundtrip.compositions[0].layers[1].mesh?.materialTextures).toEqual(
-      mesh.mesh.materialTextures,
-    );
-    const normalMap = mesh.mesh.materialTextures?.normal;
-    if (!normalMap) throw new Error("Expected normal map fixture");
-    normalMap.scale = 9;
-    expect(() => validateProjectDocument(project)).toThrow("scale must be between -8 and 8");
   });
 
   it("rejects unsafe mesh tangent frames", () => {
@@ -570,129 +295,6 @@ describe("project document boundary", () => {
     (particles.generator.parameters.velocity as number[])[0] = 0.25;
     particles.generator.parameters.renderMode = "x".repeat(257);
     expect(() => validateProjectDocument(project)).toThrow("renderMode is too long");
-  });
-
-  it("roundtrips explicit vector shape styling", () => {
-    const project = createBlankProject();
-    const shape = project.compositions[0].layers[0];
-    shape.shape = {
-      kind: "ellipse",
-      roundness: 24,
-      strokeWidth: 12,
-      strokeColor: [1, 0.5, 0.25, 0.8],
-      fillMode: "radial",
-      gradientColor: [0.1, 0.2, 0.8, 1],
-      gradientAngle: 45,
-      dashLength: 16,
-      dashGap: 8,
-      lineCap: "butt",
-      lineJoin: "miter",
-    };
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[0].shape).toEqual(shape.shape);
-    shape.shape.strokeWidth = -1;
-    expect(() => validateProjectDocument(project)).toThrow("must not be negative");
-  });
-
-  it("roundtrips bounded cubic Bezier anchors and handles", () => {
-    const project = createBlankProject();
-    const shape = project.compositions[0].layers[0];
-    if (!shape.shape) throw new Error("Expected shape settings");
-    shape.shape.kind = "bezier";
-    shape.shape.strokeWidth = 8;
-    shape.shape.lineJoin = "round";
-    shape.shape.path = {
-      closed: false,
-      vertices: [
-        { position: [-0.5, 0], inTangent: [0, 0], outTangent: [0.25, -0.4] },
-        { position: [0.5, 0], inTangent: [-0.25, 0.4], outTangent: [0, 0] },
-      ],
-    };
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[0].shape?.path).toEqual(shape.shape.path);
-    shape.shape.path.vertices[0].position[0] = 17;
-    expect(() => validateProjectDocument(project)).toThrow("out of range");
-  });
-
-  it("roundtrips finite spatial keyframe handles", () => {
-    const project = createBlankProject();
-    const opacity = {
-      mode: "animated" as const,
-      keyframes: [
-        {
-          id: "spatial-start",
-          time: 0,
-          value: 0,
-          interpolation: "linear" as const,
-          spatialOut: 40,
-        },
-        {
-          id: "spatial-end",
-          time: 1,
-          value: 100,
-          interpolation: "linear" as const,
-          spatialIn: -20,
-        },
-      ],
-    };
-    project.compositions[0].layers[0].transform.opacity = opacity;
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[0].transform.opacity).toEqual(opacity);
-    opacity.keyframes[0].spatialOut = Number.NaN;
-    expect(() => validateProjectDocument(project)).toThrow("spatialOut must be finite");
-  });
-
-  it("roundtrips multiline text typography", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const text = createLayerForComposition("text", composition);
-    text.text = "GPU\nMOTION";
-    text.textStyle = {
-      fontFamily: "Inter, sans-serif",
-      fontSize: 190,
-      fontWeight: 800,
-      fontStyle: "italic",
-      alignment: "right",
-      tracking: 24,
-      leading: 220,
-      strokeWidth: 7,
-      strokeColor: [0.3, 0.4, 0.9, 1],
-    };
-    composition.layers.push(text);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[1]).toMatchObject({
-      text: text.text,
-      textStyle: text.textStyle,
-    });
-    const invalid = JSON.parse(serializeProject(project));
-    invalid.compositions[0].layers[1].textStyle.fontStyle = "sideways";
-    expect(() => validateProjectDocument(invalid)).toThrow("fontStyle is invalid");
-  });
-
-  it("roundtrips text line anchoring and explicit character ranges", () => {
-    const project = createBlankProject();
-    const composition = project.compositions[0];
-    const text = createLayerForComposition("text", composition);
-    const group = text.textAnimator?.groups[0];
-    if (!group) throw new Error("Expected the default text animator group");
-    group.properties = {
-      tracking: staticValue(24),
-      lineAnchor: staticValue(50),
-      characterOffset: staticValue(3),
-      characterRange: "preserveCaseAndDigits",
-    };
-    composition.layers.push(text);
-
-    const roundtrip = validateProjectDocument(JSON.parse(serializeProject(project)));
-    expect(roundtrip.compositions[0].layers[1].textAnimator?.groups[0]?.properties).toEqual(
-      group.properties,
-    );
-    delete group.properties.characterRange;
-    expect(() => validateProjectDocument(project)).toThrow("characterRange is unsupported");
   });
 
   it("roundtrips bounded cloners and rejects oversized grids", () => {

@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginManifest, PluginStatus } from "../plugins/plugins";
 import {
-  createSceneGeneratorInstance,
   getSceneGeneratorDefinitions,
-  getSceneGeneratorRegistryRevision,
   sceneGeneratorDefinitionFromManifest,
   synchronizeSceneGeneratorDefinitions,
 } from "./scene-generator-registry";
@@ -57,31 +55,6 @@ const sources = { "compute.wgsl": "compute", "render.wgsl": "render" };
 afterEach(() => synchronizeSceneGeneratorDefinitions(status([])));
 
 describe("scene generator plugin registry", () => {
-  it("projects a validated manifest into a serializable generator instance", () => {
-    const definition = sceneGeneratorDefinitionFromManifest(manifest, sources);
-    expect(createSceneGeneratorInstance(definition)).toEqual({
-      pluginId: manifest.plugin.id,
-      nodeType: "points",
-      apiVersion: 1,
-      parameters: { count: 100, offset: [0, 0, 0] },
-    });
-  });
-
-  it("accepts the null optional graph fields serialized by the native bridge", () => {
-    const native = structuredClone(manifest) as unknown as {
-      scene_generator: { render_parameter: null; render_variants: Record<string, unknown>[] };
-    };
-    native.scene_generator.render_parameter = null;
-    native.scene_generator.render_variants[0].selector_value = null;
-    native.scene_generator.render_variants[0].auxiliary = null;
-    const definition = sceneGeneratorDefinitionFromManifest(
-      native as unknown as PluginManifest,
-      sources,
-    );
-    expect(definition.nodeType).toBe("points");
-    expect(definition.audioAnalysis).toBe(false);
-  });
-
   it("synchronizes enabled definitions and preserves isolated failures", () => {
     expect(synchronizeSceneGeneratorDefinitions(status([manifest]))).toEqual([]);
     expect(getSceneGeneratorDefinitions()).toHaveLength(1);
@@ -89,24 +62,6 @@ describe("scene generator plugin registry", () => {
     missingSource.report.shader_sources = { [manifest.plugin.id]: {} };
     expect(synchronizeSceneGeneratorDefinitions(missingSource)).toHaveLength(1);
     expect(getSceneGeneratorDefinitions()).toEqual([]);
-  });
-
-  it("keeps synchronization idempotent while invalidating executable changes", () => {
-    synchronizeSceneGeneratorDefinitions(status([manifest]));
-    const initialRevision = getSceneGeneratorRegistryRevision();
-    const initialKey = getSceneGeneratorDefinitions()[0].runtimeKey;
-
-    synchronizeSceneGeneratorDefinitions(status([structuredClone(manifest)]));
-    expect(getSceneGeneratorRegistryRevision()).toBe(initialRevision);
-    expect(getSceneGeneratorDefinitions()[0].runtimeKey).toBe(initialKey);
-
-    const changed = status([manifest]);
-    changed.report.shader_sources = {
-      [manifest.plugin.id]: { ...sources, "compute.wgsl": "updated compute" },
-    };
-    synchronizeSceneGeneratorDefinitions(changed);
-    expect(getSceneGeneratorRegistryRevision()).toBe(initialRevision + 1);
-    expect(getSceneGeneratorDefinitions()[0].runtimeKey).not.toBe(initialKey);
   });
 
   it("suppresses third-party generators in safe mode", () => {

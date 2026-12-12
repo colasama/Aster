@@ -42,8 +42,6 @@ export function sourceLocator(source: FootageSource | undefined): string | undef
   return source?.dataUrl ?? source?.runtimeUrl;
 }
 
-export { sourceContentIdentity } from "./source-content-identity.js";
-
 export function copySourceWithoutRuntimeUrl(source: FootageSource): FootageSource {
   const { runtimeUrl: _runtimeUrl, ...persisted } = source;
   return {

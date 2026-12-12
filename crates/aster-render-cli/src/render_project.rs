@@ -33,6 +33,9 @@ pub(crate) struct RenderProjectArgs {
     max_project_jobs: usize,
     #[arg(long, default_value_t = 1_073_741_824)]
     capture_output_bytes: u64,
+    /// Skip per-file disk synchronization for disposable validation captures only.
+    #[arg(long)]
+    temporary_capture: bool,
     #[command(flatten)]
     runtime: ProjectRuntimeArgs,
 }
@@ -172,6 +175,7 @@ impl RenderProjectArgs {
                 &cancellation,
             )?;
             let mut capture = ProjectCapture::new(&job.out, self.capture_output_bytes)?;
+            capture.ephemeral = self.temporary_capture;
             capture.write(std::path::Path::new("request.json"), &bytes)?;
             let mut report = ProjectReport {
                 schema_version: 1,

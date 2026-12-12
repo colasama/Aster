@@ -13,7 +13,6 @@ fn typed_editor_persistence_preserves_fields_and_rejects_future_versions_atomica
     let mut source: Value = serde_json::from_str(include_str!(
         "../../../../examples/projects/minimal-golden.aster.json"
     ))?;
-    source["schemaVersion"] = Value::from(10);
     source["vendorExtension"] = serde_json::from_str(r#"{"presentNull":null,"track":[1,2.5]}"#)?;
     let mut model: Project = serde_json::from_value(source.clone())?;
     let bundle = ProjectBundle::at(&directory);

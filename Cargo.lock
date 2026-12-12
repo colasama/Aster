@@ -116,6 +116,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aster-effect-api"
+version = "0.3.5"
+
+[[package]]
 name = "aster-encode"
 version = "0.3.5"
 dependencies = [
@@ -133,8 +137,10 @@ dependencies = [
 name = "aster-eval"
 version = "0.3.5"
 dependencies = [
+ "aster-effect-api",
  "aster-plugin",
  "aster-render-ir",
+ "aster-standard-effects",
  "aster-types",
  "clap",
  "icu_collator",
@@ -198,11 +204,9 @@ name = "aster-project"
 version = "0.3.5"
 dependencies = [
  "aster-storage",
- "aster-timeline",
  "aster-types",
  "base64",
  "clap",
- "ryu-js",
  "serde",
  "serde_json",
  "sha2",
@@ -215,13 +219,10 @@ dependencies = [
 name = "aster-render"
 version = "0.3.5"
 dependencies = [
- "aster-shaders",
  "clap",
- "flate2",
  "pollster",
  "serde",
  "serde_json",
- "sha2",
  "thiserror",
  "tracing",
  "wgpu",
@@ -311,6 +312,7 @@ dependencies = [
  "aster-render",
  "aster-render-ir",
  "aster-shaders",
+ "aster-standard-effects",
  "aster-text",
  "aster-video",
  "clap",
@@ -330,11 +332,19 @@ dependencies = [
 name = "aster-shaders"
 version = "0.3.5"
 dependencies = [
+ "aster-standard-effects",
  "naga",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
+]
+
+[[package]]
+name = "aster-standard-effects"
+version = "0.3.5"
+dependencies = [
+ "aster-effect-api",
 ]
 
 [[package]]
@@ -368,24 +378,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "aster-timeline"
-version = "0.3.5"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "aster-types"
 version = "0.3.5"
 dependencies = [
- "aster-timeline",
- "schemars",
  "serde",
  "serde_json",
- "uuid",
 ]
 
 [[package]]

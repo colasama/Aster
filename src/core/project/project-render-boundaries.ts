@@ -1,3 +1,4 @@
+import { EFFECT_BY_TYPE } from "../../effects/registry";
 import { assertAdjustmentLayerInvariants } from "../layers/adjustment-layer";
 import type { Composition, Layer, Project } from "../types";
 
@@ -21,7 +22,7 @@ export function containsCameraLayer(composition: Pick<Composition, "layers">): b
 
 export function assertLayerEffectLimits(layer: Pick<Layer, "effects">, path = "layer"): void {
   const enabledLutCount = layer.effects.filter(
-    (effect) => effect.enabled && effect.type === "lut",
+    (effect) => effect.enabled && EFFECT_BY_TYPE.get(effect.type)?.resource === "lut3d",
   ).length;
   if (enabledLutCount > 1) throw new Error(`${path}: ${ENABLED_LUT_LIMIT_ERROR}`);
 }

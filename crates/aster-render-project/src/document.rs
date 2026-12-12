@@ -3,10 +3,7 @@ use aster_eval::{
     BundleLimits, EvaluationLimits, ExpressionLimits, FramePlanRequest, ProjectResourceRequests,
     ResourceRequestContext, SceneLimits, SceneProject, SurfaceLimits,
 };
-use aster_project::{
-    MediaSourceLimits, ProjectMediaCatalog, ProjectMediaCatalogLimits, RuntimeProjectDocument,
-    RuntimeProjectLimits,
-};
+use aster_project::{MediaSourceLimits, ProjectMediaCatalog, ProjectMediaCatalogLimits};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -87,27 +84,18 @@ impl NativeProjectDocument {
                 "project grew past byte budget".into(),
             ));
         }
-        let runtime = RuntimeProjectDocument::from_slice(
-            &bytes,
-            &RuntimeProjectLimits {
-                max_input_bytes: limits.render_project_input_bytes,
-                max_output_bytes: limits.render_project_input_bytes,
-                max_compositions: limits.scene.max_compositions,
-                max_project_layers: limits.scene.max_project_layers,
-            },
-        )?
-        .encode()?;
+        let digest = format!("{:x}", Sha256::digest(&bytes));
         Ok(Self {
             root,
-            catalog: ProjectMediaCatalog::from_slice(&runtime, &limits.catalog)?,
+            catalog: ProjectMediaCatalog::from_slice(&bytes, &limits.catalog)?,
             scene: SceneProject::compile_document(
-                &runtime,
+                &bytes,
                 &limits.scene,
                 &EvaluationLimits::default(),
                 &ExpressionLimits::default(),
             )?,
-            authored_sha256: format!("{:x}", Sha256::digest(bytes)),
-            runtime_sha256: format!("{:x}", Sha256::digest(runtime)),
+            authored_sha256: digest.clone(),
+            runtime_sha256: digest,
             limits,
         })
     }

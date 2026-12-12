@@ -1,4 +1,4 @@
-use aster_eval::{EffectLimits, EffectTrack, EvaluationLimits, ExpressionLimits, PixelParameter};
+use aster_eval::{EffectLimits, EffectTrack, EvaluationLimits, ExpressionLimits};
 use aster_types::editor::Effect;
 use std::error::Error;
 
@@ -22,13 +22,7 @@ fn scaled_pixel_expression_uses_scaled_value_again() -> Result<(), Box<dyn Error
     )?;
     let mut frame = track.evaluate(1.0)?;
     assert_eq!(frame.value("radius", 0.0), 25.0);
-    frame.scale_pixels(
-        &[PixelParameter {
-            key: "radius".into(),
-            default_value: 18.0,
-        }],
-        2.0,
-    )?;
+    frame.scale_pixels(&[("radius", 18.0)], 2.0)?;
     assert_eq!(frame.value("radius", 0.0), 101.0);
     assert_eq!(track.evaluate(1.0)?.value("radius", 0.0), 25.0);
     assert_eq!(frame.value("missing", -12.0), -12.0);

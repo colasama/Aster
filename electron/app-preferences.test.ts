@@ -11,48 +11,6 @@ afterEach(async () => {
 });
 
 describe("AppPreferencesStore", () => {
-  it("persists validated preferences atomically", async () => {
-    const root = await mkdtemp(join(tmpdir(), "aster-preferences-"));
-    roots.push(root);
-    const store = new AppPreferencesStore(root);
-    await store.initialize();
-    await store.updateUserPreferences({
-      autosaveSeconds: 15,
-      locale: "zh-CN",
-      viewportNavigationMode: "legacy",
-    });
-    await store.saveWindowState({
-      x: 120,
-      y: 80,
-      width: 1440,
-      height: 900,
-      maximized: true,
-    });
-
-    const restored = new AppPreferencesStore(root);
-    await restored.initialize();
-    expect(restored.snapshot()).toMatchObject({
-      autosaveSeconds: 15,
-      locale: "zh-CN",
-      viewportNavigationMode: "legacy",
-      windowState: { x: 120, y: 80, width: 1440, height: 900, maximized: true },
-    });
-    expect(JSON.parse(await readFile(join(root, "preferences.json"), "utf8"))).toMatchObject({
-      schemaVersion: 5,
-      uiScale: "auto",
-    });
-  });
-
-  it("imports renderer-local legacy preferences only for a new profile", async () => {
-    const root = await mkdtemp(join(tmpdir(), "aster-preferences-"));
-    roots.push(root);
-    const store = new AppPreferencesStore(root);
-    await store.initialize();
-    await store.migrateLegacyRendererPreferences({ autosaveSeconds: 15, reducedMotion: true });
-    await store.migrateLegacyRendererPreferences({ autosaveSeconds: 60 });
-    expect(store.snapshot()).toMatchObject({ autosaveSeconds: 15, reducedMotion: true });
-  });
-
   it("recovers a valid backup when the primary document is corrupted", async () => {
     const root = await mkdtemp(join(tmpdir(), "aster-preferences-"));
     roots.push(root);

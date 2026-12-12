@@ -1,7 +1,7 @@
 use crate::{
     plugin_registry::PluginRegistryCatalog, plugins::PluginHost, project_storage::ProjectStorage,
 };
-use aster_types::Project;
+use aster_types::editor::Project;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,

@@ -53,15 +53,6 @@ describe("plugin runtime activation", () => {
       | undefined;
     expect(synchronizedStatus?.report.plugins).toEqual([effectManifest]);
   });
-
-  it("does not load anything for an empty default project", async () => {
-    const runtime = await import("./plugin-runtime");
-
-    await runtime.setProjectPluginRuntimes([]);
-
-    expect(mocks.loadPluginRuntime).not.toHaveBeenCalled();
-    expect(runtime.getLoadedPluginIds().size).toBe(0);
-  });
 });
 
 function status(

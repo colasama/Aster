@@ -2,29 +2,11 @@ use super::{Animatable, Field, Project};
 use serde_json::Value;
 
 #[test]
-fn editor_model_preserves_legacy_document_without_normalizing_it() -> Result<(), serde_json::Error>
-{
-    let source: Value = serde_json::from_str(include_str!(
-        "../../../../examples/projects/minimal-golden.aster.json"
-    ))?;
-    let project: Project = serde_json::from_value(source.clone())?;
-    assert_eq!(project.schema_version, 1);
-    assert!(
-        project
-            .composition(&project.active_composition_id)
-            .is_some()
-    );
-    assert_eq!(serde_json::to_value(project)?, source);
-    Ok(())
-}
-
-#[test]
 fn editor_model_preserves_optional_presence_extensions_and_numeric_forms()
 -> Result<(), serde_json::Error> {
     let mut source: Value = serde_json::from_str(include_str!(
         "../../../../examples/projects/minimal-golden.aster.json"
     ))?;
-    source["schemaVersion"] = Value::from(10);
     source["fonts"] = Value::Null;
     source["vendor"] =
         serde_json::from_str(r#"{"nested":[null,1.0,9007199254740991,"\uD83C\uDF0C"]}"#)?;
@@ -42,7 +24,6 @@ fn editor_model_preserves_optional_presence_extensions_and_numeric_forms()
     );
     let serialized = serde_json::to_value(project)?;
     assert_eq!(serialized, source);
-    assert!(serialized.get("sources").is_none());
     assert_eq!(serialized["fonts"], Value::Null);
     Ok(())
 }
@@ -66,7 +47,6 @@ fn editor_payloads_preserve_presence_and_reject_wrong_field_shapes() -> Result<(
     let mut source: Value = serde_json::from_str(include_str!(
         "../../../../examples/projects/minimal-golden.aster.json"
     ))?;
-    source["schemaVersion"] = Value::from(10);
     source["fonts"] = serde_json::from_str(
         r#"[{"id":"face","name":"Variable","family":"Example","weight":500,"weightRange":[100,900],"dataUrl":"data:font/ttf;base64,AAAA","extension":null}]"#,
     )?;
@@ -75,7 +55,6 @@ fn editor_payloads_preserve_presence_and_reject_wrong_field_shapes() -> Result<(
         r#"{"pluginId":"example","nodeType":"particles","apiVersion":1,"parameters":{"count":4,"enabled":true,"label":"🌌","vector":[1.0,2,3]},"extension":[null]}"#,
     )?;
     let model: Project = serde_json::from_value(source.clone())?;
-    assert!(matches!(model.sources, Field::Absent));
     assert!(matches!(
         model.compositions[0].layers[0].parent_id,
         Field::Null

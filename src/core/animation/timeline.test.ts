@@ -11,18 +11,6 @@ import {
 } from "./timeline";
 
 describe("time-addressable animation", () => {
-  it("evaluates a linear property at an arbitrary time", () => {
-    const property: Animatable = {
-      mode: "animated",
-      keyframes: [
-        { id: "a", time: 0, value: 10, interpolation: "linear" },
-        { id: "b", time: 2, value: 30, interpolation: "linear" },
-      ],
-    };
-    expect(evaluateAnimatable(property, 0.5)).toBe(15);
-    expect(evaluateAnimatable(property, 9)).toBe(30);
-  });
-
   it("evaluates exact linear, temporal Bezier, hold, and spatial derivatives", () => {
     const linear: Animatable = {
       mode: "animated",

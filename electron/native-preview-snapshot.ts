@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { CURRENT_PROJECT_SCHEMA_VERSION } from "../src/core/project/project-schema.js";
 import { antiAliasingScale, isAntiAliasingMode } from "../src/core/rendering/anti-aliasing.js";
 import type { NativePreviewSnapshot } from "../src/core/rendering/native-preview-protocol.js";
 import { validateRenderSnapshotIdentity } from "../src/core/rendering/render-snapshot.js";
@@ -96,6 +97,8 @@ export async function preparePreviewSnapshot(options: {
 }) {
   const { directory, index, snapshot, runtime } = options;
   const document = JSON.parse(snapshot.projectDocument);
+  if (document?.schemaVersion !== CURRENT_PROJECT_SCHEMA_VERSION)
+    throw new Error("Unsupported Aster project schema");
   const key = createHash("sha256")
     .update(
       JSON.stringify({

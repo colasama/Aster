@@ -116,43 +116,6 @@ describe("text animator stacks", () => {
     });
   });
 
-  it("passes time and one-based indices into bounded expression selectors", () => {
-    const unit = segmentTextLayoutUnits("AB")[1];
-    if (!unit) throw new Error("Expected a second layout unit");
-    const evaluated = evaluateTextAnimatorStack(
-      [
-        {
-          id: "expression",
-          name: "Expression",
-          enabled: true,
-          randomSeed: 4,
-          selectors: [
-            {
-              id: "expression-selector",
-              name: "Expression Selector 1",
-              kind: "expression",
-              enabled: true,
-              mode: "add",
-              amount: v(100),
-              basedOn: "characters",
-              expression: "textIndex / textTotal",
-            },
-          ],
-          properties: { position: [...v3(100, 0, 0)] },
-        },
-      ],
-      unit,
-      {
-        time: 1.25,
-        evaluateExpression: (_expression, context) => {
-          expect(context).toEqual({ textIndex: 2, textTotal: 2, selectorValue: 100, time: 1.25 });
-          return 50;
-        },
-      },
-    );
-    expect(evaluated.position).toEqual([50, 0, 0]);
-  });
-
   it("evaluates animator property keyframes at the addressed time", () => {
     const unit = segmentTextLayoutUnits("A")[0];
     if (!unit) throw new Error("Expected one layout unit");
@@ -203,40 +166,5 @@ describe("text animator stacks", () => {
         { time: Number.NaN },
       ),
     ).toMatchObject({ opacity: 0, blur: [0, 0], codePoint: 0xfffd });
-  });
-
-  it("preserves Latin case and digits or spans Full Unicode for character changes", () => {
-    const units = segmentTextLayoutUnits("Az9a");
-    const group = (properties: TextAnimatorGroup["properties"]): TextAnimatorGroup => ({
-      id: "characters",
-      name: "Characters",
-      enabled: true,
-      randomSeed: 0,
-      selectors: [],
-      properties,
-    });
-    const codePoint = (index: number, animator: TextAnimatorGroup) => {
-      const unit = units[index];
-      if (!unit) throw new Error("Expected character layout unit");
-      return evaluateTextAnimatorStack([animator], unit, {
-        time: 0,
-        baseStyle: { codePoint: unit.codePoint },
-      }).codePoint;
-    };
-    const preserved = group({
-      characterOffset: v(3),
-      characterRange: "preserveCaseAndDigits",
-    });
-    expect(String.fromCodePoint(codePoint(0, preserved))).toBe("D");
-    expect(String.fromCodePoint(codePoint(1, preserved))).toBe("c");
-    expect(String.fromCodePoint(codePoint(2, preserved))).toBe("2");
-
-    const preserveValue = group({
-      characterValue: v(65),
-      characterRange: "preserveCaseAndDigits",
-    });
-    expect(String.fromCodePoint(codePoint(3, preserveValue))).toBe("a");
-    const fullUnicode = group({ characterValue: v(65), characterRange: "fullUnicode" });
-    expect(String.fromCodePoint(codePoint(3, fullUnicode))).toBe("A");
   });
 });

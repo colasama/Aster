@@ -4,7 +4,7 @@ use crate::{
     surface_plan::{SurfaceInput, SurfacePlan},
 };
 use aster_render_ir::{Extent2d, IrFixture, RootSceneCommandsSlice};
-use std::{collections::BTreeMap, time::Duration};
+use std::collections::BTreeMap;
 
 struct SurfaceFixture;
 impl SurfaceFixture {
@@ -45,23 +45,8 @@ impl SurfaceFixture {
 #[ignore = "requires GPU"]
 fn native_surface_cache_admits_atomically_reuses_and_retires_targets()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut renderer = NativeRenderer::new(NativeOptions {
-        effect_regions: true,
-        layer_cache_bytes: 67_108_864,
-        effect_pipeline_entries: 16,
-        gpu_timestamps: false,
-        dxcompiler: None,
-        adapter_name: None,
-        gpu_budget_bytes: 1_048_576,
-        timeout: Duration::from_secs(30),
-        backend: if cfg!(target_os = "windows") {
-            aster_render::NativeBackend::Dx12
-        } else if cfg!(target_os = "macos") {
-            aster_render::NativeBackend::Metal
-        } else {
-            aster_render::NativeBackend::Vulkan
-        },
-    })?;
+    let mut renderer =
+        NativeRenderer::new(NativeOptions::for_gpu_test(1024 * 1024, 64 * 1024 * 1024))?;
     let device = &renderer.device;
     let layout = &renderer.images.layout;
     let cache = &mut renderer.surfaces;

@@ -84,10 +84,8 @@ impl LayerPlan {
                         .try_into()
                         .map_err(|_| RenderError::Invalid("operation lane".into()))?,
                 );
-                // The current shared program defines contiguous integer opcodes 1 through 268.
-                // Unknown revisions reject rather than silently producing unchanged pixels.
-                uses_lut |= code == 32.0;
-                if !code.is_finite() || code.fract() != 0.0 || !(1.0..=268.0).contains(&code) {
+                uses_lut |= code == aster_effects::Opcode::LUT;
+                if !aster_effects::Opcode::valid(code) {
                     return Err(RenderError::Unsupported(format!("layer operation {code}")));
                 }
             }

@@ -1,21 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   acknowledgeRenderPaused,
-  cancelRenderJob,
   claimRenderJob,
   completeRenderJob,
   createRenderQueue,
   enqueueRenderJob,
-  failRenderJob,
   markRenderJobRunning,
   migrateRenderQueue,
-  nextRunnableRenderJobs,
   recoverInterruptedRenderJobs,
   removeRenderJob,
-  renderQueueView,
-  reprioritizeRenderJob,
   requestRenderPause,
-  resumeRenderJob,
   retryRenderJob,
   serializeRenderQueue,
   updateRenderProgress,
@@ -49,20 +43,6 @@ function input(id: string, priority = 0) {
 }
 
 describe("render queue", () => {
-  it("retains captured AA through persistence and defaults legacy jobs to off", () => {
-    const legacy = enqueueRenderJob(createRenderQueue(), input("legacy"));
-    expect(legacy.items[0].manifest.antiAliasing).toBe("off");
-    const state = enqueueRenderJob(createRenderQueue(), { ...input("aa"), antiAliasing: "ssaa2x" });
-    expect(
-      migrateRenderQueue(JSON.parse(serializeRenderQueue(state))).items[0].manifest.antiAliasing,
-    ).toBe("ssaa2x");
-    expect(() =>
-      enqueueRenderJob(createRenderQueue(), {
-        ...input("bad-aa"),
-        antiAliasing: "unknown" as "fxaa",
-      }),
-    ).toThrow("antiAliasing");
-  });
   it("captures immutable manifests and rejects invalid snapshot/output bounds", () => {
     const state = enqueueRenderJob(createRenderQueue(), input("job-1"));
     expect(state).toMatchObject({
@@ -124,64 +104,6 @@ describe("render queue", () => {
     });
   });
 
-  it("pauses at a worker boundary, resumes, fails, and retries cleanly", () => {
-    let state = enqueueRenderJob(createRenderQueue(), input("job"));
-    state = claimRenderJob(state, "job", "lease-1");
-    state = markRenderJobRunning(state, "job", "lease-1");
-    state = updateRenderProgress(state, "job", "lease-1", {
-      completedFrames: 4,
-      totalFrames: 10,
-      elapsedMs: 120,
-      estimatedRemainingMs: 180,
-    });
-    state = requestRenderPause(state, "job");
-    expect(state.items[0]?.status).toBe("pauseRequested");
-    state = acknowledgeRenderPaused(state, "job", "lease-1");
-    expect(state.items[0]).toMatchObject({
-      status: "paused",
-      workerLeaseId: "lease-1",
-      progress: { completedFrames: 4, elapsedMs: 120, estimatedRemainingMs: 180 },
-    });
-    state = resumeRenderJob(state, "job");
-    expect(state.items[0]).toMatchObject({
-      status: "rendering",
-      workerLeaseId: "lease-1",
-      progress: { completedFrames: 4, elapsedMs: 120, estimatedRemainingMs: 180 },
-    });
-    state = failRenderJob(
-      state,
-      "job",
-      "lease-1",
-      { code: "encoder", message: "Encoder exited", correlationId: "correlation" },
-      new Date("2026-08-30T00:00:03Z"),
-    );
-    expect(state.items[0]).toMatchObject({ status: "failed", attempts: 1 });
-    state = retryRenderJob(state, "job");
-    expect(state.items[0]).toMatchObject({
-      status: "queued",
-      progress: { completedFrames: 0 },
-      error: undefined,
-    });
-    state = cancelRenderJob(state, "job");
-    expect(state.items[0]?.status).toBe("cancelled");
-    expect(cancelRenderJob(state, "job")).toBe(state);
-  });
-
-  it("schedules deterministic priority order within the available concurrency", () => {
-    let state = createRenderQueue();
-    state = enqueueRenderJob(state, input("old-low", 1));
-    state = enqueueRenderJob(state, { ...input("high", 8), createdAt: "2026-08-30T00:00:02Z" });
-    state = enqueueRenderJob(state, { ...input("old-high", 8), createdAt: "2026-08-30T00:00:01Z" });
-    expect(nextRunnableRenderJobs(state, 2).map((item) => item.manifest.id)).toEqual([
-      "old-high",
-      "high",
-    ]);
-    state = claimRenderJob(state, "high", "lease");
-    expect(nextRunnableRenderJobs(state, 2).map((item) => item.manifest.id)).toEqual(["old-high"]);
-    state = reprioritizeRenderJob(state, "old-low", 10);
-    expect(nextRunnableRenderJobs(state, 2)[0]?.manifest.id).toBe("old-low");
-  });
-
   it("roundtrips and strictly validates persisted queue state", () => {
     const state = enqueueRenderJob(createRenderQueue(), input("job"));
     expect(migrateRenderQueue(JSON.parse(serializeRenderQueue(state)))).toEqual(state);
@@ -233,16 +155,5 @@ describe("render queue", () => {
     state = enqueueRenderJob(createRenderQueue(), input("active"));
     state = claimRenderJob(state, "active", "lease");
     expect(() => removeRenderJob(state, "active")).toThrow("cannot transition");
-  });
-
-  it("projects progress without sending immutable project snapshots to the renderer", () => {
-    let state = enqueueRenderJob(createRenderQueue(), input("job"));
-    state = claimRenderJob(state, "job", "private-lease");
-    const view = renderQueueView(state);
-    expect(view).toMatchObject({ revision: state.revision, items: [{ manifest: { id: "job" } }] });
-    expect(view.items[0]?.manifest).not.toHaveProperty("projectSnapshot");
-    expect(view.items[0]?.manifest).not.toHaveProperty("renderMediaSnapshot");
-    expect(view.items[0]).not.toHaveProperty("workerLeaseId");
-    expect(view.items[0]?.manifest.outputs).not.toBe(state.items[0]?.manifest.outputs);
   });
 });

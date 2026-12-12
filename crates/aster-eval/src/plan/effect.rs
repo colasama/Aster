@@ -23,11 +23,6 @@ pub struct EffectExecutionPlan {
     pub blend_mode: EffectBlendMode,
 }
 
-struct FusionGroup {
-    fused: bool,
-    ids: Vec<String>,
-}
-
 impl EffectExecutionPlan {
     pub fn build(
         header: FrameHeaderSlice,
@@ -89,36 +84,40 @@ impl EffectExecutionPlan {
     }
 
     fn fusion(effects: &[Effect]) -> Result<[u32; 4], EvaluationError> {
-        let mut groups: Vec<FusionGroup> = Vec::new();
+        let mut fused_effects = 0usize;
+        let mut fused_groups = 0usize;
+        let mut standalone = 0usize;
         let mut operations = 0;
+        let mut in_group = false;
+        let mut lut = None;
         for effect in effects.iter().filter(|e| e.enabled) {
-            let execution = EffectProgram::execution(&effect.effect_type);
-            let cost = 1 + if effect.mask.value().is_some() { 2 } else { 0 };
-            let supported = execution.is_some() && operations + cost <= 64;
-            if supported {
+            let cost = if effect.mask.value().is_some() { 3 } else { 1 };
+            let definition = aster_effects::Effects::lookup(&effect.effect_type)
+                .filter(|_| operations + cost <= 64);
+            if definition.is_some() {
                 operations += cost;
             }
-            let fused = supported && execution == Some("fused-pixel");
-            let previous = groups.last_mut();
-            if let Some(previous) = previous
-                && fused
-                && previous.fused
-                && previous.lut_compatible(effect, effects)
-            {
-                previous.ids.push(effect.id.clone());
-            } else {
-                groups.push(FusionGroup {
-                    fused,
-                    ids: vec![effect.id.clone()],
-                });
+            let Some(definition) =
+                definition.filter(|d| d.execution == aster_effect_api::Execution::FusedPixel)
+            else {
+                standalone += 1;
+                in_group = false;
+                lut = None;
+                continue;
+            };
+            let incoming = definition.uses_lut.then(|| {
+                effect
+                    .resource
+                    .value()
+                    .map_or("identity", |r| r.checksum.as_str())
+            });
+            if !in_group || (incoming.is_some() && lut.is_some() && incoming != lut) {
+                fused_groups += 1;
+                in_group = true;
             }
+            lut = incoming.or(lut);
+            fused_effects += 1;
         }
-        let fused_effects = groups
-            .iter()
-            .filter(|g| g.fused)
-            .map(|g| g.ids.len())
-            .sum::<usize>();
-        let fused_groups = groups.iter().filter(|g| g.fused).count();
         let count = |n| {
             u32::try_from(n).map_err(|_| {
                 EvaluationError::InvalidScene("effect fusion count exceeds wire range".into())
@@ -127,7 +126,7 @@ impl EffectExecutionPlan {
         Ok([
             count(fused_effects)?,
             count(fused_groups)?,
-            count(groups.len() - fused_groups)?,
+            count(standalone)?,
             operations,
         ])
     }
@@ -203,33 +202,5 @@ impl EffectExecutionPlan {
             bytes,
             vec![lut_hash],
         )?))
-    }
-}
-
-impl FusionGroup {
-    fn lut_compatible(&self, effect: &Effect, effects: &[Effect]) -> bool {
-        if effect.effect_type != "lut" {
-            return true;
-        }
-        let incoming = effect
-            .resource
-            .value()
-            .map_or("identity", |r| r.checksum.as_str());
-        let mut empty = true;
-        for previous in effects
-            .iter()
-            .filter(|e| e.effect_type == "lut" && self.ids.contains(&e.id))
-        {
-            empty = false;
-            if previous
-                .resource
-                .value()
-                .map_or("identity", |r| r.checksum.as_str())
-                == incoming
-            {
-                return true;
-            }
-        }
-        empty
     }
 }

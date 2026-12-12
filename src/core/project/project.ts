@@ -1,3 +1,5 @@
+import { effects } from "../../../plugins";
+import type { EffectAction } from "../../../plugins/api";
 import { createParticleSceneGenerator } from "../scene/bundled-particle";
 import {
   createDefaultCameraSettings,
@@ -12,6 +14,8 @@ import {
   setLayerSizeAndCenterAnchor,
   staticValue,
 } from "../types";
+
+import { CURRENT_PROJECT_SCHEMA_VERSION } from "./project-schema";
 
 const DEMO_HDR_ENVIRONMENT =
   "data:image/vnd.radiance;base64,Iz9SQURJQU5DRQpGT1JNQVQ9MzItYml0X3JsZV9yZ2JlCgotWSAyICtYIDQK3LR4gqDI/4JkjNyCtHhQgig8ZIFGWoyBeFAygTJGboE=";
@@ -36,6 +40,10 @@ function layer(base: Pick<Layer, "name" | "kind" | "color" | "size"> & Partial<L
   };
   setLayerSizeAndCenterAnchor(created, created.size);
   return created;
+}
+
+function demoEffect(effect: EffectAction) {
+  return { ...structuredClone(effect), enabled: true, id: createId() };
 }
 
 export function createDemoProject(): Project {
@@ -79,15 +87,7 @@ export function createDemoProject(): Project {
     },
     blendMode: "screen",
     transform: createTransform([2740, 950, 80]),
-    effects: [
-      {
-        id: createId(),
-        type: "glow",
-        name: "Glow",
-        enabled: true,
-        parameters: { radius: 96, intensity: 1.8 },
-      },
-    ],
+    effects: effects.demo.orb.map(demoEffect),
   });
   const ribbon = layer({
     name: "Energy Ribbon",
@@ -109,15 +109,7 @@ export function createDemoProject(): Project {
     },
     threeDimensional: true,
     transform: createTransform([1870, 1450, 40]),
-    effects: [
-      {
-        id: createId(),
-        type: "chromatic",
-        name: "Chromatic Aberration",
-        enabled: true,
-        parameters: { amount: 8 },
-      },
-    ],
+    effects: effects.demo.ribbon.map(demoEffect),
   });
   ribbon.transform.rotation[2] = staticValue(-10);
   const subtitle = layer({
@@ -155,22 +147,7 @@ export function createDemoProject(): Project {
       strokeColor: [0.08, 0.12, 0.3, 1],
     },
     transform: createTransform([1440, 960, 0]),
-    effects: [
-      {
-        id: createId(),
-        type: "exposure",
-        name: "Exposure",
-        enabled: true,
-        parameters: { exposure: 0.35 },
-      },
-      {
-        id: createId(),
-        type: "glow",
-        name: "Selective Glow",
-        enabled: true,
-        parameters: { radius: 42, intensity: 0.7 },
-      },
-    ],
+    effects: effects.demo.title.map(demoEffect),
   });
   title.transform.position[1] = {
     mode: "animated",
@@ -275,7 +252,7 @@ export function createDemoProject(): Project {
     layers: [title, subtitle, ribbon, orb, materialStudy, particles, background, camera],
   };
   return {
-    schemaVersion: 10,
+    schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION,
     id: createId(),
     name: "Aster Launch",
     activeCompositionId: compositionId,
@@ -339,7 +316,7 @@ export function createBlankProject(): Project {
   const composition = createBlankComposition();
   composition.layers = [createBackdropLayer(composition)];
   return {
-    schemaVersion: 10,
+    schemaVersion: CURRENT_PROJECT_SCHEMA_VERSION,
     id: createId(),
     name: "Untitled Project",
     activeCompositionId: composition.id,

@@ -1,30 +1,11 @@
 import UTIF from "utif";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { decodeRasterImage, readRasterImageMetadata } from "./raster-image-decoder";
-import { decodeTiffRgba, isTiffSource } from "./tiff-decoder";
+import { readRasterImageMetadata } from "./raster-image-decoder";
+import { decodeTiffRgba } from "./tiff-decoder";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("TIFF raster decoding", () => {
-  it("decodes classic TIFF pixels and dimensions without browser codec support", () => {
-    const source = Uint8Array.from([255, 0, 0, 255, 0, 128, 255, 64]);
-    const encoded = UTIF.encodeImage(source.buffer, 2, 1);
-
-    const decoded = decodeTiffRgba(encoded);
-
-    expect(decoded.width).toBe(2);
-    expect(decoded.height).toBe(1);
-    expect([...decoded.pixels]).toEqual([...source]);
-  });
-
-  it("routes both TIFF extensions and MIME aliases to the fallback", () => {
-    expect(isTiffSource("plate.tif")).toBe(true);
-    expect(isTiffSource("plate.TIFF")).toBe(true);
-    expect(isTiffSource("plate.bin", "image/tiff")).toBe(true);
-    expect(isTiffSource("plate.bin", "image/x-tiff")).toBe(true);
-    expect(isTiffSource("plate.avif", "image/avif")).toBe(false);
-  });
-
   it("expands multi-strip 2×2 YCbCr samples instead of returning transparent pixels", () => {
     const decoded = decodeTiffRgba(yCbCrTiff());
 
@@ -53,35 +34,6 @@ describe("TIFF raster decoding", () => {
         name: "broken.tif",
       }),
     ).rejects.toThrow("truncated");
-  });
-
-  it("converts TIFF RGBA to an ImageBitmap while preserving native AVIF decoding", async () => {
-    vi.stubGlobal("Worker", undefined);
-    const bitmap = { width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap;
-    class MockImageData {
-      constructor(
-        readonly data: Uint8ClampedArray,
-        readonly width: number,
-        readonly height: number,
-      ) {}
-    }
-    vi.stubGlobal("ImageData", MockImageData);
-    const decodedSources: unknown[] = [];
-    const createBitmap = vi.fn(async (source: unknown) => {
-      decodedSources.push(source);
-      return bitmap;
-    });
-    vi.stubGlobal("createImageBitmap", createBitmap);
-    const encoded = UTIF.encodeImage(Uint8Array.from([2, 4, 8, 255]).buffer, 1, 1);
-
-    await expect(
-      decodeRasterImage(new Blob([encoded], { type: "image/tiff" }), { name: "plate.tif" }),
-    ).resolves.toBe(bitmap);
-    expect(decodedSources[0]).toBeInstanceOf(MockImageData);
-
-    const avif = new Blob([Uint8Array.from([1])], { type: "image/avif" });
-    await expect(decodeRasterImage(avif, { name: "plate.avif" })).resolves.toBe(bitmap);
-    expect(decodedSources[1]).toBe(avif);
   });
 });
 

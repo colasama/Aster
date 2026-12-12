@@ -12,12 +12,7 @@ impl EffectProgram {
         let mut codes = BTreeSet::new();
         for op in operations.chunks_exact(64) {
             let code = f32::from_le_bytes([op[0], op[1], op[2], op[3]]);
-            // Restrict specialization to the pixel-verified optical/color and wipe subset.
-            // Morphology and other programs retain their original compiler path.
-            if !matches!(
-                code,
-                12.0 | 17.0 | 18.0 | 27.0 | 50.0 | 62.0 | 82.0 | 102.0 | 104.0 | 105.0 | 183.0
-            ) {
+            if !aster_effects::Opcode::specializable(code) {
                 return None;
             }
             codes.insert(code as u32);

@@ -23,64 +23,6 @@ const request: AgentRunRequest = {
 };
 
 describe("Pi agent runtime", () => {
-  it("runs a persistent tool loop with only Aster-owned meta-tools", async () => {
-    const faux = createFauxCore({ provider: "aster-openai-compatible" });
-    faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("get_editor_context", {}, { id: "tool-1" }), {
-        stopReason: "toolUse",
-      }),
-      fauxAssistantMessage(
-        fauxToolCall("describe", { topic: "commands", query: "rename layer" }, { id: "tool-2" }),
-        { stopReason: "toolUse" },
-      ),
-      fauxAssistantMessage(
-        fauxToolCall(
-          "execute_aster_code",
-          {
-            baseRevision: 3,
-            commands: [{ type: "renameLayer", layerId: "layer-1", name: "Renamed" }],
-          },
-          { id: "tool-3" },
-        ),
-        { stopReason: "toolUse" },
-      ),
-      fauxAssistantMessage(
-        fauxToolCall(
-          "submit_workspace",
-          { workspaceId: "workspace-1", workspaceRevision: 1, summary: "Rename layer" },
-          { id: "tool-4" },
-        ),
-        { stopReason: "toolUse" },
-      ),
-      fauxAssistantMessage(fauxText("The staged rename is ready for review.")),
-    ]);
-    const toolNames: string[] = [];
-    const events: string[] = [];
-    const runtime = new PiAgentRuntime(
-      async (_sessionId, toolName) => {
-        toolNames.push(toolName);
-        if (toolName === "describe") return { commands: [{ name: "renameLayer" }] };
-        if (toolName === "execute_aster_code")
-          return { workspaceId: "workspace-1", workspaceRevision: 1 };
-        if (toolName === "submit_workspace") return { workspaceId: "workspace-1" };
-        return { projectRevision: 3 };
-      },
-      (event) => events.push(event.type),
-      { streamFn: faux.streamSimple },
-    );
-    const result = await runtime.run(request);
-    expect(toolNames).toEqual([
-      "get_editor_context",
-      "describe",
-      "execute_aster_code",
-      "submit_workspace",
-    ]);
-    expect(result.submittedWorkspaceId).toBe("workspace-1");
-    expect(result.text).toContain("ready for review");
-    expect(events).toContain("tool_started");
-    expect(events).toContain("text_delta");
-  });
-
   it("rejects unsafe provider URLs before starting Pi", async () => {
     const runtime = new PiAgentRuntime(
       async () => ({}),

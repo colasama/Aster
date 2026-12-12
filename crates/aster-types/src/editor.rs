@@ -1,4 +1,4 @@
-//! Lossless persisted editor records, separate from the legacy native command model.
+//! Lossless persisted editor records.
 
 use std::collections::BTreeMap;
 
@@ -43,8 +43,7 @@ pub struct Project {
     pub name: String,
     pub active_composition_id: String,
     pub compositions: Vec<Composition>,
-    #[serde(default, skip_serializing_if = "Field::is_absent")]
-    pub sources: Field<Vec<Source>>,
+    pub sources: Vec<Source>,
     #[serde(default, skip_serializing_if = "Field::is_absent")]
     pub fonts: Field<Vec<ProjectFont>>,
     #[serde(flatten)]
@@ -52,6 +51,8 @@ pub struct Project {
 }
 
 impl Project {
+    pub const SCHEMA_VERSION: u32 = 10;
+
     pub fn composition(&self, id: &str) -> Option<&Composition> {
         self.compositions
             .iter()

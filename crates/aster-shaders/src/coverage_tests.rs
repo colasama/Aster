@@ -76,10 +76,6 @@ fn every_disk_shader_is_embedded_byte_for_byte_and_reaches_a_validated_program()
         declared
     );
     assert_eq!(disk.sources, ShaderCatalog::embedded_sources());
-    let catalog = ShaderCatalog::embedded()?;
-    assert_eq!(
-        catalog.programs.keys().collect::<Vec<_>>(),
-        manifest.programs.keys().collect::<Vec<_>>()
-    );
+    ShaderCatalog::from_json(&manifest_bytes, disk.sources)?;
     Ok(())
 }

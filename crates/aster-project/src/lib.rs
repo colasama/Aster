@@ -6,7 +6,6 @@ mod editor_model;
 mod media_catalog;
 mod media_source;
 mod proxy;
-mod runtime_document;
 
 pub use aster_storage::AtomicFile;
 pub use disk_cache::{DiskCache, DiskCacheBenchmark, DiskCacheStatistics};
@@ -22,7 +21,6 @@ pub use proxy::{
     CancellationToken, ProxyCache, ProxyError, ProxyGenerationPlan, ProxyLimits, ProxyMetadata,
     ProxyProfile, ProxyValidity,
 };
-pub use runtime_document::{RuntimeProjectDocument, RuntimeProjectLimits};
 
 use std::{
     fs::{self, File},
@@ -30,7 +28,6 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use aster_types::Project;
 use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
@@ -61,7 +58,7 @@ pub struct ProjectBundle {
 impl ProjectBundle {
     pub const PROJECT_FILE: &str = "project.json";
     pub const AUTOSAVE_FILE: &str = "project.autosave.json";
-    pub const EDITOR_SCHEMA_VERSION: u64 = 10;
+    pub const EDITOR_SCHEMA_VERSION: u64 = aster_types::editor::Project::SCHEMA_VERSION as u64;
     pub const GIT_ATTRIBUTES_FILE: &str = ".gitattributes";
     /// Imported media is verified by exact bytes on load, so Git must never rewrite its line endings.
     pub const GIT_ATTRIBUTES: &str =
@@ -81,25 +78,10 @@ assets/** -text
         fs::create_dir_all(&self.root)?;
         Ok(self.root.canonicalize()?)
     }
-    pub fn save_core(&self, project: &Project) -> Result<(), ProjectError> {
-        let _access = BundleAccess::acquire(&self.root)?;
-        Self::validate_core(project)?;
-        Self::write_json_atomic(self.root.as_path(), Self::PROJECT_FILE, project)?;
-        Self::ensure_git_attributes(self.root.as_path());
-        Ok(())
-    }
-
-    pub fn load_core(&self) -> Result<Project, ProjectError> {
-        let _access = BundleAccess::acquire(&self.root)?;
-        let path = self.root.as_path().join(Self::PROJECT_FILE);
-        let project: Project = serde_json::from_reader(BufReader::new(File::open(path)?))?;
-        Self::validate_core(&project)?;
-        Ok(project)
-    }
 
     pub fn save_editor(&self, project: &Value) -> Result<(), ProjectError> {
         let _access = BundleAccess::acquire(&self.root)?;
-        Self::validate_editor(project, false)?;
+        Self::validate_editor(project)?;
         Self::write_json_atomic(self.root.as_path(), Self::PROJECT_FILE, project)?;
         Self::ensure_git_attributes(self.root.as_path());
         Ok(())
@@ -110,7 +92,7 @@ assets/** -text
         let project: Value = serde_json::from_reader(BufReader::new(File::open(
             self.root.as_path().join(Self::PROJECT_FILE),
         )?))?;
-        Self::validate_editor(&project, true)?;
+        Self::validate_editor(&project)?;
         Ok(project)
     }
 
@@ -119,7 +101,7 @@ assets/** -text
         let bundle = self.root.as_path().canonicalize()?;
         let project: Value =
             serde_json::from_reader(BufReader::new(File::open(bundle.join(Self::PROJECT_FILE))?))?;
-        Self::validate_editor(&project, true)?;
+        Self::validate_editor(&project)?;
         let destination = destination.as_ref();
         AtomicFile::write(destination, |file| {
             let mut archive = ZipWriter::new(BufWriter::new(file));
@@ -243,7 +225,7 @@ assets/** -text
 
     pub fn save_autosave(&self, project: &Value) -> Result<(), ProjectError> {
         let _access = BundleAccess::acquire(&self.root)?;
-        Self::validate_editor(project, false)?;
+        Self::validate_editor(project)?;
         Self::write_json_atomic(self.root.as_path(), Self::AUTOSAVE_FILE, project)
     }
 
@@ -262,7 +244,7 @@ assets/** -text
             return Ok(None);
         }
         let project = serde_json::from_reader(BufReader::new(File::open(autosave_path)?))?;
-        Self::validate_editor(&project, true)?;
+        Self::validate_editor(&project)?;
         Ok(Some(project))
     }
 
@@ -275,7 +257,7 @@ assets/** -text
         Ok(())
     }
 
-    pub fn validate_editor(project: &Value, allow_legacy: bool) -> Result<(), ProjectError> {
+    pub fn validate_editor(project: &Value) -> Result<(), ProjectError> {
         let object = project
             .as_object()
             .ok_or(ProjectError::InvalidEditorDocument(
@@ -284,10 +266,7 @@ assets/** -text
         let version = object.get("schemaVersion").and_then(Value::as_u64).ok_or(
             ProjectError::InvalidEditorDocument("schemaVersion must be an unsigned integer"),
         )?;
-        if version > Self::EDITOR_SCHEMA_VERSION
-            || (allow_legacy && version < 1)
-            || (!allow_legacy && version != Self::EDITOR_SCHEMA_VERSION)
-        {
+        if version != Self::EDITOR_SCHEMA_VERSION {
             return Err(ProjectError::UnsupportedSchema {
                 found: u32::try_from(version).unwrap_or(u32::MAX),
                 supported: Self::EDITOR_SCHEMA_VERSION as u32,
@@ -308,22 +287,6 @@ assets/** -text
             .iter()
             .any(|composition| composition.get("id").and_then(Value::as_str) == Some(active))
         {
-            return Err(ProjectError::MissingActiveComposition);
-        }
-        Ok(())
-    }
-
-    pub fn validate_core(project: &Project) -> Result<(), ProjectError> {
-        if project.schema_version != Project::SCHEMA_VERSION {
-            return Err(ProjectError::UnsupportedSchema {
-                found: project.schema_version,
-                supported: Project::SCHEMA_VERSION,
-            });
-        }
-        if project.compositions.is_empty() {
-            return Err(ProjectError::NoCompositions);
-        }
-        if project.composition(project.active_composition).is_none() {
             return Err(ProjectError::MissingActiveComposition);
         }
         Ok(())

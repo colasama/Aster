@@ -78,18 +78,8 @@ impl PlanProjectArgs {
             self.project.clone()
         };
         let project_bytes = IrArgs::read_bounded(&project_path, &limits)?;
-        let runtime = aster_project::RuntimeProjectDocument::from_slice(
-            &project_bytes,
-            &aster_project::RuntimeProjectLimits {
-                max_input_bytes: self.max_input_bytes,
-                max_output_bytes: self.max_input_bytes,
-                max_compositions: self.scene_limits.max_compositions,
-                max_project_layers: self.scene_limits.max_project_layers,
-            },
-        )?;
-        let runtime_bytes = runtime.encode()?;
         let scene = SceneProject::compile_document(
-            &runtime_bytes,
+            &project_bytes,
             &self.scene_limits,
             &EvaluationLimits::default(),
             &ExpressionLimits::default(),
@@ -145,13 +135,14 @@ impl PlanProjectArgs {
             return Err("unused or stale generator observation".into());
         }
         let bytes = bundle.plan.encode(&limits)?;
+        let project_sha256 = format!("{:x}", Sha256::digest(&project_bytes));
         let report = PlanReport {
             schema_version: 1,
             kind: "native_project_plan",
             status: "passed",
-            project_sha256: format!("{:x}", Sha256::digest(&project_bytes)),
-            runtime_project_sha256: format!("{:x}", Sha256::digest(&runtime_bytes)),
-            source_schema_version: runtime.source_version(),
+            runtime_project_sha256: project_sha256.clone(),
+            project_sha256,
+            source_schema_version: aster_project::ProjectBundle::EDITOR_SCHEMA_VERSION,
             request_sha256: format!("{:x}", Sha256::digest(&request_bytes)),
             plan_sha256: format!("{:x}", Sha256::digest(&bytes)),
             plan_bytes: bytes.len(),

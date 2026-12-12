@@ -18,15 +18,6 @@ describe("text selector expression host", () => {
     ).toBeCloseTo(100 / 3);
   });
 
-  it("supports the legacy cascade expression used by schema migration", () => {
-    expect(
-      evaluateTextSelectorExpression(
-        "100 * pow(1 - clamp((time - 1 - (textIndex - 1) * 0.1) / 2, 0, 1), 3)",
-        context,
-      ),
-    ).toBeCloseTo(51.2);
-  });
-
   it("rejects executable or unbounded syntax and safely falls back", () => {
     expect(() => evaluateTextSelectorExpression("globalThis.process.exit()", context)).toThrow();
     expect(() => evaluateTextSelectorExpression("1 / 0", context)).toThrow("not finite");

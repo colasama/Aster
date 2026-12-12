@@ -14,7 +14,6 @@ import { freezePreviewPlugins, type ResolvePreviewPlugins } from "./native-previ
 import type { PreviewSnapshotRuntime } from "./native-preview-snapshot.js";
 import { NativeQueueAssetStore } from "./native-queue-assets.js";
 import { materializeNativeQueueMedia, selectNativeQueueDocument } from "./native-queue-media.js";
-import { normalizeNativeQueueDocument } from "./native-queue-normalize.js";
 
 /** Snapshot strings have separate receipts; hash only the small immutable job configuration here. */
 export function nativeQueueConfigurationIdentity(manifest: RenderJobManifest): string {
@@ -27,7 +26,7 @@ export async function prepareNativeQueueProject(options: {
   directory: string;
   manifest: RenderJobManifest;
   authorizedPaths: readonly string[];
-  runtime: PreviewSnapshotRuntime & { renderer: string };
+  runtime: PreviewSnapshotRuntime;
   resolvePlugins?: ResolvePreviewPlugins;
 }) {
   const directory = resolve(options.directory);
@@ -37,13 +36,7 @@ export async function prepareNativeQueueProject(options: {
     const { manifest, runtime } = options;
     if (Buffer.byteLength(manifest.projectSnapshot) > MAX_RENDER_SNAPSHOT_BYTES)
       throw new Error("Native queue project exceeds input budget");
-    let authored = JSON.parse(manifest.projectSnapshot);
-    if (Number.isInteger(authored?.schemaVersion) && authored.schemaVersion < 10)
-      authored = await normalizeNativeQueueDocument(
-        directory,
-        manifest.projectSnapshot,
-        runtime.renderer,
-      );
+    const authored = JSON.parse(manifest.projectSnapshot);
     const document = selectNativeQueueDocument(authored, manifest.compositionId);
     const composition = document.compositions.find((c) => c.id === manifest.compositionId);
     if (

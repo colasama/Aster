@@ -3,7 +3,6 @@ use aster_eval::{
     EvaluationLimits, ExpressionLimits, FramePlanRequest, ProjectResourceRequests,
     ResourceRequestContext, SceneLimits, SceneProject, SurfaceLimits,
 };
-use aster_project::{RuntimeProjectDocument, RuntimeProjectLimits};
 use aster_render_ir::DecodeLimits;
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -59,20 +58,10 @@ impl PrepareResourcesArgs {
             self.project
         };
         let raw = IrArgs::read_bounded(&path, &limits)?;
-        let runtime = RuntimeProjectDocument::from_slice(
-            &raw,
-            &RuntimeProjectLimits {
-                max_input_bytes: self.max_input_bytes,
-                max_output_bytes: self.max_input_bytes,
-                max_compositions: self.scene_limits.max_compositions,
-                max_project_layers: self.scene_limits.max_project_layers,
-            },
-        )?
-        .encode()?;
         let bytes = IrArgs::read_bounded(&self.request, &limits)?;
         let request: Request = serde_json::from_slice(&bytes)?;
         let scene = SceneProject::compile_document(
-            &runtime,
+            &raw,
             &self.scene_limits,
             &EvaluationLimits::default(),
             &ExpressionLimits::default(),
@@ -82,11 +71,12 @@ impl PrepareResourcesArgs {
             &request.context,
             &self.surface_limits,
         )?;
+        let project_sha256 = format!("{:x}", Sha256::digest(&raw));
         let report = Report {
             schema_version: 1,
             kind: "native-project-resource-requests",
-            project_sha256: format!("{:x}", Sha256::digest(&raw)),
-            runtime_project_sha256: format!("{:x}", Sha256::digest(&runtime)),
+            runtime_project_sha256: project_sha256.clone(),
+            project_sha256,
             request_sha256: format!("{:x}", Sha256::digest(&bytes)),
             preparation_sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(&preparation)?)),
             preparation,

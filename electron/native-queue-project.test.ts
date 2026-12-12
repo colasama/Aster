@@ -3,10 +3,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { expect, test } from "vitest";
-import { sourceContentIdentity } from "../src/core/media/source-content-identity";
 import type { RenderJobManifest } from "../src/core/rendering/render-queue";
 import { mediaBytesIdentity } from "../src/importers/media-import-identity";
-import { selectNativeQueueDocument } from "./native-queue-media";
 import { prepareNativeQueueProject } from "./native-queue-project";
 import { readRetainedQueueMedia } from "./native-raster-retained-media";
 
@@ -18,16 +16,6 @@ const runtime = {
   bridge: "bridge",
 };
 
-test("historical shape-only snapshots retain native upgrade admission without a source catalog", () => {
-  const document = {
-    schemaVersion: 3,
-    compositions: [{ id: "main", layers: [{ kind: "shape" }] }],
-  };
-  expect(selectNativeQueueDocument(document, "main").sources).toEqual([]);
-  expect(() =>
-    selectNativeQueueDocument({ ...document, schemaVersion: 10, sources: undefined }, "main"),
-  ).toThrow("source or composition catalog");
-});
 const digest = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
 const manifestFor = (document: unknown, media?: unknown): RenderJobManifest => {
   const prepared = structuredClone(document) as { compositions: Record<string, unknown>[] };
@@ -43,7 +31,7 @@ const manifestFor = (document: unknown, media?: unknown): RenderJobManifest => {
     compositionId: "main",
     compositionName: "Main",
     projectRevision: 1,
-    projectSnapshot: JSON.stringify(prepared),
+    projectSnapshot: JSON.stringify({ schemaVersion: 10, ...prepared }),
     ...(media ? { renderMediaSnapshot: JSON.stringify(media) } : {}),
     width: 320,
     height: 180,
@@ -166,6 +154,7 @@ test("queue preparation cleans failed jobs and rejects missing or unleased media
     await expect(stat(directory)).rejects.toThrow();
     expect(await readFile(join(root, "image.png"), "utf8")).toBe("preserve");
     manifest.projectSnapshot = JSON.stringify({
+      schemaVersion: 10,
       sources: [],
       compositions: [
         { id: "main", layers: [{ kind: "precomposition", sourceCompositionId: "missing" }] },
@@ -254,49 +243,6 @@ test("PSD fallback is authenticated and cannot grant an external locator", async
     await expect(
       readRetainedQueueMedia(prepared.project, { ...input, sha256: digest(changed) }),
     ).rejects.toThrow("only PSD fallback");
-  }));
-
-test("legacy locator identities preserve distinct source metadata while sharing frozen bytes", async () =>
-  withDirectory(async (root) => {
-    const sources = [2, 3].map((width) => {
-      const source = {
-        id: `image-${width}`,
-        kind: "still",
-        name: "legacy.png",
-        mimeType: "image/png",
-        width,
-        height: 1,
-        dataUrl: "data:image/png;base64,AQID",
-        contentIdentity: "",
-      };
-      source.contentIdentity = sourceContentIdentity(source);
-      return source;
-    });
-    const manifest = manifestFor({
-      sources,
-      compositions: [
-        { id: "main", layers: sources.map((source) => ({ kind: "image", sourceId: source.id })) },
-      ],
-    });
-    const result = await prepareNativeQueueProject({
-      directory: join(root, "legacy"),
-      manifest,
-      authorizedPaths: [],
-      runtime,
-    });
-    const prepared = JSON.parse(await readFile(result.project, "utf8"));
-    expect(
-      prepared.sources.map((source: { contentIdentity: string }) => source.contentIdentity),
-    ).toEqual(sources.map((source) => source.contentIdentity));
-    const payloads = prepared.mediaImports.payloads;
-    expect(payloads[0].storage).toEqual(payloads[1].storage);
-    expect(
-      payloads.every(
-        (payload: { legacyLocator: { kind: string; prefix: string } }) =>
-          payload.legacyLocator.kind === "inline" &&
-          payload.legacyLocator.prefix === "data:image/png;base64,",
-      ),
-    ).toBe(true);
   }));
 
 test("queue preparation rejects changed composition dimensions, rational clock and frame range", async () =>

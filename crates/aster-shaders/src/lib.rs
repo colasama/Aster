@@ -2,7 +2,6 @@
 
 mod catalog;
 mod embedded;
-mod embedded_post_process;
 mod embedded_runtime;
 mod post;
 mod types;

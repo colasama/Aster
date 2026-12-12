@@ -135,7 +135,7 @@ not perceptual similarity percentages and do not become authored geometry or vis
 
 Color Overlay exposes a keyframable scene-linear `intensity` multiplier (0–16, default 1). The
 ordinary colour picker supplies chromaticity; intensity allows a bright silhouette to retain HDR
-values until display tone mapping. Missing values preserve legacy projects. Compilation multiplies
+values until display tone mapping. Compilation multiplies
 the existing RGB uniforms, so the operation, GPU ABI, surface count, alpha, and effect mask remain
 unchanged. The native parameter inspector supplies scrubbing, bounds, animation, and undo. This
 supports reusable bright character passes without copying or flattening their geometry.

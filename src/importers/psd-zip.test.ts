@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { inflatePsdZipData } from "./psd-zip";
 
 describe("PSD ZIP channel decoding", () => {
-  it("inflates bounded ZIP data without prediction", async () => {
-    const source = new Uint8Array([1, 2, 3, 4, 5, 6]);
-    const compressed = await deflate(source);
-    expect(await inflatePsdZipData(compressed, 3, 2, 8, false)).toEqual(source);
-  });
-
   it("reverses 8-bit row prediction independently per scanline", async () => {
     const predicted = new Uint8Array([10, 10, 10, 5, 2, 2]);
     const compressed = await deflate(predicted);

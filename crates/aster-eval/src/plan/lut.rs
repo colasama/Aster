@@ -17,7 +17,11 @@ impl LutPlan {
             .effects
             .iter()
             .rev()
-            .find(|e| e.enabled && e.effect_type == "lut" && e.resource.value().is_some())
+            .find(|e| {
+                e.enabled
+                    && aster_effects::Effects::lookup(&e.effect_type).is_some_and(|d| d.uses_lut)
+                    && e.resource.value().is_some()
+            })
             .and_then(|e| e.resource.value());
         let size = lut
             .map_or(Some(2.0), |r| r.size.as_f64())

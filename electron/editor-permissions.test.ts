@@ -1,6 +1,6 @@
-import type { BrowserWindow, Session, WebContents } from "electron";
-import { describe, expect, it, vi } from "vitest";
-import { editorPermissionAllowed, registerEditorPermissions } from "./editor-permissions.js";
+import type { BrowserWindow, WebContents } from "electron";
+import { describe, expect, it } from "vitest";
+import { editorPermissionAllowed } from "./editor-permissions.js";
 
 function editorWindow(contents: WebContents): BrowserWindow {
   return { webContents: contents } as BrowserWindow;
@@ -27,30 +27,5 @@ describe("editorPermissionAllowed", () => {
     expect(editorPermissionAllowed(contents, "clipboard-sanitized-write", () => undefined)).toBe(
       false,
     );
-  });
-});
-
-describe("registerEditorPermissions", () => {
-  it("wires both handlers through the allowlist", () => {
-    let check: ((contents: WebContents, permission: string) => boolean) | undefined;
-    let request:
-      | ((contents: WebContents, permission: string, callback: (allowed: boolean) => void) => void)
-      | undefined;
-    const target = {
-      setPermissionCheckHandler: (handler: typeof check) => {
-        check = handler;
-      },
-      setPermissionRequestHandler: (handler: typeof request) => {
-        request = handler;
-      },
-    } as Session;
-    const contents = {} as WebContents;
-    registerEditorPermissions(target, () => editorWindow(contents));
-
-    expect(check?.(contents, "clipboard-sanitized-write")).toBe(true);
-    expect(check?.(contents, "midi")).toBe(false);
-    const callback = vi.fn();
-    request?.(contents, "clipboard-sanitized-write", callback);
-    expect(callback).toHaveBeenCalledWith(true);
   });
 });

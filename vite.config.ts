@@ -64,7 +64,7 @@ export default defineConfig(({ command, mode }) => {
                     },
                     {
                       name: "effect-catalog",
-                      test: /src[\\/](?:effects|renderer[\\/]effects[\\/]shaders[\\/]effect-shader-cases)\b/,
+                      test: /(?:src[\\/]effects|plugins[\\/]standard)\b/,
                       priority: 10,
                       includeDependenciesRecursively: false,
                     },

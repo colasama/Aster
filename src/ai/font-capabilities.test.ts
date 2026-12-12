@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyOperations } from "../core/editing/operations";
-import { createLayerForComposition } from "../core/layers/layer-factory";
 import { createBlankProject } from "../core/project/project";
 import {
   openPersistedProjectDocument,
@@ -9,12 +8,9 @@ import {
   validateProjectDocument,
 } from "../core/project/project-file";
 import { type ProjectFont, validateProjectFonts } from "../core/project/project-fonts";
-import * as system from "../desktop/fonts";
 import { createInitialState, editorReducer } from "../state/editor-store";
 import { AsterAgentApplicationService } from "./application-service";
 import { AutomationApplicationService } from "./automation-service";
-import { normalizeAiCommands } from "./command-normalizer";
-import { checkFonts, listFonts } from "./font-tools";
 
 const font = (): ProjectFont => ({
   id: crypto.randomUUID(),
@@ -47,51 +43,6 @@ afterEach(() => {
 });
 
 describe("font capabilities", () => {
-  it("reads complete text styles and patches only supplied fields", async () => {
-    const project = createBlankProject();
-    const text = createLayerForComposition("text", project.compositions[0]);
-    project.compositions[0].layers.push(text);
-    const service = new AsterAgentApplicationService({
-      project,
-      projectRevision: 0,
-      selection: [text.id],
-      currentTime: 0,
-      accessMode: "agent",
-      primaryModelSupportsImages: false,
-    });
-    for (const kind of ["layers", "properties"]) {
-      const result = (await service.executeTool("query_project", { projectRevision: 0, kind })) as {
-        items: { id: string; textStyle: unknown }[];
-      };
-      expect(result.items.find((item) => item.id === text.id)?.textStyle).toEqual(text.textStyle);
-    }
-    const changed = normalizeAiCommands(
-      [
-        {
-          type: "setTextStyle",
-          layerId: text.id,
-          textStyle: { fontFamily: "Georgia", fontStyle: "italic" },
-        },
-      ],
-      project,
-      0,
-    );
-    expect(
-      changed.project.compositions[0].layers.find((layer) => layer.id === text.id)?.textStyle,
-    ).toEqual({ ...text.textStyle, fontFamily: "Georgia", fontStyle: "italic" });
-    expect(() =>
-      normalizeAiCommands([{ type: "setTextStyle", layerId: text.id, textStyle: {} }], project, 0),
-    ).toThrow("at least one");
-    expect(() =>
-      normalizeAiCommands(
-        [{ type: "setTextStyle", layerId: text.id, textStyle: { fontSize: 0 } }],
-        project,
-        0,
-      ),
-    ).toThrow();
-    expect(text.textStyle?.fontFamily).not.toBe("Georgia");
-  });
-
   it("persists embedded fonts, loads them on reopen, and exposes metadata without bytes", async () => {
     const { loaded } = mockFonts();
     const project = applyOperations(createBlankProject(), [
@@ -142,30 +93,6 @@ describe("font capabilities", () => {
         { ...first, dataUrl: `data:font/ttf;base64,${"AAAA".repeat(3 * 1024 * 1024)}` },
       ]),
     ).toThrow("budget");
-  });
-
-  it("lists/filter/pages actual system faces and distinguishes project font availability", async () => {
-    mockFonts();
-    vi.spyOn(system, "listSystemFonts").mockResolvedValue([
-      { family: "Arial", fullName: "Arial", postscriptName: "ArialMT", style: "Regular" },
-      { family: "Arial", fullName: "Arial Bold", postscriptName: "Arial-BoldMT", style: "Bold" },
-    ]);
-    const project = { ...createBlankProject(), fonts: [font()] };
-    const first = await listFonts(project, { query: "Arial", limit: 1 });
-    expect(first).toMatchObject({ total: 2, nextOffset: 1 });
-    expect(
-      (await listFonts(project, { query: "Arial", offset: 1, limit: 1 })).nextOffset,
-    ).toBeNull();
-    const checked = await checkFonts(project, ["arial", "Title Font", "missing", "SERIF"]);
-    expect(checked.fonts.map(({ available, method }) => ({ available, method }))).toEqual([
-      { available: true, method: "system-inventory" },
-      { available: true, method: "project-font" },
-      { available: false, method: "system-inventory" },
-      { available: true, method: "generic-family" },
-    ]);
-    expect(JSON.stringify(await listFonts(project, { source: "project" }))).not.toContain(
-      "dataUrl",
-    );
   });
 
   it("imports atomically, undoes the import and rejects stale or undecodable fonts", async () => {

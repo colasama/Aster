@@ -1,3 +1,4 @@
+import { effects } from "../../../plugins";
 import { logger } from "../../core/logger";
 import {
   copyRenderSnapshotIdentity,
@@ -235,13 +236,10 @@ export function buildBenchmarkScenarios(source: Composition): BenchmarkScenario[
   if (effectLayer) {
     effectChain.composition.layers = [effectLayer];
     effectLayer.parentId = undefined;
-    effectLayer.effects = [
-      createEffect("gaussian-blur"),
-      createEffect("glow"),
-      createEffect("curves"),
-      createEffect("chromatic"),
-      createEffect("exposure"),
-    ].map((effect, index) => ({ ...effect, id: `${effectChain.composition.id}:effect:${index}` }));
+    effectLayer.effects = effects.benchmark.map((type, index) => ({
+      ...createEffect(type),
+      id: `${effectChain.composition.id}:effect:${index}`,
+    }));
   }
   const particleScenario = (count: number): BenchmarkScenario => {
     const label = count === 1_000_000 ? "1M" : `${count / 1000}K`;

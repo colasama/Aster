@@ -27,9 +27,7 @@ import {
 } from "./values";
 
 export function validateProjectDocument(value: unknown): Project {
-  const current = cloneCurrentProjectDocument(value);
-  const project = requireObject(current, "project");
-  if (project.schemaVersion !== 10) throw new Error("Unsupported Aster project schema");
+  const project = cloneCurrentProjectDocument(value);
   requireString(project.id, "project.id");
   requireString(project.name, "project.name");
   validateProjectFonts(project.fonts);
@@ -62,8 +60,6 @@ export function validateProjectDocument(value: unknown): Project {
       if (!sourceSupportsLayer(source, layer))
         throw new Error(`Layer ${layer.id} cannot use ${source.kind} footage`);
     }
-  project.folders ??= [];
-  project.itemFolderIds ??= {};
   validateProjectOrganization(project);
   assertProjectRenderBoundaries(project as unknown as Project);
   if (
@@ -75,7 +71,7 @@ export function validateProjectDocument(value: unknown): Project {
   if (typeof project.updatedAt !== "string" || Number.isNaN(Date.parse(project.updatedAt)))
     throw new Error("project.updatedAt must be an ISO date");
   validateCommandLog(project.commandLog);
-  return current as unknown as Project;
+  return project as unknown as Project;
 }
 
 function validateProjectOrganization(project: Record<string, unknown>): void {

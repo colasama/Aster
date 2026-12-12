@@ -1,3 +1,5 @@
+import { effects } from "../../plugins";
+import type { EffectAction } from "../../plugins/api";
 import { evaluateAnimatable } from "../core/animation/timeline";
 import type { Operation, PropertyPath } from "../core/editing/operations";
 import { createLayerForComposition } from "../core/layers/layer-factory";
@@ -40,13 +42,7 @@ export function planLocalAiOperations(
     );
     return bounded(
       prompt,
-      backgrounds.map((layer) => {
-        const effect = createEffect("camera-lens-blur");
-        effect.name = "AI Background Depth of Field";
-        effect.parameters.radius = 28;
-        effect.parameters.highlightGain = 1.4;
-        return { type: "addEffect", layerId: layer.id, effect };
-      }),
+      backgrounds.map((layer) => addEffect(layer, effects.actions.depthOfField)),
     );
   }
 
@@ -60,13 +56,7 @@ export function planLocalAiOperations(
   if (matches(lowered, ["glow", "发光", "辉光"])) {
     return bounded(
       prompt,
-      selected.map((layer) => {
-        const effect = createEffect("glow");
-        effect.name = "AI Glow";
-        effect.parameters.radius = 64;
-        effect.parameters.intensity = 1.35;
-        return { type: "addEffect", layerId: layer.id, effect };
-      }),
+      selected.map((layer) => addEffect(layer, effects.actions.glow)),
     );
   }
 
@@ -97,6 +87,13 @@ export function planLocalAiOperations(
     keyframe(layer.id, "position.1", currentTime, end + offset),
     keyframe(layer.id, "position.1", currentTime + 0.9, end),
   ]);
+}
+
+function addEffect(layer: Layer, action: EffectAction): Operation {
+  const effect = createEffect(action.type);
+  effect.name = action.name;
+  Object.assign(effect.parameters, action.parameters);
+  return { type: "addEffect", layerId: layer.id, effect };
 }
 
 function duplicateWithAlternatingEntry(layers: readonly Layer[], currentTime: number): Operation[] {

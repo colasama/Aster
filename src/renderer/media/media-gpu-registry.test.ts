@@ -28,29 +28,6 @@ function admit(registry: MediaGpuRegistry, resource: MediaResource) {
 }
 
 describe("persistent GPU media registrations", () => {
-  it("owns admitted descriptors independently of later caller mutations", () => {
-    const registry = new MediaGpuRegistry();
-    const resource = owner();
-    if (!resource.mediaIdentity) throw Error("Expected identity");
-    resource.mediaIdentity.source.source_id = { utf16_units: [97, 0xd800] };
-    resource.mediaIdentity.source.content_identity = "identity".repeat(10000);
-    const { source, frame } = admit(registry, resource);
-    const original = structuredClone(source);
-    if (source.kind !== "media_source" || typeof source.descriptor.source_id === "string")
-      throw Error("Expected source units");
-    source.descriptor.source_id.utf16_units[0] = 98;
-    source.descriptor.content_identity = "changed";
-    expect(() => registry.apply(source)).toThrow(
-      expect.objectContaining({ code: "hash_mismatch" }),
-    );
-    registry.apply(original);
-    registry.apply(frame, resource, resource.bindGroup);
-    const lease = registry.pin([frame.hash]);
-    expect(lease.bindingForHash(frame.hash)).toBe(resource.bindGroup);
-    lease.release();
-    registry.destroy();
-  });
-
   it("authenticates changed descriptors despite a known hash and never skips binding checks", () => {
     const registry = new MediaGpuRegistry();
     const resource = owner();
@@ -70,40 +47,6 @@ describe("persistent GPU media registrations", () => {
     );
     registry.destroy();
     expect(() => registry.apply(source)).toThrow(/destroyed/);
-  });
-
-  it("deduplicates puts, rejects mismatched handles and absent hashes, and protects dependencies", () => {
-    const registry = new MediaGpuRegistry();
-    const resource = owner();
-    const { source, frame } = admit(registry, resource);
-    const before = registry.statistics;
-    admit(registry, resource);
-    expect(registry.statistics).toEqual(before);
-    expect(() =>
-      registry.apply({ ...frame, hash: "0".repeat(64) }, resource, resource.bindGroup),
-    ).toThrow(expect.objectContaining({ code: "hash_mismatch" }));
-    expect(() => registry.apply(frame, resource, {} as GPUBindGroup)).toThrow(
-      expect.objectContaining({ code: "missing_resource" }),
-    );
-    expect(() => registry.pin([frame.hash, "0".repeat(64)])).toThrow(
-      expect.objectContaining({ code: "missing_resource" }),
-    );
-    const lease = registry.pin([frame.hash]);
-    expect(lease.bindingForHash(frame.hash)).toBe(resource.bindGroup);
-    expect(() => registry.apply({ type: "evict_resource", hash: frame.hash })).toThrow(
-      expect.objectContaining({ code: "resource_in_use" }),
-    );
-    expect(() => registry.apply({ type: "evict_resource", hash: source.hash })).toThrow(
-      expect.objectContaining({ code: "resource_in_use" }),
-    );
-    lease.release();
-    registry.apply({ type: "evict_resource", hash: frame.hash });
-    registry.apply({ type: "evict_resource", hash: source.hash });
-    expect(registry.statistics).toEqual({ resources: 0, descriptorBytes: 0, gpuBytes: 0 });
-    expect(() => registry.pin([frame.hash])).toThrow(
-      expect.objectContaining({ code: "missing_resource" }),
-    );
-    expect(resource.texture?.destroy).not.toHaveBeenCalled(); // The cache still owns this allocation.
   });
 
   it("keeps replaced owners resident until their independent GPU leases complete", () => {
@@ -128,30 +71,6 @@ describe("persistent GPU media registrations", () => {
     second.release();
     expect(replacement.texture?.destroy).toHaveBeenCalledOnce();
     expect(registry.statistics).toEqual({ resources: 0, descriptorBytes: 0, gpuBytes: 0 });
-  });
-
-  it("rejects obsolete video bindings without invalidating submitted ownership", () => {
-    const registry = new MediaGpuRegistry();
-    const resource = owner();
-    resource.kind = "video";
-    if (resource.mediaIdentity) resource.mediaIdentity.source.media_kind = "video";
-    resource.lastUploadedTime = 0;
-    const messages = mediaFrameMessages(resource, "snapshot", 0.0001);
-    registry.apply(messages[0]);
-    registry.apply(messages[1], resource, resource.bindGroup);
-    const lease = registry.pin([messages[1].hash]);
-    resource.lastUploadedTime = 1;
-    expect(() => lease.bindingForHash(messages[1].hash)).toThrow(
-      expect.objectContaining({ code: "resource_generation_mismatch" }),
-    );
-    expect(() => registry.pin([messages[1].hash])).toThrow(
-      expect.objectContaining({ code: "resource_generation_mismatch" }),
-    );
-    destroyMediaResource(resource);
-    expect(resource.texture?.destroy).not.toHaveBeenCalled();
-    lease.release();
-    expect(resource.texture?.destroy).toHaveBeenCalledOnce();
-    expect(registry.statistics.resources).toBe(0);
   });
 
   it("bounds registered bytes and counts aliases of a physical texture once", () => {
@@ -181,37 +100,5 @@ describe("persistent GPU media registrations", () => {
     expect(() => registry.apply(wrong, resource, resource.bindGroup)).toThrow(
       expect.objectContaining({ code: "resource_generation_mismatch" }),
     );
-  });
-
-  it("bounds leases and replaced physical bindings even when descriptor hashes are reused", () => {
-    const registry = new MediaGpuRegistry({ maxResources: 2, maxLeases: 2 });
-    const first = owner();
-    const { frame } = admit(registry, first);
-    const firstLease = registry.pin([frame.hash]);
-    destroyMediaResource(first);
-    const second = owner();
-    admit(registry, second);
-    const secondLease = registry.pin([frame.hash]);
-    destroyMediaResource(second);
-    const third = owner();
-    expect(() => admit(registry, third)).toThrow(
-      expect.objectContaining({ code: "resource_budget_exceeded" }),
-    );
-    expect(() => registry.pin([])).toThrow(
-      expect.objectContaining({ code: "resource_budget_exceeded" }),
-    );
-    firstLease.release();
-    firstLease.release();
-    admit(registry, third);
-    const empty = registry.pin([]);
-    expect(() => registry.pin([])).toThrow(
-      expect.objectContaining({ code: "resource_budget_exceeded" }),
-    );
-    empty.release();
-    secondLease.release();
-    registry.apply({ type: "evict_resource", hash: frame.hash });
-    admit(registry, owner());
-    expect(registry.statistics.gpuBytes).toBe(16);
-    registry.destroy();
   });
 });

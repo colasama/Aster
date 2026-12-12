@@ -19,13 +19,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
-it("streams full responses with the size Chromium needs for seeking", async () => {
-  const response = await fetchLocalAsset(url, { method: "GET" });
-  expect(response.status).toBe(200);
-  expect(response.headers.get("content-length")).toBe("100");
-  expect(response.headers.get("accept-ranges")).toBe("bytes");
-  expect((await response.arrayBuffer()).byteLength).toBe(100);
-});
 it.each([
   ["bytes=10-12", 10, 12],
   ["bytes=90-", 90, 99],

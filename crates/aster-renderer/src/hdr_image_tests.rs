@@ -8,7 +8,7 @@ use aster_render_ir::{
 };
 use exr::prelude::{Image, SpecificChannels, WritableImage, f16};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, io::Cursor, path::PathBuf, sync::mpsc, time::Duration};
+use std::{collections::BTreeMap, io::Cursor, path::PathBuf, sync::mpsc};
 use wgpu::util::DeviceExt;
 
 struct HdrFixture {
@@ -124,23 +124,8 @@ fn native_image_cache_preserves_exr_hdr_through_shared_shader()
     };
     let mut registry = ResourceRegistry::new(ResourceLimits::default())?;
     let input = fixture.input(&mut registry)?;
-    let mut renderer = NativeRenderer::new(NativeOptions {
-        effect_regions: true,
-        layer_cache_bytes: 67_108_864,
-        effect_pipeline_entries: 16,
-        gpu_timestamps: false,
-        dxcompiler: None,
-        backend: if cfg!(target_os = "windows") {
-            aster_render::NativeBackend::Dx12
-        } else if cfg!(target_os = "macos") {
-            aster_render::NativeBackend::Metal
-        } else {
-            aster_render::NativeBackend::Vulkan
-        },
-        adapter_name: None,
-        gpu_budget_bytes: 1024 * 1024,
-        timeout: Duration::from_secs(30),
-    })?;
+    let mut renderer =
+        NativeRenderer::new(NativeOptions::for_gpu_test(1024 * 1024, 64 * 1024 * 1024))?;
     let inputs = BTreeMap::from([(input.frame.clone(), input.clone())]);
     assert!(
         renderer

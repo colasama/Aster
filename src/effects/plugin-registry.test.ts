@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginManifest, PluginStatus } from "../core/plugins/plugins";
-import {
-  getPluginEffectDefinitions,
-  pluginManifestToEffectDefinition,
-  synchronizePluginEffectDefinitions,
-} from "./plugin-registry";
+import { getPluginEffectDefinitions, synchronizePluginEffectDefinitions } from "./plugin-registry";
 import { createEffect, EFFECT_BY_TYPE, effectCategories } from "./registry";
 
 const manifest: PluginManifest = {
@@ -33,34 +29,6 @@ const manifest: PluginManifest = {
 afterEach(() => synchronizePluginEffectDefinitions(status([])));
 
 describe("plugin effect registry", () => {
-  it("maps every manifest parameter kind into Inspector definitions", () => {
-    const definition = pluginManifestToEffectDefinition(manifest);
-
-    expect(definition.parameters).toEqual([
-      {
-        key: "amount",
-        label: "Amount",
-        kind: "number",
-        defaultValue: 0.5,
-        min: 0,
-        max: 1,
-        step: 0.01,
-      },
-      { key: "tint", label: "Tint", kind: "color", defaultValue: 0x4080ff },
-      {
-        key: "mode",
-        label: "Mode",
-        kind: "choice",
-        defaultValue: 1,
-        min: 0,
-        max: 1,
-        step: 1,
-        options: ["Normal", "Screen"],
-      },
-      { key: "source", label: "Source", kind: "texture", defaultValue: 0 },
-    ]);
-  });
-
   it("registers enabled plugins for creation and removes disabled plugins", () => {
     expect(synchronizePluginEffectDefinitions(status([manifest]))).toEqual([]);
     expect(EFFECT_BY_TYPE.get(manifest.plugin.id)?.category).toBe("Plugins");

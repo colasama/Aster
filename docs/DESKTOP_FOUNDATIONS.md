@@ -157,15 +157,7 @@ Three persistence domains have independent version boundaries:
 
 1. Application preferences migrate the legacy unversioned document to version 1.
 2. Plugin preferences migrate the legacy unversioned document to version 1 before plugin discovery.
-3. Project loading runs through a sequential migration registry. The v1 to v2 transform converts
-   legacy `particle` layers into built-in `generator` layers while preserving their identity,
-   timing, transforms, cloners, and settings. The v2 to v3 transform introduces explicit null and
-   solid source semantics without rewriting prior layers. The v3 to v4 transform deduplicates nested
-   image/video payloads into the project footage registry and installs stable layer references. Older unsupported or future versions fail without
-   modifying their source document.
-
-Migrations must be deterministic, operate on a clone, validate their output version, preserve a
-recoverable original, and have fixtures for every supported source version.
+3. Project loading requires schema v10. Unsupported documents are rejected before publication.
 
 ## Diagnostics and privacy
 

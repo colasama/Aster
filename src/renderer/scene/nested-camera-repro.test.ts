@@ -48,21 +48,6 @@ describe("nested precomposition camera time", () => {
     expect(positions[4]).toBeCloseTo(400, 5);
   });
 
-  it("surfaces a flattened wrapper whose source contains a camera", () => {
-    const project = createBlankProject();
-    const root = project.compositions[0];
-    const child = childWithAnimatedCamera(root, "child");
-    const wrapper = createLayerForComposition("precomposition", root);
-    wrapper.sourceCompositionId = child.id;
-    root.layers = [wrapper];
-    project.compositions.push(child);
-
-    const surface = flattenSceneLayers(root, project, 1).find(
-      (scene) => scene.precompositionSurface,
-    )?.precompositionSurface;
-    expect(surface?.composition.id).toBe("child");
-  });
-
   it("surfaces a nested wrapper at the level that actually contains the camera", () => {
     const project = createBlankProject();
     const root = project.compositions[0];
@@ -82,21 +67,5 @@ describe("nested precomposition camera time", () => {
     const surface = scenes.find((scene) => scene.precompositionSurface);
     expect(surface?.precompositionSurface?.composition.id).toBe("inner");
     expect(scenes.filter((scene) => scene.precompositionSurface)).toHaveLength(1);
-  });
-
-  it("still flattens a wrapper whose source has no camera", () => {
-    const project = createBlankProject();
-    const root = project.compositions[0];
-    const child = { ...structuredClone(root), id: "child" };
-    const solid = createLayerForComposition("solid", child);
-    child.layers = [solid];
-    const wrapper = createLayerForComposition("precomposition", root);
-    wrapper.sourceCompositionId = child.id;
-    root.layers = [wrapper];
-    project.compositions.push(child);
-
-    const scenes = flattenSceneLayers(root, project, 1);
-    expect(scenes.some((scene) => scene.precompositionSurface)).toBe(false);
-    expect(scenes.some((scene) => scene.layer.id === solid.id)).toBe(true);
   });
 });

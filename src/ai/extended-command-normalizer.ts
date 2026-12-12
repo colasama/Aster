@@ -27,6 +27,7 @@ import {
   type SourceInterpretation,
   type TextStyle,
 } from "../core/types";
+import { EFFECT_BY_TYPE } from "../effects/registry";
 
 export function normalizeExtendedAiCommand(
   input: Record<string, unknown> & { type: string },
@@ -438,7 +439,8 @@ export function normalizeExtendedAiCommand(
       return { type: "toggleEffect", layerId, effectId: String(input.effectId) };
     case "setEffectLut": {
       const effect = requireEffect(requireLayer(layer, layerId), String(input.effectId));
-      if (effect.type !== "lut") throw new Error("LUT resources require a 3D LUT effect");
+      if (EFFECT_BY_TYPE.get(effect.type)?.resource !== "lut3d")
+        throw new Error("LUT resources require a 3D LUT effect");
       return {
         type: "setEffectLut",
         layerId,

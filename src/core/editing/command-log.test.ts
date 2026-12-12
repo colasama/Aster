@@ -52,12 +52,7 @@ describe("serialized command log", () => {
     expect(deserializeOperations(entry)).toBeUndefined();
   });
 
-  it("rejects legacy documents and a mismatched operation manifest", () => {
-    const legacy = createBlankProject() as unknown as Record<string, unknown>;
-    legacy.schemaVersion = 0;
-    delete legacy.commandLog;
-    expect(() => validateProjectDocument(legacy)).toThrow("migration is registered from v0 to v1");
-
+  it("rejects a mismatched operation manifest", () => {
     const project = createBlankProject();
     recordOperations(project, [
       {

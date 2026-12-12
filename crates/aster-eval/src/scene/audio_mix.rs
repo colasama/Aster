@@ -80,9 +80,7 @@ impl SceneProject {
         let sources = self
             .project
             .sources
-            .value()
-            .into_iter()
-            .flatten()
+            .iter()
             .map(|s| (s.id.as_str(), s))
             .collect::<BTreeMap<_, _>>();
         let solo = ["audio", "video"]

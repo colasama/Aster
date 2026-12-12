@@ -17,6 +17,7 @@ pub(crate) struct ProjectCapture {
     resources: BTreeSet<String>,
     bytes: u64,
     budget: u64,
+    pub(crate) ephemeral: bool,
 }
 
 #[derive(Serialize)]
@@ -53,6 +54,7 @@ impl ProjectCapture {
             resources: BTreeSet::new(),
             bytes: 0,
             budget,
+            ephemeral: false,
         };
         fs::create_dir(pending.temporary.join("resources"))?;
         Ok(pending)
@@ -82,7 +84,9 @@ impl ProjectCapture {
             .create_new(true)
             .open(path)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        if !self.ephemeral {
+            file.sync_all()?;
+        }
         Ok(())
     }
 

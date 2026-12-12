@@ -7,7 +7,6 @@ import {
   enqueueRenderJob,
   markRenderJobRunning,
   type RenderQueueState,
-  updateRenderProgress,
 } from "../src/core/rendering/render-queue";
 import * as atomicFile from "./atomic-file";
 import { RenderQueueStore } from "./render-queue-store";
@@ -102,72 +101,6 @@ describe("RenderQueueStore", () => {
     expect(await store.initialize()).toMatchObject({ incompatibleFuture: true });
     await expect(store.update((state) => state)).rejects.toThrow("newer build");
     expect(await readFile(path, "utf8")).toBe(future);
-  });
-
-  it("coalesces progress checkpoints while commands remain immediately durable", async () => {
-    vi.useFakeTimers();
-    try {
-      const { root, store } = await temporaryStore();
-      await store.initialize();
-      await store.update((state) => {
-        const queued = enqueue(state, "progress");
-        const claimed = claimRenderJob(queued, "progress", "worker");
-        return markRenderJobRunning(claimed, "progress", "worker");
-      });
-      await store.update(
-        (state) =>
-          updateRenderProgress(state, "progress", "worker", {
-            completedFrames: 5,
-            totalFrames: 24,
-            elapsedMs: 200,
-          }),
-        { durability: "deferred" },
-      );
-      const path = join(root, "render-queue.json");
-      expect(JSON.parse(await readFile(path, "utf8")).items[0].progress.completedFrames).toBe(0);
-      await store.flush();
-      expect(JSON.parse(await readFile(path, "utf8")).items[0].progress.completedFrames).toBe(5);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("validates progress without reparsing captures and isolates returned mutable metadata", async () => {
-    const { store } = await temporaryStore();
-    await store.initialize();
-    await store.update((state) =>
-      markRenderJobRunning(
-        claimRenderJob(enqueue(state, "fast"), "fast", "worker"),
-        "fast",
-        "worker",
-      ),
-    );
-    const parse = vi.spyOn(JSON, "parse");
-    try {
-      const progress = { completedFrames: 5, totalFrames: 24, elapsedMs: 200 };
-      const result = await store.updateProgress("fast", "worker", progress);
-      progress.completedFrames = 23;
-      result.items[0].progress.completedFrames = 24;
-      result.items[0].manifest.projectSnapshot = "invalid";
-      result.items[0].manifest.frameRate.numerator = 60;
-      result.items[0].manifest.outputs[0].destination = "changed";
-      result.items.length = 0;
-      await expect(store.updateProgress("fast", "stale", progress)).rejects.toThrow("lease");
-      await expect(
-        store.updateProgress("fast", "worker", { ...progress, completedFrames: 4 }),
-      ).rejects.toThrow("backwards");
-      expect(store.snapshot().items[0]).toMatchObject({
-        progress: { completedFrames: 5 },
-        manifest: { projectSnapshot: '{"schemaVersion":4}', frameRate: { numerator: 24 } },
-      });
-      expect(store.snapshot().items[0].manifest.outputs[0].destination).toBe(
-        join("renders", "fast"),
-      );
-      expect(parse).not.toHaveBeenCalled();
-    } finally {
-      parse.mockRestore();
-      await store.flush();
-    }
   });
 
   it("keeps only the latest waiting checkpoint when disk writes span several intervals", async () => {

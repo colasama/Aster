@@ -36,32 +36,15 @@ impl PyramidLevels {
             }
             // Malformed or future programs retain the full pyramid instead of guessing a bound.
             if lanes.iter().any(|value| !value.is_finite())
-                || lanes[0].fract() != 0.0
-                || !(1.0..=268.0).contains(&lanes[0])
+                || !aster_effects::Opcode::valid(lanes[0])
             {
                 return Self {
                     blur: if uses_blur { full } else { 0 },
                     glow: if uses_glow { full } else { 0 },
                 };
             }
-            let radius = match lanes[0] as u32 {
-                17 | 248 => lanes[2],
-                101 => lanes[1] * if lanes[2] > 0.5 { 0.72 } else { 1.0 },
-                102 => {
-                    glow_radius = glow_radius.max(lanes[2]);
-                    // Preserve the unmasked shader branch if the supplied glow flag is absent.
-                    lanes[2]
-                }
-                104 => (lanes[14] * 18.0).max(0.5),
-                105 => (lanes[4] * 28.0).max(0.5),
-                116 => lanes[1].max(lanes[2]).max(lanes[3]),
-                118 | 121 | 123 | 141 | 146 | 171 | 221..=226 | 240 => lanes[1],
-                219 => (lanes[1] * 0.5).max(0.5),
-                // Bokeh's absolute CoC is bounded by radius * abs(sign). Its 0.3 LOD
-                // scale is smaller than the common 1/3 scale used below.
-                268 => lanes[1].max(0.0) * lanes[3].abs(),
-                _ => 0.0,
-            };
+            let (radius, glow) = aster_effects::Opcode::radii(&lanes);
+            glow_radius = glow_radius.max(glow);
             blur_radius = blur_radius.max(radius);
         }
         let count = |enabled: bool, radius: f32| {

@@ -69,14 +69,7 @@ impl SceneProject {
                 "retained raster request limits".into(),
             ));
         }
-        let sources: BTreeMap<_, _> = self
-            .project
-            .sources
-            .value()
-            .into_iter()
-            .flatten()
-            .map(|s| (&s.id, s))
-            .collect();
+        let sources: BTreeMap<_, _> = self.project.sources.iter().map(|s| (&s.id, s)).collect();
         let mut requests = Vec::new();
         for scene in scenes {
             let composition = self.composition_index(&scene.source_composition_id)?;

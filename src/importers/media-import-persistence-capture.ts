@@ -164,7 +164,10 @@ async function assertFootageIdentity(
   bytes: Uint8Array,
   name: string,
 ): Promise<void> {
-  if (!expected.startsWith("sha256:")) return;
+  if (expected.startsWith("fnv64:")) {
+    assertIdentity(expected, mediaBytesIdentity(bytes), name);
+    return;
+  }
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", exactArrayBuffer(bytes)));
   const actual = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(
     "",

@@ -120,6 +120,14 @@ the session. Its optional native export protocol exposes `begin_export`, `render
 ## Validation
 
 `pnpm test:golden` renders the cases in `tests/golden/cases.json` through `aster-render-cli` and
-compares them with the committed per-backend reference PNGs. Queue persistence and media
+compares them with the committed per-backend reference PNGs. One batch retains the GPU device
+across independent project sessions. The runner uses `--temporary-capture` to skip disk syncs
+for disposable files under its temporary directory. Normal captures and export witnesses still
+sync each file. Identical PNG bytes pass immediately. All other pairs go
+through the native pixel comparison with the case tolerance. Use `--only id,id` for a focused
+run. Unknown IDs fail before building. Use `--update` only for intentional image changes.
+The elapsed time includes readback, capture files and comparison, and excludes compilation.
+
+Queue persistence and media
 authorization are covered by `electron/render-queue-*.test.ts` and
 `electron/render-media-authorization.test.ts`.

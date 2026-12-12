@@ -1,11 +1,6 @@
-mod catalog;
-mod kernels;
-include!("program/modules.rs");
-
 use super::EffectTrack;
 use crate::EvaluationError;
-use catalog::EffectCatalog;
-use kernels::EffectKernels;
+use aster_effects::{Effects, Opcode};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
@@ -52,16 +47,15 @@ impl EffectProgram {
                 if !effect.enabled {
                     continue;
                 }
-                let Some(pixels) = EffectCatalog::pixels(&effect.effect_type) else {
+                let Some(definition) = Effects::lookup(&effect.effect_type) else {
                     continue;
                 };
                 let mut frame = effect.evaluate(time)?;
-                frame.scale_pixels(&pixels, pixel_scale)?;
-                let operation = EffectKernels::operation(&effect.effect_type, &frame)
-                    .ok_or(EvaluationError::Unsupported("effect operation family"))?;
+                frame.scale_pixels(definition.pixels, pixel_scale)?;
+                let operation = (definition.encode)(&frame);
                 if let Some(mask) = &effect.mask {
                     let mut operation = [0.0; 16];
-                    operation[0] = 106.0;
+                    operation[0] = Opcode::MASK_BEGIN;
                     for (out, value) in operation[1..9].iter_mut().zip(mask.uniforms(pixel_scale)?)
                     {
                         *out = f64::from(value);
@@ -71,39 +65,9 @@ impl EffectProgram {
                 program.emit(operation)?;
                 if effect.mask.is_some() {
                     let mut operation = [0.0; 16];
-                    operation[0] = 107.0;
+                    operation[0] = Opcode::MASK_END;
                     program.emit(operation)?;
                 }
-            }
-        }
-        for operation in program.data.chunks_exact(16).take(program.count) {
-            let opcode = operation[0] as u32;
-            program.uses_blur |= matches!(
-                opcode,
-                17 | 101
-                    | 104
-                    | 105
-                    | 116
-                    | 118
-                    | 121
-                    | 123
-                    | 141
-                    | 146
-                    | 171
-                    | 219
-                    | 221
-                    | 222
-                    | 223
-                    | 224
-                    | 225
-                    | 226
-                    | 240
-                    | 248
-                    | 268
-            );
-            if opcode == 102 {
-                program.uses_glow = true;
-                program.glow_threshold = program.glow_threshold.max(f64::from(operation[1]));
             }
         }
         Ok(program)
@@ -119,6 +83,11 @@ impl EffectProgram {
             return Err(EvaluationError::InvalidProperty(
                 "nonfinite effect operation".into(),
             ));
+        }
+        self.uses_blur |= Opcode::uses_blur(packed[0]);
+        if packed[0] == Opcode::GLOW {
+            self.uses_glow = true;
+            self.glow_threshold = self.glow_threshold.max(f64::from(packed[1]));
         }
         self.data[self.count * 16..(self.count + 1) * 16].copy_from_slice(&packed);
         self.count += 1;

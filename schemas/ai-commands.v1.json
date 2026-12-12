@@ -935,7 +935,7 @@
       "name": "setTextAnimator",
       "version": 1,
       "category": "typography",
-      "description": "Configure per-character/word/line text animation on one text layer (lyrics, titles, typewriter reveals). Pass groups: [{selectors:[{kind:'range'|'expression'|'wiggly',...}], properties:{position:[x,y,z],scale:[x,y,z],rotation:[x,y,z],opacity,blur:[x,y],tracking,fillColor}}]; numbers or animated tracks are accepted and expression selectors can use textIndex, textTotal and time. delay/stagger/duration/position/scale/opacity configure the legacy staggered reveal.",
+      "description": "Configure per-character/word/line text animation on one text layer (lyrics, titles, typewriter reveals). Pass groups: [{selectors:[{kind:'range'|'expression'|'wiggly',...}], properties:{position:[x,y,z],scale:[x,y,z],rotation:[x,y,z],opacity,blur:[x,y],tracking,fillColor}}]; numbers or animated tracks are accepted and expression selectors can use textIndex, textTotal and time.",
       "requiredPermissions": ["project.edit"],
       "risk": "reversible",
       "undoable": true,
@@ -948,17 +948,6 @@
           "type": { "const": "setTextAnimator" },
           "layerId": { "type": "string", "minLength": 1, "maxLength": 128 },
           "enabled": { "type": "boolean" },
-          "delay": { "type": "number", "minimum": 0, "maximum": 3600 },
-          "stagger": { "type": "number", "minimum": 0, "maximum": 60 },
-          "duration": { "type": "number", "minimum": 0.001, "maximum": 3600 },
-          "position": {
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 2,
-            "items": { "type": "number" }
-          },
-          "scale": { "type": "number", "minimum": 0, "maximum": 100 },
-          "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
           "groups": {
             "type": "array",
             "maxItems": 32,

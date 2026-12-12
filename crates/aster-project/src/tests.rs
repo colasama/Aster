@@ -1,39 +1,4 @@
-use aster_timeline::{FrameRate, Time};
-use aster_types::Composition;
-
 use super::*;
-
-impl EditorFixture {
-    fn core() -> Result<Project, Box<dyn std::error::Error>> {
-        let composition = Composition {
-            id: Uuid::new_v4(),
-            name: "Main".into(),
-            width: 3840,
-            height: 2160,
-            frame_rate: FrameRate::default(),
-            duration: Time::new(5, 1)?,
-            background: [0.0, 0.0, 0.0, 1.0],
-            layers: Vec::new(),
-        };
-        Ok(Project {
-            schema_version: Project::SCHEMA_VERSION,
-            id: Uuid::new_v4(),
-            name: "Roundtrip".into(),
-            active_composition: composition.id,
-            compositions: vec![composition],
-        })
-    }
-}
-
-#[test]
-fn project_bundle_roundtrips() -> Result<(), Box<dyn std::error::Error>> {
-    let directory = std::env::temp_dir().join(format!("aster-test-{}", Uuid::new_v4()));
-    let expected = EditorFixture::core()?;
-    ProjectBundle::at(&directory).save_core(&expected)?;
-    assert_eq!(ProjectBundle::at(&directory).load_core()?, expected);
-    fs::remove_dir_all(directory)?;
-    Ok(())
-}
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,27 +56,6 @@ fn editor_bundle_is_lossless() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn editor_bundle_reads_legacy_versions_but_writes_only_current()
--> Result<(), Box<dyn std::error::Error>> {
-    let directory = std::env::temp_dir().join(format!("aster-editor-legacy-{}", Uuid::new_v4()));
-    fs::create_dir_all(&directory)?;
-    let bundle = ProjectBundle::at(&directory);
-    for version in 1..10_u32 {
-        let mut previous = EditorFixture::document()?;
-        previous["schemaVersion"] = Value::from(version);
-        fs::write(
-            directory.join(ProjectBundle::PROJECT_FILE),
-            serde_json::to_vec_pretty(&previous)?,
-        )?;
-        assert_eq!(bundle.load_editor()?, previous);
-        assert!(matches!(bundle.save_editor(&previous),
-            Err(ProjectError::UnsupportedSchema { found, supported: 10 }) if found == version));
-    }
-    fs::remove_dir_all(directory)?;
-    Ok(())
-}
-
-#[test]
 fn autosave_is_offered_for_recovery() -> Result<(), Box<dyn std::error::Error>> {
     let directory = std::env::temp_dir().join(format!("aster-recovery-{}", Uuid::new_v4()));
     let expected = EditorFixture::document()?;
@@ -132,7 +76,7 @@ fn editor_validation_rejects_unknown_active_composition() -> Result<(), Box<dyn 
     let mut invalid = EditorFixture::document()?;
     invalid["activeCompositionId"] = Value::String("missing".into());
     assert!(matches!(
-        ProjectBundle::validate_editor(&invalid, false),
+        ProjectBundle::validate_editor(&invalid),
         Err(ProjectError::MissingActiveComposition)
     ));
     Ok(())
@@ -228,7 +172,7 @@ fn editor_validation_rejects_legacy_schema() -> Result<(), Box<dyn std::error::E
     let mut legacy = EditorFixture::document()?;
     legacy["schemaVersion"] = Value::from(0);
     assert!(matches!(
-        ProjectBundle::validate_editor(&legacy, false),
+        ProjectBundle::validate_editor(&legacy),
         Err(ProjectError::UnsupportedSchema { found: 0, .. })
     ));
     Ok(())

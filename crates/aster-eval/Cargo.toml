@@ -6,6 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aster-effects.workspace = true
+aster-effect-api.workspace = true
 aster-plugin.workspace = true
 aster-render-ir.workspace = true
 aster-types.workspace = true

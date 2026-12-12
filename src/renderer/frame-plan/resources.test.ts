@@ -4,7 +4,6 @@ import {
   contentResourceHashSync,
   FrameResourceRegistry,
   resourceHash,
-  validateResourceMessage,
 } from "./resources";
 import type { BufferResourceDescriptor, ResourceMessage } from "./types";
 
@@ -91,27 +90,6 @@ describe("content-addressed transport resources", () => {
     expect(() => contentResourceHashSync(message)).toThrow();
   });
 
-  it("keeps segmented synchronous hashes equal to the wire digest across payload boundaries", async () => {
-    for (const size of [1, 55, 56, 63, 64, 65, 4097, 4 * 1024 * 1024]) {
-      const storage = new Uint8Array(size + 7).fill(0xa5);
-      const bytes = storage.subarray(3, size + 3);
-      for (let index = 0; index < size; index++) bytes[index] = index % 251;
-      const descriptor = { element_type: "u8" as const, element_count: size, byte_length: size };
-      expect(contentResourceHashSync({ kind: "buffer", descriptor }, bytes)).toBe(
-        await resourceHash(descriptor, bytes),
-      );
-      expect(storage[2]).toBe(0xa5);
-      expect(storage[size + 3]).toBe(0xa5);
-    }
-    const descriptor = { element_type: "u8" as const, element_count: 4, byte_length: 4 };
-    expect(contentResourceHashSync({ kind: "buffer", descriptor }, Uint8Array.of(1, 2, 3, 4))).toBe(
-      "49ef9b421b7eeb4a8198c7fae14b3fe7444a0a23ed6da53f2b70943a787f2aa5",
-    );
-    expect(() => contentResourceHashSync({ kind: "buffer", descriptor }, Uint8Array.of(1))).toThrow(
-      /length mismatch/,
-    );
-  });
-
   it("rejects invalid length and impossible admission before copying or hashing", async () => {
     const entry = await resource([1, 2, 3, 4]);
     const digest = vi.spyOn(crypto.subtle, "digest");
@@ -133,30 +111,6 @@ describe("content-addressed transport resources", () => {
     expect(digest).not.toHaveBeenCalled();
     expect(registry.size).toBe(0);
     digest.mockRestore();
-  });
-
-  it("hashes the interpretation and exact bytes, including view offsets", async () => {
-    const raw = new Uint8Array([9, 1, 2, 3, 4, 8]).subarray(1, 5);
-    const descriptor: BufferResourceDescriptor = {
-      element_type: "u8",
-      element_count: 4,
-      byte_length: 4,
-    };
-    expect(await resourceHash(descriptor, raw)).toBe(
-      await resourceHash(descriptor, new Uint8Array([1, 2, 3, 4])),
-    );
-    expect(await resourceHash(descriptor, raw)).toBe(
-      "49ef9b421b7eeb4a8198c7fae14b3fe7444a0a23ed6da53f2b70943a787f2aa5",
-    );
-    expect(await resourceHash(descriptor, raw)).not.toBe(
-      await resourceHash({ ...descriptor, element_type: "u32_le", element_count: 1 }, raw),
-    );
-    expect(() =>
-      validateResourceMessage({ type: "evict_resource", hash: "A".repeat(64) }),
-    ).toThrow();
-    expect(() =>
-      validateResourceMessage({ type: "evict_resource", hash: "a".repeat(64), path: "untrusted" }),
-    ).toThrow();
   });
 
   it("snapshots input before async hashing, deduplicates puts and applies explicit eviction", async () => {

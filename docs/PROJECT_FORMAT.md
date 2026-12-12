@@ -3,22 +3,13 @@
 ## Native document access
 
 `aster-types::editor` models persisted project, composition, layer, transform, keyframe and effect
-records, media sources, fonts and scene/shape payloads separately from the legacy native command model.
-Identifiers remain strings, including
-imported identifiers that are not UUIDs. JSON numbers and uninterpreted fields retain their stored
-representation; absent fields, explicit nulls and extension data are not normalized during a
-round trip. Optional typed fields distinguish absence, null and a present value; unknown payload
-fields remain attached to their owning record. Typed deserialization checks field shapes without
-applying runtime defaults. Reading these records does not imply native evaluation support or perform a schema
-migration. `ProjectBundle::load_editor_model` and `save_editor_model` retain the existing version
-admission and atomic publication rules. Generated corpus and owner-project round trips run in the
-native project gate; the ordinary test suite covers legacy records and rejected atomic saves.
+records, sources, fonts and scene data. The editor and native renderer accept schema v10 only.
+Identifiers are strings. Typed records retain extension fields and preserve the distinction
+between absent and null optional values. The renderer evaluates the original document bytes,
+including authored material property order. Its runtime hash matches the input hash.
 
-Read-only native media admission accepts the existing inline and bundle-relative `mediaImports`
-storage variants. Byte identity, content identity and configured size limits are checked before
-publishing a source snapshot; stored `resolvedPath` hints cannot authorize access outside the bundle.
-Legacy relative source entries without a sidecar use their existing content identity. No persisted
-fields are added, and inline payloads remain in memory.
+Media admission verifies inline and bundle-relative `mediaImports` payloads. Linked sources
+resolve within the bundle. Stored path hints cannot authorize external files.
 
 ## Layer timing and keyframes
 
@@ -102,7 +93,7 @@ Every layer has its own required `motionBlur` boolean. Both switches must be tru
 evaluates shutter endpoints. The default 180 degree angle and -90 degree phase center the exposure on
 the current frame.
 
-Version 8 replaces the legacy single staggered text reveal with ordered animator groups. Each group
+Text animation uses ordered animator groups. Each group
 has a stable ID and name, a bounded property stack, and zero or more ordered Range, Wiggly, or
 Expression selectors with their own stable IDs and editable names. Numeric selector controls and animator properties use the same static/keyframe
 track representation as layer transforms, so evaluation is seekable and deterministic. A group with
@@ -200,9 +191,7 @@ conversion as the cause. Saving or unpacking a bundle writes `.gitattributes` wi
 when the bundle has none, so Git `core.autocrlf` cannot rewrite text media such as SVG; an existing
 `.gitattributes` is never replaced.
 
-Legacy sources with bounded `dataUrl` locators remain readable. Their next native save migrates the
-decoded bytes through the same identity-checked sidecar and writes only the resulting relative bundle
-asset to disk. New desktop imports retain the picker-authorized source path until that first save, so
+Stored footage uses the media sidecar or a linked source. New desktop imports retain the picker-authorized source path until that first save, so
 large audio and video files never require a base64 copy in the project document or undo history.
 
 Managed import files are content-addressed and shared by primary saves and recovery autosaves. Save
@@ -219,7 +208,7 @@ is evaluated in separate audio and video layer groups.
 Null and solid layers have explicit source semantics. A `null` remains selectable, parentable,
 time-addressable, and 2D/3D-transformable, but emits no render geometry; effects attached to it are
 preserved without producing pixels. A `solid` owns required `solid` settings containing integer
-`width` and `height` from 1 through 30000 plus four normalized RGBA channels. The legacy generic
+`width` and `height` from 1 through 30000 plus four normalized RGBA channels. The shared
 `size` and `color` fields mirror those settings for common tooling and are rejected when they drift;
 the dedicated settings are the canonical solid source persisted through copy/save operations.
 
@@ -280,41 +269,11 @@ sRGB display transform. Preview resolution only scales the sampling radius. This
 [camera and point-of-interest model](https://helpx.adobe.com/after-effects/using/cameras-lights-points-interest.html)
 and [Advanced 3D depth-of-field controls](https://helpx.adobe.com/after-effects/desktop/work-with-3d-composition/work-with-3d-scene-depth-data/enable-in_engine-depth-of-field-in-advanced-3d.html).
 
-## Schema and migration policy
+## Schema policy
 
-- Readers clone the input and pass it through a sequential `vN -> vN+1` migration registry before
-  validating the current `schemaVersion`. The v1 → v2 migration converts legacy `particle` layers
-  into `generator` layers backed by `org.aster.builtin.particles` without changing IDs, timing,
-  transforms, cloners, or settings. The v2 → v3 migration establishes the explicit null/solid layer
-  vocabulary without rewriting existing layers. The v3 → v4 migration lifts nested image/video
-  assets into `sources`, deduplicates exact repeated content, and replaces each nested payload with a
-  stable `sourceId`. The v4 → v5 migration adds first-class audio-layer settings, maps the legacy
-  normalized audio gain to stereo decibels, and supplies selected-stream metadata for audio sources.
-  The v5 → v6 migration converts legacy vertical-FOV cameras to a physical film-back/Zoom lens,
-  offsets their camera position by the migrated Zoom so the composition plane remains visible, and
-  supplies deterministic one-node and depth-of-field defaults.
-  The v6 → v7 migration adds a disabled composition Motion Blur switch with the centered 180/-90
-  shutter defaults and disables the switch on every existing layer, preserving all previous pixels.
-  The v7 → v8 migration converts each legacy staggered text reveal to one deterministic animator
-  group with an equivalent bounded expression selector; layer IDs derive stable group and selector
-  IDs, and the cubic reveal remains pixel-equivalent at arbitrary seek times.
-  The v8 → v9 migration turns every static camera optical scalar into a static `Animatable`, removes
-  redundant focal-length and f-stop storage, and adds deterministic iris and highlight defaults.
-  Zoom, film size, and Aperture pixels are authoritative; focal length and f-stop are derived at
-  the requested evaluation time. Aperture conversion uses Adobe's 72-dpi convention
-  (`focalLengthMm / fStop × 72 / 25.4`), locking the 50 mm f/5.6 baseline to 25.31 px.
-  The v9 → v10 migration centers every layer anchor before the GPU and Canvas renderers begin
-  applying anchor offsets. This preserves legacy pixels while making preview outlines, hit testing,
-  inline text editing, direct manipulation, and rendered geometry share one local transform.
-  Older, future, missing, or fractional versions fail
-  before partially applying the document.
-- The native bundle boundary accepts v1 through v10 on read so the renderer can run migrations, but
-  new primary saves and autosaves must already be validated v10 documents. Native runtime evaluation
-  applies the same historical upgrades in memory with bounded input/output and collection admission.
-  It preserves authored material property order and unknown fields without rewriting the persisted
-  document; lossless typed bundle reads remain distinct from runtime upgrades.
-- Every future historical transform must preserve the source document, set exactly the next integer
-  version, and gain a compatibility fixture before the current schema version increases.
+- Opening, unpacking, autosave recovery, preview and export require `schemaVersion: 10`.
+  Older, missing and future versions fail without rewriting the source.
+- Projects include `sources`, `folders` and `itemFolderIds` even when empty.
 - Unknown effect types and parameters must be preserved and disabled when execution is unavailable.
 - IDs are stable across saves; duplicate/copy operations issue new IDs.
 - Relative asset paths resolve against the project directory and may not escape it after
@@ -339,7 +298,7 @@ Bezier `shape` settings may contain an optional `morph` object with a topology-c
 The built-in `linear-wipe` effect accepts `bend` (pixels, default 0), `bendWidth` (pixels, default
 1600), `bendPhase` (degrees, default 0), and `bendSpeed` (degrees per second, default 0) in its existing
 `parameters` map. The ordinary `parameterKeyframes` map animates them. Missing values preserve the
-straight wipe, so the schema version and migration rules are unchanged. These are host effect
+straight wipe, so the schema version is unchanged. These are standard effect
 parameters; plugin ABI layouts and manifests do not change.
 
 ### Optional effect parameter expressions

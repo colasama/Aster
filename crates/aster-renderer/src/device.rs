@@ -43,6 +43,10 @@ mod image_cache_tests;
 #[cfg(test)]
 #[path = "surface_cache_tests.rs"]
 mod surface_cache_tests;
+#[cfg(test)]
+#[path = "test_options.rs"]
+mod test_options;
+
 pub struct NativeOptions {
     pub backend: NativeBackend,
     pub adapter_name: Option<String>,

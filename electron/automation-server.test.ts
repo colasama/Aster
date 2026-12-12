@@ -1,6 +1,5 @@
 import { request } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mediaToolResult } from "./automation-mcp";
 import { startAutomationServer } from "./automation-server";
 
 const closers: Array<() => Promise<void>> = [];
@@ -109,17 +108,5 @@ describe("external automation boundary", () => {
     ).toBe(200);
     expect((await pending).status).toBe(400);
     expect(cancel).toHaveBeenCalledWith("test", false);
-  });
-
-  it("routes media as native MCP content rather than duplicating base64 in text", () => {
-    const result = mediaToolResult({
-      frames: [{ time: 0.5, mimeType: "image/png", data: "aGVsbG8=" }],
-      audio: { mimeType: "audio/wav", data: "d2F2" },
-    });
-    expect(result.content.map((item) => item.type)).toEqual(["text", "image", "audio"]);
-    expect(result.content[0]).toMatchObject({
-      type: "text",
-      text: expect.not.stringContaining("aGVsbG8="),
-    });
   });
 });

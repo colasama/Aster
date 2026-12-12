@@ -62,13 +62,6 @@ struct ParameterValue {
     expression: Option<Arc<ExpressionBinding>>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PixelParameter {
-    pub key: String,
-    pub default_value: f64,
-}
-
 impl EffectTrack {
     pub fn compile(
         effect: &Effect,
@@ -101,6 +94,7 @@ impl EffectTrack {
         }
         let mut parameters = BTreeMap::new();
         let mut colors = BTreeMap::new();
+        let definition = aster_effects::Effects::lookup(&effect.effect_type);
         for key in keys {
             let keys = effect
                 .parameter_keyframes
@@ -129,8 +123,7 @@ impl EffectTrack {
                 .filter(|s| !s.is_empty())
                 .map(|s| Arc::new(ExpressionBinding::compile(s, expressions)));
             parameters.insert(key.clone(), ParameterTrack { value, expression });
-            if effect.effect_type == "multi-stop-gradient"
-                && ["color1", "color2", "color3", "color4", "color5"].contains(&key.as_str())
+            if definition.is_some_and(|d| d.color_tracks.contains(&key.as_str()))
                 && let Some(keys) = keys
             {
                 colors.insert(key.clone(), EffectColorTrack::compile(keys, evaluation)?);
@@ -218,7 +211,7 @@ impl EffectFrame {
     /// Preserve the source renderer's second expression evaluation after pixel-unit scaling.
     pub fn scale_pixels(
         &mut self,
-        definitions: &[PixelParameter],
+        definitions: &[(&str, f64)],
         scale: f64,
     ) -> Result<(), EvaluationError> {
         if !scale.is_finite() {
@@ -229,10 +222,10 @@ impl EffectFrame {
         if scale == 1.0 {
             return Ok(());
         }
-        for definition in definitions {
-            let value = self.value(&definition.key, definition.default_value) * scale;
+        for &(key, default_value) in definitions {
+            let value = self.value(key, default_value) * scale;
             self.parameters
-                .entry(definition.key.clone())
+                .entry(key.to_owned())
                 .or_insert(ParameterValue {
                     value: None,
                     expression: None,
@@ -241,13 +234,19 @@ impl EffectFrame {
         }
         Ok(())
     }
+}
 
-    pub fn color_channels(value: f64) -> [f64; 3] {
-        let color = EffectColorTrack::packed(value);
-        [
-            f64::from((color >> 16) & 255) / 255.0,
-            f64::from((color >> 8) & 255) / 255.0,
-            f64::from(color & 255) / 255.0,
-        ]
+impl aster_effect_api::Frame for EffectFrame {
+    fn value(&self, key: &str, fallback: f64) -> f64 {
+        self.value(key, fallback)
+    }
+    fn gradient_color(&self, key: &str, fallback: f64) -> f64 {
+        self.gradient_color(key, fallback)
+    }
+    fn lut_domain(&self) -> ([f64; 3], [f64; 3]) {
+        (self.lut_domain_min, self.lut_domain_max)
+    }
+    fn round(&self, value: f64) -> f64 {
+        crate::expression::NumericFunction::round(value)
     }
 }
