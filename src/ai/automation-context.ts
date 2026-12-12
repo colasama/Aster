@@ -10,7 +10,10 @@ import type { checkFonts, listFonts } from "./font-tools";
 
 /** Access to the document is shared. I/O and cursor state belong to the embedding host. */
 export interface AutomationContext
-  extends Pick<AgentApplicationContext, "runEditTask" | "renderPreview" | "renderContactSheet"> {
+  extends Pick<
+    AgentApplicationContext,
+    "runEditTask" | "inspectScene" | "renderPreview" | "renderContactSheet"
+  > {
   validateFonts: NonNullable<AgentApplicationContext["validateFonts"]>;
   session: ProjectSession;
   view(): { selection: string[]; currentTime: number; antiAliasing: AntiAliasingMode };

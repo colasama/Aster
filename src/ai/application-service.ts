@@ -1,14 +1,12 @@
-import { buildAiContext } from "../core/editing/ai-context";
+import { queryProperties } from "../core/editing/ai-context";
 import type { Operation } from "../core/editing/operations";
-
 import { activeComposition } from "../core/project/project";
+import { projectDocumentForPersistence } from "../core/project/project-file";
 import {
   copyRenderSnapshotIdentity,
   type RenderSnapshotIdentity,
 } from "../core/rendering/render-snapshot";
-import { visibleLayersAtTime } from "../core/scene/scene-evaluation";
 import { createId, type Project } from "../core/types";
-import { EFFECT_REGISTRY } from "../effects/registry";
 import type { AgentAccessMode, VisualObservation, VisualVerification } from "./agent-protocol";
 import {
   assertRenderedFrames,
@@ -22,24 +20,23 @@ import {
   queryValues,
   stringValue,
 } from "./application-tool-values";
+import { commandSchemas, listEffects, searchCapabilities } from "./capability-queries";
 import {
   MAX_AI_COMMAND_BATCH,
   type NormalizedCommandBatch,
   normalizeAiCommands,
 } from "./command-normalizer";
-import {
-  AI_COMMAND_DESCRIPTORS,
-  AI_COMMAND_SCHEMA_VERSION,
-  commandIndex,
-  getCommandDescriptors,
-  searchCommandDescriptors,
-} from "./command-registry";
+import { AI_COMMAND_DESCRIPTORS, AI_COMMAND_SCHEMA_VERSION } from "./command-registry";
 import type { ContactSheetRequest } from "./contact-sheet-spec";
 import { EditExecutions } from "./edit-executions";
 import { EDIT_LIMITS, EditError, encodedBytes, limitExceeded } from "./edit-limits";
 import type { EditTaskRunner } from "./edit-task";
 import { type PreviewOptions, parsePreviewOptions } from "./preview-options";
-import type { AgentContactSheet, AgentRenderedPreviewFrame } from "./render-preview";
+import type {
+  AgentContactSheet,
+  AgentRenderedPreviewFrame,
+  DesktopSamples,
+} from "./render-preview";
 import { RequestReceipts } from "./request-receipts";
 import { SCRIPT_API_DOCS } from "./script-api";
 import { routeToolCall } from "./tool-routing";
@@ -85,6 +82,10 @@ export interface AgentApplicationContext {
   validateFonts?: (project: Project) => Promise<void>;
   /** Script modules exposed to aster.require(); owned by the embedding adapter. */
   scriptModules?: () => Record<string, string>;
+  inspectScene?: (
+    input: Parameters<DesktopSamples["inspect"]>[1],
+    signal: AbortSignal,
+  ) => Promise<unknown[]>;
   renderPreview?: (
     project: Project,
     snapshot: RenderSnapshotIdentity,
@@ -191,9 +192,9 @@ export class AsterAgentApplicationService {
       case "get_editor_context":
         return this.#editorContext();
       case "search_capabilities":
-        return this.#searchCapabilities(input);
+        return searchCapabilities(input);
       case "get_command_schemas":
-        return this.#commandSchemas(input);
+        return commandSchemas(input);
       case "query_project":
         return this.#queryProject(input);
       case "begin_edit_workspace":
@@ -209,7 +210,7 @@ export class AsterAgentApplicationService {
           modules: Object.keys(this.#context.scriptModules?.() ?? {}),
         };
       case "list_effects":
-        return this.#listEffects(input);
+        return listEffects(input);
       case "execute_aster_code":
         return this.#executeCode(input);
       case "get_execution":
@@ -257,77 +258,7 @@ export class AsterAgentApplicationService {
     });
   }
 
-  #searchCapabilities(input: Record<string, unknown>) {
-    const query = stringValue(input.query, "query", true);
-    const category = optionalString(input.category, "category");
-    const limit = boundedInteger(input.limit, "limit", 1, 24, 12);
-    const commands = searchCommandDescriptors(query, category, limit);
-    const effects = query.trim() ? matchingEffects(query).slice(0, 8) : [];
-    return {
-      schemaVersion: AI_COMMAND_SCHEMA_VERSION,
-      commands: commands.map((descriptor) => ({
-        name: descriptor.name,
-        category: descriptor.category,
-        description: descriptor.description,
-        risk: descriptor.risk,
-      })),
-      ...(effects.length
-        ? {
-            effects: effects.map((effect) => ({
-              type: effect.type,
-              name: effect.name,
-              category: effect.category,
-            })),
-          }
-        : {}),
-      ...(commands.length === 0 || !query.trim()
-        ? {
-            index: commandIndex(category),
-            hint: "Load exact schemas with describe {topic:'commands', names}; list effect types with describe {topic:'effects'}; bulk edits use execute_aster_code (describe {topic:'script'}).",
-          }
-        : {}),
-    };
-  }
-
-  #listEffects(input: Record<string, unknown>) {
-    const query = optionalString(input.query, "query");
-    const category = optionalString(input.category, "category");
-    const offset = boundedInteger(input.offset, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
-    const limit = boundedInteger(input.limit, "limit", 1, 48, 24);
-    const matches = (query ? matchingEffects(query) : EFFECT_REGISTRY).filter(
-      (effect) => !category || effect.category.toLocaleLowerCase() === category.toLocaleLowerCase(),
-    );
-    return boundedResult({
-      total: matches.length,
-      categories: [...new Set(EFFECT_REGISTRY.map((effect) => effect.category))],
-      items: matches.slice(offset, offset + limit).map((effect) => ({
-        type: effect.type,
-        name: effect.name,
-        category: effect.category,
-        description: effect.description,
-        parameters: effect.parameters.map((parameter) => ({
-          key: parameter.key,
-          kind: parameter.kind,
-          default: parameter.defaultValue,
-          ...(parameter.min === undefined ? {} : { min: parameter.min }),
-          ...(parameter.max === undefined ? {} : { max: parameter.max }),
-          ...(parameter.options ? { options: parameter.options } : {}),
-        })),
-      })),
-    });
-  }
-
-  #commandSchemas(input: Record<string, unknown>) {
-    if (!Array.isArray(input.names) || input.names.length === 0 || input.names.length > 12)
-      throw new Error("names must contain 1 through 12 command names");
-    const names = input.names.map((name) => stringValue(name, "name"));
-    return boundedResult({
-      schemaVersion: AI_COMMAND_SCHEMA_VERSION,
-      commands: getCommandDescriptors(names),
-    });
-  }
-
-  #queryProject(input: Record<string, unknown>) {
+  async #queryProject(input: Record<string, unknown>) {
     const workspace = optionalString(input.workspaceId, "workspaceId");
     const project = workspace ? this.#workspace(workspace).project : this.#context.project;
     const revision = workspace
@@ -339,15 +270,25 @@ export class AsterAgentApplicationService {
     const kind = optionalString(input.kind, "kind") ?? "layers";
     const offset = boundedInteger(input.offset, "offset", 0, Number.MAX_SAFE_INTEGER, 0);
     const limit = boundedInteger(input.limit, "limit", 1, MAX_QUERY_ITEMS, 64);
-    const values = queryValues(project, {
-      kind,
-      selection: this.#context.selection,
-      time,
-      query: optionalString(input.query, "query"),
-      compositionId: optionalString(input.compositionId, "compositionId"),
-      offset,
-      limit,
-    });
+    const compositionId =
+      optionalString(input.compositionId, "compositionId") ?? project.activeCompositionId;
+    const instances =
+      kind === "scene"
+        ? await this.#inspect(project, compositionId, revision, time, workspace)
+        : undefined;
+    const values = queryValues(
+      project,
+      {
+        kind,
+        selection: this.#context.selection,
+        time,
+        query: optionalString(input.query, "query"),
+        compositionId,
+        offset,
+        limit,
+      },
+      instances,
+    );
     return boundedResult({
       projectRevision: revision,
       kind,
@@ -579,16 +520,52 @@ export class AsterAgentApplicationService {
     };
   }
 
-  #evaluateAtTime(input: Record<string, unknown>) {
+  async #inspect(
+    project: Project,
+    compositionId: string,
+    revision: number,
+    time: number,
+    workspace?: string,
+  ) {
+    if (!this.#context.inspectScene) throw new Error("Native scene inspection is unavailable");
+    const controller = new AbortController();
+    this.#activeControllers.set(controller, workspace ?? "");
+    try {
+      const instances = await this.#context.inspectScene(
+        {
+          projectDocument: JSON.stringify(projectDocumentForPersistence(project)),
+          compositionId,
+          revision,
+          time,
+        },
+        controller.signal,
+      );
+      controller.signal.throwIfAborted();
+      if (workspace && this.#workspaces.get(workspace)?.revision !== revision)
+        throw new EditError("workspace_changed", "Workspace changed during scene inspection");
+      return instances;
+    } finally {
+      this.#activeControllers.delete(controller);
+    }
+  }
+
+  async #evaluateAtTime(input: Record<string, unknown>) {
     const workspace = this.#workspaceInput(input);
     const time = finiteNumber(input.time, "time");
-    const context = buildAiContext(workspace.project, this.#context.selection, time);
+    const composition = activeComposition(workspace.project);
+    const scene = await this.#inspect(
+      workspace.project,
+      composition.id,
+      workspace.revision,
+      time,
+      workspace.id,
+    );
     return boundedResult({
       workspaceId: workspace.id,
       workspaceRevision: workspace.revision,
       time,
-      properties: context.properties,
-      scene: context.scene,
+      properties: queryProperties(composition, this.#context.selection, time),
+      scene,
     });
   }
 
@@ -937,31 +914,6 @@ export class AsterAgentApplicationService {
   }
 }
 
-function matchingEffects(query: string) {
-  const terms = query
-    .toLocaleLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .filter((term) => term.length > 1);
-  return EFFECT_REGISTRY.map((effect, index) => {
-    const type = effect.type.toLocaleLowerCase();
-    const title = `${effect.name} ${effect.category}`.toLocaleLowerCase();
-    const description = effect.description.toLocaleLowerCase();
-    let score = 0;
-    for (const term of terms)
-      score += type.includes(term)
-        ? 3
-        : title.includes(term)
-          ? 2
-          : description.includes(term)
-            ? 1
-            : 0;
-    return { effect, score, index };
-  })
-    .filter((entry) => entry.score > 0)
-    .sort((left, right) => right.score - left.score || left.index - right.index)
-    .map((entry) => entry.effect);
-}
-
 /** Flags black samples that should show content, instead of letting them pass silently. */
 export function blackFrameWarnings(
   project: Project,
@@ -972,12 +924,10 @@ export function blackFrameWarnings(
   const blackBackground = background[3] < 0.01 || Math.max(...background.slice(0, 3)) < 1 / 255;
   return frames.flatMap((frame) => {
     if (!frame.measurements.emptyFrame) return [];
-    const active = visibleLayersAtTime(composition, frame.time).filter(
-      (layer) => layer.kind !== "camera" && layer.kind !== "light" && layer.kind !== "null",
-    );
-    if (active.length === 0 && blackBackground) return [];
+    const active = frame.measurements.activeLayerCount;
+    if (active === 0 && blackBackground) return [];
     return [
-      `Frame at ${frame.time}s is completely black although ${active.length} layer(s) are active${blackBackground ? "" : " and the background is not black"}; check layer sourceRange/time mapping, opacity and media.`,
+      `Frame at ${frame.time}s is completely black although ${active} layer(s) are active${blackBackground ? "" : " and the background is not black"}; check layer sourceRange/time mapping, opacity and media.`,
     ];
   });
 }

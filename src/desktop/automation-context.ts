@@ -7,7 +7,7 @@ import { createRenderQueueJobAsync } from "../render-queue/render-job-builder";
 import { desktopRenderQueue } from "./api";
 import { runEditTask } from "./edit-task";
 import { currentProjectPath, loadProjectFromPath, saveProjectDocument } from "./project-file";
-import { renderAgentContactSheet, renderAgentPreview } from "./scene-samples";
+import { queryAgentScene, renderAgentContactSheet, renderAgentPreview } from "./scene-samples";
 import { sourceSession } from "./source-session";
 
 export function desktopAutomation(
@@ -29,6 +29,7 @@ export function desktopAutomation(
     listFonts,
     checkFonts,
     validateFonts: prepareProjectFonts,
+    inspectScene: queryAgentScene,
     renderPreview: renderAgentPreview,
     renderContactSheet: renderAgentContactSheet,
     async decodeAudio(source, signal) {

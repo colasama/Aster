@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld(
   "asterDesktop",
   Object.freeze({
     samples: Object.freeze({
+      inspect: (id: string, request: unknown) => ipcRenderer.invoke("aster:sample", id, request),
       sample: (id: string, request: unknown) => ipcRenderer.invoke("aster:sample", id, request),
       cancel: (id: string) => ipcRenderer.invoke("aster:cancel-sample", id),
     }),

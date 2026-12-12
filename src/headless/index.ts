@@ -7,6 +7,7 @@ import { authorRuntime, invokeBridge, type NativeResources } from "../../electro
 import { automationRouter } from "../../electron/automation-router";
 import type { AutomationCall } from "../../electron/automation-server";
 import { nativePreview, nativeSheet } from "../../electron/native-images";
+import { inspectScene } from "../../electron/native-scene-query";
 import { ReferenceMediaService } from "../../electron/reference-media";
 import { AutomationApplicationService } from "../ai/automation-service";
 import { editTaskRunner } from "../ai/edit-task";
@@ -84,6 +85,7 @@ export async function openHeadless() {
         await media.snapshot({ ...options.project, activeCompositionId: options.composition.id }),
       ),
     runEditTask,
+    inspectScene: (input, signal) => inspectScene(runtime.renderer, input, signal),
     renderPreview: async (project, snapshot, times, signal, options) =>
       nativePreview(project, times, signal, options, {
         ...(await resources(project)),

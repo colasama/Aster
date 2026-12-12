@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { type IpcMainInvokeEvent, ipcMain, type WebContents, type WebFrameMain } from "electron";
-import type { SampleRequest } from "../src/ai/render-preview.js";
+import type { SampleRequest, SceneInspection } from "../src/ai/render-preview.js";
 import type {
   NativePreviewDescriptor,
   NativePreviewSnapshot,
@@ -55,31 +55,34 @@ export class NativePreviewHost {
   constructor(readonly options: HostOptions) {}
 
   registerIpc(): void {
-    ipcMain.handle("aster:sample", async (event, id: string, request: SampleRequest) => {
-      if (
-        !this.#available(event) ||
-        typeof id !== "string" ||
-        !id ||
-        id.length > 128 ||
-        this.#samples.has(id) ||
-        this.#samples.size >= 4
-      )
-        throw new Error("Invalid or busy sample session");
-      this.#watch(event.sender);
-      const controller = new AbortController();
-      const { binary, compiler, ffmpeg, ffprobe, resolvePlugins, save } = this.options;
-      const done = runSample(request, controller.signal, {
-        runtime: { renderer: binary, compiler, ffmpeg, ffprobe },
-        resolvePlugins,
-        save,
-      });
-      this.#samples.set(id, { owner: event.sender, controller, done });
-      try {
-        return await done;
-      } finally {
-        this.#samples.delete(id);
-      }
-    });
+    ipcMain.handle(
+      "aster:sample",
+      async (event, id: string, request: SampleRequest | SceneInspection) => {
+        if (
+          !this.#available(event) ||
+          typeof id !== "string" ||
+          !id ||
+          id.length > 128 ||
+          this.#samples.has(id) ||
+          this.#samples.size >= 4
+        )
+          throw new Error("Invalid or busy sample session");
+        this.#watch(event.sender);
+        const controller = new AbortController();
+        const { binary, compiler, ffmpeg, ffprobe, resolvePlugins, save } = this.options;
+        const done = runSample(request, controller.signal, {
+          runtime: { renderer: binary, compiler, ffmpeg, ffprobe },
+          resolvePlugins,
+          save,
+        });
+        this.#samples.set(id, { owner: event.sender, controller, done });
+        try {
+          return await done;
+        } finally {
+          this.#samples.delete(id);
+        }
+      },
+    );
     ipcMain.handle("aster:cancel-sample", (event, id: string) => {
       const active = this.#samples.get(id);
       if (active?.owner === event.sender && this.#available(event)) active.controller.abort();

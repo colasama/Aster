@@ -1,9 +1,7 @@
 import {
-  MAX_AI_CONTEXT_BYTES,
   queryAssets,
   queryEffects,
   queryProperties,
-  queryScene,
   queryTimeline,
 } from "../core/editing/ai-context";
 import type { Operation } from "../core/editing/operations";
@@ -31,6 +29,7 @@ export interface ProjectQuery {
 export function queryValues(
   project: Project,
   request: ProjectQuery,
+  instances: unknown[] = [],
 ): { total: number; items: unknown[]; compositionId?: string } {
   const composition = queryComposition(project, request.compositionId);
   const needle = request.query?.toLocaleLowerCase();
@@ -139,7 +138,7 @@ export function queryValues(
     case "scene":
       return {
         compositionId: composition.id,
-        ...page(queryScene(project, composition, request.time)),
+        ...page(instances),
       };
     default:
       throw new Error(
@@ -170,7 +169,7 @@ export function changedIdsForOperation(operation: Operation): string[] {
 }
 
 export function boundedResult<T>(value: T): T {
-  if (encodedBytes(value) > Math.min(MAX_QUERY_BYTES, MAX_AI_CONTEXT_BYTES))
+  if (encodedBytes(value) > MAX_QUERY_BYTES)
     throw new Error("Agent query result exceeded its byte budget");
   return value;
 }

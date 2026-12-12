@@ -84,6 +84,7 @@ export class AutomationApplicationService {
         currentTime: state.currentTime,
         accessMode: "agent",
         primaryModelSupportsImages: true,
+        inspectScene: this.context.inspectScene,
         renderPreview: this.context.renderPreview,
         runEditTask: this.context.runEditTask,
         validateFonts: this.context.validateFonts,

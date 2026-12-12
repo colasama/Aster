@@ -1,8 +1,5 @@
 import { evaluateAnimatable, evaluateEffectParameter } from "../animation/timeline";
 import { resolveTextStyle } from "../layers/text-style";
-import { activeComposition } from "../project/project";
-import { projectFontMetadata } from "../project/project-fonts";
-import { flattenSceneLayers } from "../scene/scene-evaluation";
 import type { Composition, Id, Layer, Project } from "../types";
 import { getProperty, type PropertyPath } from "./operations";
 
@@ -11,7 +8,6 @@ const MAX_SELECTED_LAYERS = 16;
 const MAX_EFFECTS_PER_LAYER = 32;
 const MAX_PARAMETERS_PER_EFFECT = 32;
 const MAX_KEYFRAME_TIMES = 64;
-export const MAX_AI_CONTEXT_BYTES = 96 * 1024;
 
 const propertyPaths: PropertyPath[] = [
   "position.0",
@@ -49,60 +45,6 @@ const cameraPropertyPaths: PropertyPath[] = [
   "camera.highlightThreshold",
   "camera.highlightSaturation",
 ];
-
-export interface AiProjectContext {
-  schemaVersion: 1;
-  project: { id: Id; name: string; compositionCount: number };
-  composition: {
-    id: Id;
-    name: string;
-    width: number;
-    height: number;
-    duration: number;
-    frameRate: number;
-  };
-  currentTime: number;
-  selectedLayerIds: Id[];
-  properties: ReturnType<typeof queryProperties>;
-  timeline: ReturnType<typeof queryTimeline>;
-  scene: ReturnType<typeof queryScene>;
-  assets: ReturnType<typeof queryAssets>;
-  fonts: ReturnType<typeof projectFontMetadata>[];
-}
-
-export function buildAiContext(
-  project: Project,
-  selectedLayerIds: Id[],
-  currentTime: number,
-): AiProjectContext {
-  const composition = activeComposition(project);
-  const context: AiProjectContext = {
-    schemaVersion: 1,
-    project: {
-      id: project.id,
-      name: boundedText(project.name),
-      compositionCount: project.compositions.length,
-    },
-    composition: {
-      id: composition.id,
-      name: boundedText(composition.name),
-      width: composition.width,
-      height: composition.height,
-      duration: composition.duration,
-      frameRate: composition.frameRate.numerator / composition.frameRate.denominator,
-    },
-    currentTime: finite(currentTime),
-    selectedLayerIds: selectedLayerIds.slice(0, MAX_SELECTED_LAYERS),
-    properties: queryProperties(composition, selectedLayerIds, currentTime),
-    timeline: queryTimeline(composition),
-    scene: queryScene(project, composition, currentTime),
-    assets: queryAssets(project),
-    fonts: (project.fonts ?? []).map(projectFontMetadata),
-  };
-  if (new TextEncoder().encode(JSON.stringify(context)).byteLength > MAX_AI_CONTEXT_BYTES)
-    throw new Error("Bounded AI project context exceeded its size budget");
-  return context;
-}
 
 export function queryProperties(composition: Composition, selectedLayerIds: Id[], time: number) {
   const selected = new Set(selectedLayerIds.slice(0, MAX_SELECTED_LAYERS));
@@ -184,25 +126,6 @@ export function queryTimeline(composition: Composition) {
     keyframeCount: countLayerKeyframes(layer),
     effectTypes: layer.effects.slice(0, MAX_EFFECTS_PER_LAYER).map((effect) => effect.type),
   }));
-}
-
-export function queryScene(project: Project, composition: Composition, time: number) {
-  return flattenSceneLayers(composition, project, time)
-    .slice(0, MAX_CONTEXT_LAYERS)
-    .map((scene) => {
-      const transform = scene.transform;
-      return {
-        instanceId: scene.instanceId,
-        layerId: scene.layer.id,
-        name: boundedText(scene.layer.name),
-        kind: scene.layer.kind,
-        position: transform.position.map(finite),
-        rotation: transform.rotation.map(finite),
-        scale: transform.scale.map(finite),
-        opacity: finite(transform.opacity),
-        threeDimensional: scene.layer.threeDimensional,
-      };
-    });
 }
 
 export function queryAssets(project: Project) {

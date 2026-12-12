@@ -6,7 +6,15 @@ export type SampleRequest = NativePreviewDocument & {
   options: PreviewOptions;
 } & ({ times: readonly number[] } | { sheet: ContactSheetRequest });
 
+export interface SceneInspection {
+  projectDocument: string;
+  compositionId: string;
+  revision: number;
+  time: number;
+}
+
 export interface DesktopSamples {
+  inspect(id: string, request: SceneInspection): Promise<unknown[]>;
   sample(
     id: string,
     request: SampleRequest,
@@ -15,6 +23,7 @@ export interface DesktopSamples {
 }
 
 export interface AgentPreviewMeasurements {
+  activeLayerCount: number;
   averageLuminance: number;
   minimumLuminance: number;
   maximumLuminance: number;

@@ -1,5 +1,6 @@
 import type { ContactSheetRequest } from "../ai/contact-sheet-spec";
 import type { PreviewOptions } from "../ai/preview-options";
+import type { DesktopSamples, SceneInspection } from "../ai/render-preview";
 import type { RenderSnapshotIdentity } from "../core/rendering/render-snapshot";
 import type { Project } from "../core/types";
 import { previewDocument } from "../renderer/native-project/preview-document";
@@ -11,21 +12,29 @@ async function sample(
   signal: AbortSignal,
   options: PreviewOptions = {},
 ) {
-  const api = window.asterDesktop?.samples;
-  if (!api) throw new Error("Native sampling is unavailable");
   signal.throwIfAborted();
   const document = await previewDocument(project);
+  return observe(signal, (api, id) =>
+    api.sample(id, { ...snapshot, ...request, options, ...document }),
+  );
+}
+
+export function queryAgentScene(input: SceneInspection, signal: AbortSignal) {
+  return observe(signal, (api, id) => api.inspect(id, input));
+}
+
+async function observe<T>(
+  signal: AbortSignal,
+  run: (api: DesktopSamples, id: string) => Promise<T>,
+) {
+  const api = window.asterDesktop?.samples;
+  if (!api) throw new Error("Native sampling is unavailable");
   signal.throwIfAborted();
   const id = crypto.randomUUID();
   const cancel = () => void api.cancel(id);
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    const result = await api.sample(id, {
-      ...snapshot,
-      ...request,
-      options,
-      ...document,
-    });
+    const result = await run(api, id);
     signal.throwIfAborted();
     return result;
   } finally {

@@ -35,7 +35,11 @@ import {
   runAgent,
 } from "../../desktop/api";
 import { runEditTask } from "../../desktop/edit-task";
-import { renderAgentContactSheet, renderAgentPreview } from "../../desktop/scene-samples";
+import {
+  queryAgentScene,
+  renderAgentContactSheet,
+  renderAgentPreview,
+} from "../../desktop/scene-samples";
 import { reportUiError } from "../../errors/report-ui-error";
 import type { PlainMessageKey } from "../../i18n/core";
 import {
@@ -191,6 +195,7 @@ export function AiPanel() {
         primaryModelSupportsImages: provider.supportsImages,
         runEditTask,
         validateFonts: prepareProjectFonts,
+        inspectScene: queryAgentScene,
         renderPreview: renderAgentPreview,
         renderContactSheet: renderAgentContactSheet,
       });

@@ -1,15 +1,17 @@
 import { Check } from "typebox/value";
 import { contactSheetField } from "../src/ai/contact-sheet-spec.js";
-import type { SampleRequest } from "../src/ai/render-preview.js";
+import type { SampleRequest, SceneInspection } from "../src/ai/render-preview.js";
 import type { NativeResources } from "./author-runtime.js";
 import { nativePreview, nativeSheet } from "./native-images.js";
 import { validatePreviewDocument } from "./native-preview-snapshot.js";
+import { inspectScene } from "./native-scene-query.js";
 
 export async function runSample(
-  request: SampleRequest,
+  request: SampleRequest | SceneInspection,
   signal: AbortSignal,
-  host: NativeResources,
+  host: NativeResources & Required<Pick<NativeResources, "runtime">>,
 ) {
+  if ("compositionId" in request) return inspectScene(host.runtime.renderer, request, signal);
   validatePreviewDocument(request);
   const { snapshotScope, projectRevision, runtimeAssets, options } = request;
   const resources = { ...host, snapshotScope, projectRevision, runtimeAssets };
