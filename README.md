@@ -110,7 +110,8 @@ act without per-action approval. See [AI Operations](docs/AI_OPERATIONS.md) and 
 | --- | --- |
 | `pnpm dev` | Start the complete desktop development environment. |
 | `pnpm dev:web` | Start the browser editor without native desktop services or the Pi agent. |
-| `pnpm check` | Run Biome, type checks, frontend and packaging tests, rustfmt, Clippy, and Rust tests. |
+| `pnpm check` | Run Biome and incremental TypeScript checks in parallel. |
+| `pnpm check:full` | Also run Vitest, workspace rustfmt, Clippy with warnings as errors, and Rust tests. |
 | `pnpm format` | Format frontend and Rust code. |
 | `pnpm build` | Build production assets, the Electron bundle, and the Rust desktop bridge. |
 | `pnpm bench:render` | Measure [native export and Electron preview](docs/RENDER_PERFORMANCE.md) after building. |
@@ -124,16 +125,17 @@ Read [Architecture](docs/ARCHITECTURE.md) for the project layout and
 1. Report a bug or discuss a larger change in
    [Issues](https://github.com/colasama/Aster/issues).
 2. Fork the repository, create a focused branch, and set up the development environment above.
-   Run `pnpm prepare` to install the lefthook Git hooks.
+   The install step sets up Lefthook for staged files.
 3. Make your changes and update affected documentation. Add tests only where `AGENTS.md` asks for
    them. Include before/after measurements for GPU or other hot-path changes.
-4. Run `pnpm check` and `pnpm build`. After renderer changes, run `pnpm test:golden`, which renders
-   `tests/golden` cases and compares them with the committed reference images.
+4. Run `pnpm check` and the tests and builds relevant to your changes. After renderer changes,
+   run `pnpm test:golden` to compare `tests/golden` cases with the committed reference images.
 5. Use a gitmoji commit, such as `🐛 fix: preserve keyframe timing`, and open a pull request with
    the change's purpose and validation results.
 
-Lefthook runs checks before commits and pushes. Rust changes must pass `cargo fmt` and Clippy with
-warnings treated as errors. This build opens only [v10 projects](docs/PROJECT_FORMAT.md). See the
+Lefthook runs Biome and rustfmt on staged files at commit time. Pushes have no local checks.
+Use `pnpm check:rust` for Rust changes or `pnpm check:frontend` for frontend changes.
+This build opens only [v10 projects](docs/PROJECT_FORMAT.md). See the
 [plugin model](docs/PLUGINS.md) for the bundled effect pack and installable plugin ABI.
 
 Follow the [Contributing Guide](CONTRIBUTING.md), [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md),

@@ -54,7 +54,7 @@ Allocation estimates cover known resources, not guaranteed physical GPU availabi
 
 Unit coverage checks preferences migration, UI save/restore, immutable queue capture, Beauty target
 configuration, target sizing, resource reuse, and disable cleanup. Run frontend and Rust checks with
-`pnpm exec lefthook run pre-push`.
+`pnpm check:full`.
 
 Pixel output for FXAA and SSAA 2× is covered by the `aa-fxaa` and `aa-ssaa2x` cases in
 `pnpm test:golden`.

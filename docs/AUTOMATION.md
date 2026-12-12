@@ -295,9 +295,9 @@ or native plugin ABI changes are required.
 
 ## Validation
 
-Run repository checks through lefthook. `electron/reference-media.test.ts` exercises real reference
-decoding when FFmpeg/FFprobe are installed; transport tests check the local request boundary, schemas and
-cancellation, and application tests check atomic commits and stale revision protection.
+Run `pnpm check:frontend` for Biome, type checking and Vitest. With FFmpeg and FFprobe installed,
+`electron/reference-media.test.ts` exercises real reference decoding. Transport tests check the local
+request boundary, schemas and cancellation. Application tests check atomic commits and stale revisions.
 
 Run the two-phase editing integration test against a fresh build:
 

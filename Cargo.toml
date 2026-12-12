@@ -78,3 +78,11 @@ opt-level = 2
 
 [profile.dev.package.wgpu-hal]
 opt-level = 2
+
+# Keep the full-resolution registration tests fast with debug assertions enabled.
+[profile.test.package.aster-render-compare]
+opt-level = 2
+
+# Shader tests parse and validate each generated WGSL variant.
+[profile.test.package.naga]
+opt-level = 1

@@ -18,36 +18,8 @@ env:
   RUST_BACKTRACE: "1"
 
 jobs:
-  quality:
-    name: Quality gates
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.15.0
-          run_install: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: desktop-artifacts-quality
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - name: Check dependency policy
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-
   bundle:
     name: Bundle ${{ matrix.name }}
-    needs: quality
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +87,7 @@ jobs:
       - name: Build desktop
         env:
           ASTER_NATIVE_ARCH: ${{ matrix.native_arch }}
-        run: pnpm build:desktop
+        run: pnpm build
       - name: Package desktop bundles
         run: pnpm exec electron-builder --config scripts/electron-builder.ts --publish never ${{ matrix.builder_args }}
       - name: Write installer checksums

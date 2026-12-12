@@ -54,7 +54,7 @@ projects stay within the existing manifest limit. See `PROJECT_FORMAT.md`.
 
 Vitest excludes generated `artifacts` and `artifacts-final` directories, matching
 the repository's artifact policy and avoiding duplicate tests from validation
-checkouts. Source tests and separate packaging checks continue to run via lefthook.
+checkouts. Run the source tests with `pnpm test`.
 
 Effect queries now enumerate the active composition independently of the current
 selection. They return bounded parameter metadata without LUT voxel arrays and

@@ -3,8 +3,8 @@
 ## Supported artifact workflow
 
 The `Build desktop artifacts` GitHub Actions workflow runs for version tags (`v*`) and manual
-dispatches. Successful version-tag builds trigger the separate preview publisher. Each run first executes the complete quality
-gate, then builds the platform bundles in parallel:
+dispatches. All four platform jobs start in parallel. Successful version-tag builds trigger
+the separate preview publisher.
 
 | Runner | Target | Bundles |
 | --- | --- | --- |
@@ -31,26 +31,29 @@ To build from a Windows machine without configuring a macOS cross-toolchain:
 1. Commit and push the desired source and workflow to GitHub. The workflow must also exist on the
    default branch for the manual trigger to appear.
 2. Open **Actions → Build desktop artifacts → Run workflow**, select the branch, and run it.
-3. After the quality gate and platform bundles succeed, download `aster-macos-arm64-<sha>` (or
+3. After the platform bundles succeed, download `aster-macos-arm64-<sha>` (or
    `aster-macos-x64-<sha>`) from the run's **Artifacts** section. Each contains the DMG, ZIP, and
    checksums for one Mac architecture; a local Mac, signing certificate, and GitHub release are not
    required.
 
-The quality job runs `pnpm check` and `cargo deny check`. Rust CI requires
-no system WebKit/GTK development packages: the desktop shell uses Electron. GPU golden-image helpers
-compile only with their Windows adapter tests; the CPU fixture test runs on every platform.
+Pull requests and pushes to `main` run `pnpm check` in the separate **CI** workflow.
+Lefthook runs Biome and incremental TypeScript checks in parallel. Start **CI** manually
+to also run Vitest, the three-platform Rust checks and the dependency policy check.
+Locally, `pnpm check:full` runs the frontend and Rust checks in parallel for the host
+platform. Rust checks include unit and integration tests. Use `cargo test --workspace --doc`
+to run documentation examples separately.
 
-Bundle jobs stage the pinned media tools and run `pnpm build:desktop` after the shared
-quality job has checked the types. The desktop build compiles the renderer, Electron host
-and native tools. Packaging uses electron-builder's built-in downloader. The jobs write
-installer checksums without launching the application or running a sample export.
+Packaging and publishing run independently of CI. Each bundle job stages the pinned media
+tools and runs `pnpm build`. Vite bundles renderer dependencies, TypeScript emits the
+Electron host without type checking, and Cargo builds the native tools. Keep renderer-only
+packages in `devDependencies` so electron-builder does not copy them into `app.asar` again.
+The jobs write installer checksums without launching the application or running a sample export.
 
 Build a local artifact using FFmpeg and FFprobe already available on PATH (or explicit
 `ASTER_FFMPEG_PATH` / `ASTER_FFPROBE_PATH` paths):
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm check
 pnpm artifact:build
 ```
 
@@ -122,8 +125,8 @@ configuration avoids a combinatorial build matrix and prevents partially working
 
 The Electron shell and `aster-desktop-bridge` currently define no product feature flags. Development
 and packaged builds use the same command surface; packaging changes only asset locations and the
-Electron loading URL. CI still runs Clippy and tests with `--all-features`, so any crate-local
-features remain covered before bundling.
+Electron loading URL. The manual CI run and `pnpm check:rust` use `--all-features` for Clippy
+and tests to cover crate-local features.
 
 New flags must meet all of these requirements:
 

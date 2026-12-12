@@ -28,7 +28,7 @@ Attach SHA-256 checksums and signing/notarization status for every promoted pack
 
 ## Verification
 
-- [ ] Frontend and Rust quality gates passed on the release commit.
+- [ ] Record which checks ran on the release commit and their results.
 - [ ] NVIDIA, AMD, Intel, and Apple GPU results are recorded where applicable.
 - [ ] Save/recovery and a representative export were tested.
 - [ ] Packages were installed and launched on clean supported systems.

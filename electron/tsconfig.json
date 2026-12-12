@@ -11,7 +11,8 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "rootDir": "..",
-    "outDir": "../dist-electron"
+    "outDir": "../dist-electron",
+    "tsBuildInfoFile": "./tsconfig.tsbuildinfo"
   },
   "include": [
     "*.ts",

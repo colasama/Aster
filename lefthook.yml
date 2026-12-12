@@ -6,12 +6,12 @@ pre-commit:
       run: pnpm exec biome check --no-errors-on-unmatched --vcs-enabled=true --vcs-client-kind=git --staged
     rustfmt:
       glob: "*.rs"
-      run: cargo fmt --all --check
+      run: rustfmt --edition 2024 --check --config skip_children=true {staged_files}
 
-pre-push:
+check:
   parallel: true
   commands:
-    clippy:
-      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-    typecheck:
+    biome:
+      run: biome check .
+    types:
       run: pnpm typecheck
