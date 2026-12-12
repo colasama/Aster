@@ -90,6 +90,15 @@ validation and admission, while preserving the active composition, selection and
 4. The editor displays completed frames in a WebGPU canvas. Metal and D3D12 share leased surfaces
    through IOSurface and NT handles. Vulkan on Linux returns bounded RGBA pixels. The editor
    releases each lease after use so a pooled surface cannot be overwritten while visible. Revision and generation checks drop stale replies.
+5. For beauty playback and idle fills, the editor indexes completed frames by snapshot, composition,
+   target, quality, plugin and font revisions, and rational frame address. A resident miss copies
+   the authenticated video into a WebGPU texture and optionally blits it to the canvas. Hits skip
+   native rendering. Smaller frames and overflow use packed RAM pixels. Both tiers share a single
+   LRU, the timeline ranges and the frame-cache preference. A zero budget disables both.
+   For targets of at least 1,048,576 pixels, whole textures can occupy up to one quarter of the GPU
+   budget, capped at 512 MiB and leaving at least 384 MiB for native rendering. The reservation is
+   subtracted before opening the producer. Device loss, replacement and disposal retire textures.
+   A native GPU budget failure retries once with the reservation returned to the producer.
 
 During a drag, a continuous text edit or a timeline scrub the viewer can present completed work
 while the newest input replaces pending work. A gesture boundary or project switch invalidates
@@ -108,8 +117,12 @@ source-file changes cannot alter a running job. `aster-render-cli export` evalua
 frame in Rust and publishes all outputs as one transaction:
 
 - PNG still and PNG sequence: RGBA readback and encoding in Rust, streamed receipt journal.
-- MP4: GPU BT.709 NV12 conversion, hardware H.264 (Media Foundation / VideoToolbox), FFmpeg mux,
-  optional 48 kHz AAC audio.
+- MP4 uses hardware H.264, FFmpeg mux and optional 48 kHz AAC. Windows submits NV12 to Media
+  Foundation. On macOS, VideoToolbox receives BGRA IOSurfaces. The exporter reserves one to three
+  surfaces according to clip length, encoder frame limit, aligned input bytes and packet batch
+  budget. Each submitted frame owns its surface until its callback completes. The exporter
+  publishes packets in input order, waits for the oldest when full and drains before committing.
+  Cancellation invalidates the session before releasing outstanding surfaces.
 
 Pause, cancel and restart semantics, budgets and persistence are in [Render queue](RENDER_QUEUE.md)
 and [Production render contract](PRODUCTION_RENDER_CONTRACT.md).

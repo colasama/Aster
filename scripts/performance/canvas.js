@@ -1,4 +1,6 @@
+import { previewTextureBudgetMb } from "../../src/core/rendering/frame-cache-policy";
 import { PreviewFrameCache } from "../../src/core/rendering/preview-frame-cache";
+import { presentCachedPreview } from "../../src/renderer/native-project/preview-cache";
 import { NativePreviewCanvas } from "../../src/renderer/native-project/preview-canvas";
 import { replay } from "./replay";
 
@@ -15,14 +17,20 @@ function stats(samples) {
 }
 
 // Drive a monotonic source clock, dropping overdue addresses instead of queuing a backlog.
-async function playback(view, { rate, frames, seconds, id }, cacheEnabled, samples) {
+async function playback(view, { rate, frames, seconds, id, ready, memoryMb }, mode, samples) {
   const cache = new PreviewFrameCache();
+  const reserve =
+    mode === "resident"
+      ? previewTextureBudgetMb(ready.width, ready.height, memoryMb, cache.usage().budgetBytes)
+      : 0;
   const total = Math.floor(rate * seconds);
   const start = performance.now();
   const period = 1000 / rate;
   const intervals = [],
     costs = [],
     hits = [],
+    gpuHits = [],
+    ramHits = [],
     misses = [],
     native = [],
     prepare = [],
@@ -42,17 +50,16 @@ async function playback(view, { rate, frames, seconds, id }, cacheEnabled, sampl
     if (slot >= total) break;
     last = slot;
     const index = slot % frames;
-    const cached = cacheEnabled && cache.lookup(id, id, index);
-    if (cached) {
-      await view.presentCached(cached);
-    } else {
-      const result = await view.present(index / rate, cacheEnabled, () => true);
-      if (result.skipped || (cacheEnabled && !result.pixels))
-        throw new Error("Incomplete presentation");
-      if (result.pixels) {
-        cache.store(id, id, index, result.pixels);
-        if (samples.length < 12) samples.push(result.pixels);
-      }
+    const address = { compositionId: id, scope: id, frame: index, frameTime: index / rate };
+    const presented =
+      mode === "uncached"
+        ? { result: await view.present(address.frameTime, false, () => true) }
+        : await presentCachedPreview(view, cache, address, ready, reserve, () => true, true);
+    if (!presented || presented.result?.skipped) throw new Error("Incomplete presentation");
+    const { hit, result } = presented;
+    if (result) {
+      if (mode === "cached" && result.pixels && samples.length < 12)
+        samples.push({ frame: result.pixels, time: address.frameTime });
       native.push(result.render_and_share_ms);
       prepare.push(result.timings.prepare_ms);
       render.push(result.timings.render_ms);
@@ -60,7 +67,8 @@ async function playback(view, { rate, frames, seconds, id }, cacheEnabled, sampl
     }
     const end = performance.now();
     costs.push(end - before);
-    (cached ? hits : misses).push(end - before);
+    (hit ? hits : misses).push(end - before);
+    if (hit) (hit === "gpu" ? gpuHits : ramHits).push(end - before);
     if (completed !== undefined) intervals.push(end - completed);
     if (end > start + (slot + 1) * period) late++;
     completed = end;
@@ -68,7 +76,12 @@ async function playback(view, { rate, frames, seconds, id }, cacheEnabled, sampl
   const remaining = start + seconds * 1000 - performance.now();
   if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.ceil(remaining)));
   if (!costs.length) throw new Error("No presentation completed");
+  const usage = cache.usage();
+  cache.clear();
+  if (usage.gpuBytes > reserve * 1048576 || usage.usedBytes > usage.budgetBytes)
+    throw new Error("Preview exceeded budget");
   return {
+    reserve,
     slots: total,
     completed: costs.length,
     late,
@@ -78,7 +91,10 @@ async function playback(view, { rate, frames, seconds, id }, cacheEnabled, sampl
     latency: stats(costs),
     cacheHits: stats(hits),
     misses: stats(misses),
-    cacheBytes: cache.usage().usedBytes,
+    cacheBytes: usage.usedBytes,
+    gpuBytes: usage.gpuBytes,
+    gpuHits: stats(gpuHits),
+    ramHits: stats(ramHits),
     native: stats(native),
     prepare: stats(prepare),
     render: stats(render),
@@ -98,8 +114,7 @@ export async function measure() {
     const warmup = performance.now() - start;
     const results = { warmup };
     const samples = [];
-    for (const mode of config.order)
-      results[mode] = await playback(view, config, mode === "cached", samples);
+    for (const mode of config.order) results[mode] = await playback(view, config, mode, samples);
     const { populate, bytes, ram, gpu } = await replay(view, samples, config.order[0] === "cached");
     results.replay = { populate, bytes, ram: stats(ram), gpu: stats(gpu) };
     return results;

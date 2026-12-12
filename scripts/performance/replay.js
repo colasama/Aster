@@ -1,10 +1,14 @@
-// Benchmark-only hot set. Compare the production RAM upload with an equal-size GPU copy.
+import { PreviewFrameCache } from "../../src/core/rendering/preview-frame-cache";
+import { presentCachedPreview } from "../../src/renderer/native-project/preview-cache";
+
+// Capture the same native addresses again and verify both visible and idle GPU fills.
 export async function replay(view, frames, gpuFirst) {
   if (!frames.length) throw new Error("No cache samples");
-  const { device, format, context } = view;
-  const { width, height } = frames[0];
+  const { device, context } = view;
+  const { width, height } = frames[0].frame;
   const size = [width, height];
-  const textures = [];
+  const resident = [];
+  const cache = new PreviewFrameCache();
   const costs = { gpu: [], ram: [] };
   const stride = Math.ceil((width * 4) / 256) * 256;
   const readback = device.createBuffer({
@@ -15,28 +19,33 @@ export async function replay(view, frames, gpuFirst) {
   device.pushErrorScope("validation");
   try {
     const start = performance.now();
-    for (const frame of frames) {
-      const texture = device.createTexture({
-        size,
-        format,
-        usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-      });
-      textures.push(texture);
-      device.queue.writeTexture({ texture }, frame.pixels, { bytesPerRow: width * 4 }, size);
+    for (const [index, { time }] of frames.entries()) {
+      await presentCachedPreview(
+        view,
+        cache,
+        { compositionId: "verify", scope: "verify", frame: index, frameTime: time },
+        { width, height },
+        128,
+        () => true,
+        index % 2 === 0,
+      );
+      const cached = cache.lookup("verify", "verify", index);
+      if (!cached || !("texture" in cached)) throw new Error("Missing resident frame");
+      resident.push(cached);
     }
     await device.queue.onSubmittedWorkDone();
     populate = performance.now() - start;
-    async function copy(index, verify) {
+    for (const [index, { frame }] of frames.entries()) {
+      // Record readback before yielding the swapchain to the compositor.
+      const pending = view.presentCached(resident[index]);
       const encoder = device.createCommandEncoder();
-      const target = { texture: context.getCurrentTexture() };
-      encoder.copyTextureToTexture({ texture: textures[index] }, target, size);
-      if (verify)
-        encoder.copyTextureToBuffer(target, { buffer: readback, bytesPerRow: stride }, size);
+      encoder.copyTextureToBuffer(
+        { texture: context.getCurrentTexture() },
+        { buffer: readback, bytesPerRow: stride },
+        size,
+      );
       device.queue.submit([encoder.finish()]);
-      await device.queue.onSubmittedWorkDone();
-    }
-    for (const [index, frame] of frames.entries()) {
-      await copy(index, true);
+      await pending;
       await readback.mapAsync(GPUMapMode.READ);
       const words = new Uint32Array(readback.getMappedRange());
       const source = new Uint32Array(frame.pixels);
@@ -49,19 +58,26 @@ export async function replay(view, frames, gpuFirst) {
     }
     for (let round = 0; round < 10; round++) {
       for (const mode of (round % 2 === 0) === gpuFirst ? ["gpu", "ram"] : ["ram", "gpu"]) {
-        for (const [index, frame] of frames.entries()) {
+        for (const [index, { frame }] of frames.entries()) {
           const before = performance.now();
-          if (mode === "gpu") await copy(index, false);
-          else await view.presentCached(frame);
+          await view.presentCached(mode === "gpu" ? resident[index] : frame);
           costs[mode].push(performance.now() - before);
         }
       }
     }
+    cache.setBudgetMb(Math.ceil((width * height * 4) / 1048576));
+    if (cache.usage().frameCount !== 1) throw new Error("Resident eviction failed");
+    cache.releaseDevice(device);
+    if (cache.usage().usedBytes || cache.usage().gpuBytes)
+      throw new Error("Device still holds frames");
+    cache.activate("verify", "edited");
+    if (cache.store("verify", "verify", 0, frames[0].frame))
+      throw new Error("Stale capture admitted");
   } finally {
     readback.destroy();
-    for (const texture of textures) texture.destroy();
+    cache.clear();
     error = await device.popErrorScope();
   }
   if (error) throw error;
-  return { populate, bytes: width * height * 4 * textures.length, ...costs };
+  return { populate, bytes: width * height * 4 * resident.length, ...costs };
 }

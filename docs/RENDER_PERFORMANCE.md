@@ -1,8 +1,8 @@
 # Render and preview performance study
 
-**Decision.** Prioritize bounded GPU replay for repeated preview frames and asynchronous
-VideoToolbox input for export. The prototype accelerated 1080p cache replay by 5.48–6.17×
-across the three scene medians. No measured path demonstrated 100× end-to-end speedup.
+The editor now caches eligible preview frames directly in WebGPU textures. The macOS
+exporter overlaps rendering and hardware encoding with a bounded IOSurface queue.
+The 100× goal remains open.
 
 ## Interactive editing
 
@@ -115,11 +115,13 @@ The benchmark requires shared GPU surfaces and a hardware H.264 encoder.
 ```sh
 pnpm build
 pnpm --silent bench:render --runs 3 > render-1080.jsonl
-pnpm --silent bench:render --only effect-bloom --height 540 --runs 3 > bloom-540.jsonl
+pnpm --silent bench:render --only effect-bloom --memory-mb 512 > bloom-limited.jsonl
+pnpm --silent bench:render --only effect-bloom --height 540 > bloom-540.jsonl
+pnpm --silent bench:render --compare-slots --runs 3 > videotoolbox.jsonl
 ```
 
-Each line contains a complete trial with adapter, transport, output size, frame count,
-timings in milliseconds, clock coverage and allocated pixel bytes. The runner stages a
+Each line contains a complete trial with adapter, transport, output size, frame count and
+timings in milliseconds. Preview trials also report clock coverage and allocated pixel bytes. The runner stages a
 private Electron profile and an MP4 in a temporary directory and deletes them on exit.
 It never updates Golden references. Use `--only` with comma-separated Golden case IDs.
 
@@ -129,23 +131,75 @@ It never updates Golden references. Use `--only` with comma-separated Golden cas
   audio. Four diagnostic frames warm the GPU. The native timer includes encoder setup,
   rendering, draining and mux completion. Process wall time also includes launch and warm-up.
   FFprobe checks decoded frame count, H.264, dimensions and duration outside both timers.
+  On macOS, `--compare-slots` skips preview and rotates the encoder depth through one, two and
+  three per scene and trial. The runner checks lease retirement and peak occupancy. Depth one
+  reproduces the original drain-after-each-frame behavior using the same binary.
 - **Preview** uses the production native client, shared texture broker, preload and WebGPU
   canvas in a hidden, sandboxed Electron window. After four warm-up presentations, each mode
   runs for six seconds at source rate. The monotonic clock skips overdue frame addresses.
   Coverage counts completed slots across all three loops, so repeatedly displaying a held
   frame cannot raise the score. A late completion can still count toward coverage.
 - **Uncached** requests every reached address from the producer. **Cached** starts with an
-  empty production RAM cache, captures misses and replays hits. The order alternates by trial.
-  Latency includes IPC and waits for the producer lease to drain or the cached upload to
-  complete. Completion intervals also include source pacing. The experiment excludes React,
-  audio clock scheduling, physical scanout, user edits and external footage.
-- **Replay experiment** retains the first 12 captured frames on the GPU and checks every
-  copied canvas pixel against its RAM source before timing. Ten rounds alternate the two
-  paths on the same addresses. Both await queue completion after every frame. The isolated
-  experiment has no frame pacing. Uploading the hot set is timed separately. The prototype
-  runs only in this benchmark and adds no allocations to the editor.
+  empty RAM cache. **Resident** starts with an empty two-tier cache. All three rotate by trial.
+  The production cache and presentation code run under one producer with a fixed 512 MiB
+  native budget. `--memory-mb` sets the input to the editor's texture reservation policy
+  (default 2048 MiB). The editor deducts the reservation from its native allocation. Here the
+  producer stays fixed to isolate presentation cost. Timings include IPC and lease retirement
+  or GPU completion on a hit. They exclude React, audio scheduling, scanout and user edits.
+- **Replay** captures the same 12 addresses again directly into GPU textures, alternating
+  visible and idle fills. Each resulting canvas pixel is checked against the RAM capture.
+  Ten unpaced rounds alternate upload and blit with queue completion on each frame. The
+  separate population timer includes the native renders. After timing, the runner checks
+  budget eviction, device retirement and rejection of a stale capture.
 
-## 1080p results
+## Implementation measurements
+
+Measured on 2026-12-12 on the same M1 Pro as the original study. Each row uses the median
+of three trials at 1920×1080. All durations are milliseconds. The encoder comparison uses
+one release binary, identical settings and the same source frames. Speedups divide the
+one-slot median by the three-slot median.
+
+| Source | Native, 1 slot | 2 slots | 3 slots | Native speedup | Process wall, 1 → 3 | Wall speedup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| minimal-golden | 1530 | 1142 | 1008 | 1.52× | 1803 → 1288 | 1.40× |
+| effect-bloom | 931 | 676 | 571 | 1.63× | 1309 → 943 | 1.39× |
+| scene-cloners | 789 | 632 | 568 | 1.39× | 1069 → 842 | 1.27× |
+
+All 27 exports reached their requested peak and retired every submitted lease. Time spent
+inside the submit call fell from 8.27–8.46 to 3.47–4.94 ms/frame. Submission overlaps
+GPU work. The submit timer measures how long the producer blocks. The native
+and process timers include the final drain. The default uses at most three slots. Set
+`--max-encoder-inflight-frames 1` to limit input surface memory or repeat the control.
+
+In a separate one-slot versus three-slot comparison, FFmpeg decoded all 240 frame pairs
+across the three clips. Every corresponding frame hash matched (`-f framemd5`). A five-frame
+3840×2160 Bloom export also drained at both depths. A 13-frame clip with a generated tone
+at 30000/1001 fps produced 433.767 ms of video and 426.667 ms of AAC. The 7.1 ms duration
+difference is below one AAC frame. Cancelling a paused export left no published MP4.
+
+Preview uses a 2048 MiB policy input. The comparison includes cold fills, hits and overflow.
+Each speedup is the median of the three paired ratios of trial means, so it may differ
+from the ratio of the two median means in the table. Replay isolates the 12-frame hot set.
+
+| Source | Uncached mean | RAM mean / P95 | Two-tier mean / P95 | RAM → two-tier | Hot replay RAM → GPU | Replay speedup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| minimal-golden | 7.65 | 6.24 / 9.6 | 5.40 / 10.9 | 1.17× | 4.99 → 0.83 | 6.00× |
+| effect-bloom | 11.16 | 9.50 / 15.2 | 5.80 / 12.9 | 1.60× | 4.99 → 0.77 | 6.42× |
+| scene-cloners | 8.47 | 8.98 / 14.3 | 5.28 / 10.6 | 1.70× | 5.09 → 0.84 | 5.86× |
+
+All nine two-tier trials completed every slot on time. Each replay matched the RAM
+reference pixel for pixel. The 60 fps clip held 64 of 120 frames on the GPU. Its overall
+P95 increased by 1.3 ms relative to RAM, even as its miss P95 fell from 14.1 to 12.1 ms
+and median late count fell from four to zero. Both 30 fps clips fit all 60 frames.
+At 960×540 the policy admitted zero textures. In one Bloom control, forced GPU replay
+was 0.93× as fast as RAM. Keep size and budget in reports when comparing workloads.
+
+A separate 512 MiB policy run on Bloom reserved 127 MiB, held 16 frames in textures and
+44 in RAM. Two subsequent loops produced 32 GPU and 88 RAM hits. All 180 source slots
+completed. This run exercised overflow while the Rust suite was active and is excluded
+from latency comparisons.
+
+## Original 1080p baseline
 
 Measured 2026-12-12 on an Apple M1 Pro, macOS 27.2.1, Metal, Electron 43.5.0,
 VideoToolbox H.264 via IOSurface, release application at `dbeb209`. Sources are the
@@ -200,10 +254,10 @@ order preclude attributing the latency change to resolution alone. Keep a small-
 control and interleave sizes before choosing a cache cutoff. Reduced resolution changes
 quality and cannot count as a same-output speedup.
 
-## The 100× budget
+## The 100× budget from the original baseline
 
 At the measured throughput, a 100× export would have **122–155 microseconds per frame**
-including amortized setup, encoding and mux. Current encoding alone consumes over 8 ms.
+including amortized setup, encoding and mux. Serial encoding alone consumes over 8 ms.
 For uncached preview, cutting mean request latency by 100× would allow **78–112
 microseconds**. The fastest median GPU replay here still takes 820 microseconds.
 Source-paced playback already reaches nearly all requested slots, so use request latency,
@@ -233,33 +287,51 @@ establish that a production clip will have that reuse. Include a changing-backgr
 control and count all invalidations. Require equal pixels, output frame count, timing
 and quality before publishing a ratio.
 
-## What to implement first
+## Further work
 
-1. **Keep recent preview frames on the GPU.** In
-   [NativePreviewCanvas](../src/renderer/native-project/preview-canvas.ts), a cacheable miss
-   currently maps a readback buffer and copies rows into RAM. A hit calls `writeTexture`
-   and waits for the queue. Copy directly into a bounded texture ring during presentation
-   and promote only repeated addresses. Key by the existing scope, time, format and extent.
-   Charge all textures to the GPU budget, retire them after completion and invalidate on
-   edits, asset generations, size changes and device loss. Compare cold scrubbing, a hot
-   loop and a loop larger than the budget. Check frame identity after rapid edits and
-   reject changes that worsen P95 on misses.
-2. **Overlap export stages.** [The macOS exporter](../crates/aster-render-project/src/export.rs)
-   reserves one shared surface. [VideoToolbox](../crates/aster-macos/src/encoder.rs) calls
-   `complete_frames` on each push and the callback owns one packet slot. Prototype two,
-   then three leased surfaces with a bounded callback queue. Retain each surface until
-   its encoder callback, publish by frame index, apply backpressure and drain at the end.
-   Verify cancellation, shutdown, memory limits, fractional frame timing, frame count and
-   audio alignment before changing defaults. Keep the existing one-slot path as the control.
-3. **Measure synchronization before changing it.** The [shared output](../crates/aster-renderer/src/shared_preview_output.rs)
+1. **Measure synchronization before changing it.** The [shared output](../crates/aster-renderer/src/shared_preview_output.rs)
    submits a texture copy then waits for the GPU. This time includes outstanding rendering.
    The [broker](../electron/native-preview-broker.ts) waits for consumer release before
    completing each request. Trace GPU timestamps separately and evaluate direct output into
    the leased surface where the format and usage allow it. Preserve the producer completion
    fence and consumer lifetime. Bound the queue and discard superseded requests before submission.
-4. **Target 100× only where work can be skipped.** Profile long, expensive repeated subtrees
+2. **Target 100× only where work can be skipped.** Profile long, expensive repeated subtrees
    and local edits on large compositions. Measure the portion of total time invalidated by
    a change. Reuse time-independent GPU results across revisions only with matching inputs,
    masks, sampling halos and color settings. A full-frame temporal effect or changed camera
    can invalidate that assumption. Compare with a fresh render at the same address and
    quality, including reverse seeks. Report a stage gain separately from total job speed.
+
+## Source writeback and gesture measurements
+
+Use `pnpm build` followed by `node scripts/bench-source.mjs --runs 7`. The benchmark creates
+Blue Hour and converts Enchanted Love without a soundtrack in a temporary directory. Each cold
+build includes a new worker. Each timed edit increments one static X coordinate, sends the
+operation to the warm worker and awaits publication of the snapshot. The script checks the
+affected files, requires zero overrides and reopens the result in a fresh worker. It reports
+caller event-loop gaps using a 1 ms timer, including timer jitter. These gaps measure Node
+responsiveness. They do not measure displayed frames.
+
+A local Apple M1 Pro run with Node 22.23.4 gave the following results. The editor's 220 ms
+coalescing interval precedes the measured worker request in normal interactive use.
+
+| Project | Compositions | Layers | Cold build | Median writeback | Longest caller gap during writeback |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Blue Hour | 2 | 53 | 314 ms | 15.5 ms | 1.36 ms |
+| Enchanted Love | 154 | 1,503 | 1,086 ms | 158.9 ms | 1.47 ms |
+
+For an input comparison, open identical compiled snapshots through the source and snapshot
+entry points in isolated Electron profiles. Use normal viewport presentation in a 1440 × 900
+window at device scale 2, seek Blue Hour to 2 s, select the time label and send trusted pointer
+moves near 60 Hz. Measure from the pointer listener to the selection outline DOM mutation.
+Hold the pointer for 340 ms halfway through and compare source and snapshot fingerprints.
+Cancel the first gesture with Escape, commit the second, then undo and redo. Alternate runs in
+source, snapshot, snapshot, source order.
+
+The local hidden-window sample recorded 224 moves and 224 outline updates per mode. Median and
+p95 outline latency measured 2.3 and 3.6 ms for source, 2.2 and 3.4 ms for the snapshot. During
+the hold there were no writes. Release produced one source sync after 224–226 ms. These short
+runs exclude GPU completion and display scanout and cannot establish a latency guarantee.
+
+Run `node scripts/author-editor-smoke.mjs` for the end-to-end MCP, desktop, watcher and media
+round trip. Run `node scripts/author-smoke.mjs` for CLI validation, GPU sampling and MP4 output.
