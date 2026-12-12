@@ -119,6 +119,10 @@ describe("external editor transactions", () => {
     f.changeLive();
     await expect(f.call("commit_workspace", input)).rejects.toThrow("Stale");
     expect(f.state().project.compositions[0].layers[0].name).toBe("User edit");
+    await expect(f.call("begin_edit_workspace", { baseRevision: 1 })).resolves.toMatchObject({
+      baseRevision: 1,
+    });
+    await expect(f.call("commit_workspace", input)).rejects.toThrow("Stale");
     f.service.cancel("test");
     await expect(f.call("commit_workspace", input)).rejects.toMatchObject({
       code: "workspace_not_found",

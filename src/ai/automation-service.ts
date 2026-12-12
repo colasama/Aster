@@ -144,7 +144,8 @@ export class AutomationApplicationService {
       this.cancel(clientId, false, true);
       session = undefined;
     }
-    session ??= this.#createSession(clientId);
+    if (session) session.service.refresh(state);
+    else session = this.#createSession(clientId);
     const signal = session.controller.signal;
     if (name === "get_editor_context" || name === "reset_session") {
       return {

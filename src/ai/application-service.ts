@@ -49,6 +49,7 @@ const MAX_WORKSPACE_AGE_MS = EDIT_LIMITS.idleMs;
 interface EditWorkspace {
   id: string;
   baseRevision: number;
+  baseBytes: number;
   revision: number;
   project: Project;
   operations: Operation[];
@@ -119,18 +120,31 @@ export class AsterAgentApplicationService {
   readonly #activeControllers = new Map<AbortController, string>();
   readonly #executions = new EditExecutions();
   readonly #receipts = new RequestReceipts();
-  readonly #baseBytes: number;
   #submitted?: SubmittedAgentWorkspace;
   #aborted = false;
   #executionGeneration = 0;
 
   constructor(context: AgentApplicationContext) {
-    this.#baseBytes = encodedBytes(context.project);
     this.#context = {
       ...context,
       project: structuredClone(context.project),
       selection: context.selection.slice(0, 16),
     };
+  }
+
+  /** Existing workspaces keep their captured project, byte budget and commit precondition. */
+  refresh(
+    view: Pick<
+      AgentApplicationContext,
+      "project" | "projectRevision" | "selection" | "currentTime"
+    >,
+  ) {
+    if (view.projectRevision !== this.#context.projectRevision) {
+      this.#context.project = structuredClone(view.project);
+      this.#context.projectRevision = view.projectRevision;
+    }
+    this.#context.currentTime = view.currentTime;
+    this.#context.selection = view.selection.slice(0, 16);
   }
 
   async executeTool(
@@ -329,6 +343,7 @@ export class AsterAgentApplicationService {
     const workspace: EditWorkspace = {
       id: createId(),
       baseRevision,
+      baseBytes: encodedBytes(this.#context.project),
       revision: 0,
       project: this.#context.project,
       operations: [],
@@ -506,7 +521,7 @@ export class AsterAgentApplicationService {
         bytes: {
           used: this.#workspaceBytes(workspace),
           limit: MAX_WORKSPACE_BYTES,
-          baseProjectBytes: this.#baseBytes,
+          baseProjectBytes: workspace.baseBytes,
         },
         idleMs: MAX_WORKSPACE_AGE_MS,
         /** After this time the workspace may be evicted, but only to make room for a new one. */
@@ -884,7 +899,7 @@ export class AsterAgentApplicationService {
   #workspaceBytes(workspace: EditWorkspace) {
     return (
       encodedBytes(workspace.operations) +
-      Math.max(0, encodedBytes(workspace.project) - this.#baseBytes)
+      Math.max(0, encodedBytes(workspace.project) - workspace.baseBytes)
     );
   }
 
