@@ -27,37 +27,3 @@ export class ExclusiveRenderSessionGuard {
     };
   }
 }
-
-/** Bounds work within one lease and defers restoration until every accepted frame settles. */
-export class BoundedRenderSessionController {
-  readonly #lease: RenderSessionLease;
-  readonly #maximumInFlight: number;
-  #closed = false;
-  #inFlight = 0;
-
-  constructor(lease: RenderSessionLease, maximumInFlight: number) {
-    if (!Number.isSafeInteger(maximumInFlight) || maximumInFlight < 1)
-      throw new Error("Render session concurrency must be a positive safe integer");
-    this.#lease = lease;
-    this.#maximumInFlight = maximumInFlight;
-  }
-
-  async run<Output>(work: () => Promise<Output>): Promise<Output> {
-    if (this.#closed) throw new Error("Render session is already closed");
-    if (this.#inFlight >= this.#maximumInFlight)
-      throw new Error("Render session exceeded its bounded in-flight frame count");
-    this.#inFlight += 1;
-    try {
-      return await work();
-    } finally {
-      this.#inFlight -= 1;
-      if (this.#closed && this.#inFlight === 0) this.#lease.close();
-    }
-  }
-
-  close(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    if (this.#inFlight === 0) this.#lease.close();
-  }
-}

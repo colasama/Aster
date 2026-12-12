@@ -1,13 +1,13 @@
 import type { AutomationContext } from "../ai/automation-context";
 import { importAutomationAsset, relinkAutomationSource } from "../ai/automation-import";
 import { checkFonts, listFonts } from "../ai/font-tools";
-import { renderAgentContactSheet, renderAgentPreview } from "../ai/render-preview";
 import { sharedAudioDecodeCache } from "../core/audio/audio-decode-cache";
 import { prepareProjectFonts } from "../core/media/project-font-runtime";
 import { createRenderQueueJobAsync } from "../render-queue/render-job-builder";
 import { desktopRenderQueue } from "./api";
 import { runEditTask } from "./edit-task";
 import { currentProjectPath, loadProjectFromPath, saveProjectDocument } from "./project-file";
+import { renderAgentContactSheet, renderAgentPreview } from "./scene-samples";
 import { sourceSession } from "./source-session";
 
 export function desktopAutomation(

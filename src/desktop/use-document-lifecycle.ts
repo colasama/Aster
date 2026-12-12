@@ -139,12 +139,11 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
       session.state.projectRevision === initial.projectRevision &&
       !isProjectDirty(session.state) &&
       !sourceSession.hasDraft();
-    const interactive = !window.asterDesktop?.backgroundAutomation;
     let recovering = false;
     try {
       const request = isDesktopRuntime() ? await takeNextProjectOpen() : undefined;
       if (!request) {
-        if (!startup || !interactive) return;
+        if (!startup) return;
         const preferences = await refreshPreferences();
         if (!pristine() || requestPending.current) return;
         recovering = true;
@@ -172,7 +171,7 @@ export function useDocumentLifecycle(): DocumentLifecycleController {
       }
       await refreshPreferences();
     } catch (error) {
-      if (startup && interactive && pristine()) setStartRevision(initial.loadRevision);
+      if (startup && pristine()) setStartRevision(initial.loadRevision);
       reportUiError(t, recovering ? "projectRecovery" : "projectOpen", error, {
         scope: { area: "project", projectId: session.state.project.id },
       });

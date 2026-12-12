@@ -3,7 +3,10 @@ import { readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CURRENT_PROJECT_SCHEMA_VERSION } from "../src/core/project/project-schema.js";
 import { antiAliasingScale, isAntiAliasingMode } from "../src/core/rendering/anti-aliasing.js";
-import type { NativePreviewSnapshot } from "../src/core/rendering/native-preview-protocol.js";
+import type {
+  NativePreviewDocument,
+  NativePreviewSnapshot,
+} from "../src/core/rendering/native-preview-protocol.js";
 import { validateRenderSnapshotIdentity } from "../src/core/rendering/render-snapshot.js";
 import { freezePreviewPlugins, type ResolvePreviewPlugins } from "./native-preview-plugins.js";
 
@@ -22,14 +25,36 @@ const modes = [
   "worldPosition",
   "motionVector",
 ];
-export function parsePreviewSnapshot(value: unknown): NativePreviewSnapshot {
+export function validatePreviewDocument(value: unknown): asserts value is NativePreviewDocument {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Preview snapshot must be an object");
-  const input = value as NativePreviewSnapshot;
+  const input = value as NativePreviewDocument;
   validateRenderSnapshotIdentity(input);
   if (
     typeof input.projectDocument !== "string" ||
-    Buffer.byteLength(input.projectDocument) > 67108864 ||
+    Buffer.byteLength(input.projectDocument) > 67108864
+  )
+    throw new Error("Invalid preview document");
+  if (
+    input.runtimeAssets !== undefined &&
+    (!Array.isArray(input.runtimeAssets) ||
+      input.runtimeAssets.length > 50000 ||
+      input.runtimeAssets.some(
+        (asset) =>
+          !asset ||
+          typeof asset.relativePath !== "string" ||
+          asset.relativePath.length > 4096 ||
+          typeof asset.url !== "string" ||
+          asset.url.length > 16384,
+      ))
+  )
+    throw new Error("Invalid preview asset locators");
+}
+
+export function parsePreviewSnapshot(value: unknown): NativePreviewSnapshot {
+  validatePreviewDocument(value);
+  const input = value as NativePreviewSnapshot;
+  if (
     typeof input.compositionId !== "string" ||
     !input.compositionId ||
     input.compositionId.length > 4096 ||
@@ -51,20 +76,6 @@ export function parsePreviewSnapshot(value: unknown): NativePreviewSnapshot {
   )
     throw new Error("Invalid native preview snapshot");
   const scale = antiAliasingScale(input.antiAliasing);
-  if (
-    input.runtimeAssets !== undefined &&
-    (!Array.isArray(input.runtimeAssets) ||
-      input.runtimeAssets.length > 50000 ||
-      input.runtimeAssets.some(
-        (asset) =>
-          !asset ||
-          typeof asset.relativePath !== "string" ||
-          asset.relativePath.length > 4096 ||
-          typeof asset.url !== "string" ||
-          asset.url.length > 16384,
-      ))
-  )
-    throw new Error("Invalid preview asset locators");
   if (Math.max(input.width, input.height) * scale > 16384)
     throw new Error("Preview supersampling exceeds texture limits");
   return structuredClone(input);

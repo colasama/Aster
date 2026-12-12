@@ -4,18 +4,9 @@ import { onPlaybackFrame } from "../../core/animation/playback-frame";
 import { createLayerForComposition } from "../../core/layers/layer-factory";
 import { logger } from "../../core/logger";
 import { planCompositionCrop } from "../../core/project/composition-crop";
-import { activeComposition } from "../../core/project/project";
-import type { FrameRenderSessionOpenRequest } from "../../core/rendering/frame-session";
 import type { NativeTextCaretLayout } from "../../core/rendering/native-text-caret";
-import {
-  BoundedRenderSessionController,
-  ExclusiveRenderSessionGuard,
-  type RenderSessionLease,
-} from "../../core/rendering/render-session-guard";
-import {
-  copyRenderSnapshotIdentity,
-  editorRenderSnapshotIdentity,
-} from "../../core/rendering/render-snapshot";
+import { ExclusiveRenderSessionGuard } from "../../core/rendering/render-session-guard";
+import { editorRenderSnapshotIdentity } from "../../core/rendering/render-snapshot";
 import { evaluateWorldTransform } from "../../core/scene/scene-evaluation";
 import { subscribeSceneGeneratorDefinitions } from "../../core/scene/scene-generator-registry";
 import {
@@ -70,7 +61,6 @@ import {
 } from "./ViewportTransformControls";
 import { hitTestLayer, viewportCssMatrix } from "./viewport-geometry";
 import {
-  compositionContainsVideo,
   disposeRenderer,
   type Renderer,
   shallowDiagnosticsEqual,
@@ -81,11 +71,6 @@ import {
 const WorkspaceDialog = lazy(() =>
   import("../settings/WorkspaceDialog").then((module) => ({ default: module.WorkspaceDialog })),
 );
-
-// Split viewers share these window-level commands. Claim each dispatched event once so
-// the first ready surface becomes the bounded render host instead of every canvas
-// opening an identical session or benchmark concurrently.
-const claimedRenderSessionEvents = new WeakSet<Event>();
 
 export function Viewport() {
   const { state, dispatch } = useEditor();
@@ -429,7 +414,6 @@ export function Viewport() {
     fonts?.activateProjectFonts(previewProject);
     // Hidden editors render only on explicit readback. A viewport present would also
     // start speculative playback work on the same GPU as the requested export.
-    if (window.asterDesktop?.backgroundAutomation) return;
     const renderer = rendererRef.current;
     const native = nativePreviewRef.current;
     if (!renderer && !native) return;
@@ -540,156 +524,6 @@ export function Viewport() {
     publishDiagnostics,
     t,
   ]);
-
-  useEffect(() => {
-    const openRenderSession = (event: Event) => {
-      const request = event as CustomEvent<FrameRenderSessionOpenRequest>;
-      if (claimedRenderSessionEvents.has(event)) return;
-      const canvas = canvasRef.current;
-      const renderer = rendererRef.current;
-      const pipeline = beautyPipelineRef.current;
-      const native = nativePreviewRef.current;
-      if (!canvas || (!renderer && !native) || !pipeline || renderSessionGuardRef.current.active) {
-        queueMicrotask(() => {
-          if (claimedRenderSessionEvents.has(event)) return;
-          claimedRenderSessionEvents.add(event);
-          request.detail.reject(new Error("Renderer did not open a frame session"));
-        });
-        return;
-      }
-      claimedRenderSessionEvents.add(event);
-      const previewWidth = canvas.width;
-      const previewHeight = canvas.height;
-      if (request.detail.options.project && !request.detail.options.snapshot) {
-        request.detail.reject(
-          new Error("An explicit render project requires its snapshot identity"),
-        );
-        return;
-      }
-      const renderProject = request.detail.options?.project ?? state.project;
-      const renderSnapshot = copyRenderSnapshotIdentity(
-        request.detail.options.snapshot ?? projectSnapshot,
-      );
-      const renderComposition = activeComposition(renderProject);
-      const maxDimension = request.detail.options?.maxDimension;
-      const renderScale =
-        typeof maxDimension === "number" && Number.isFinite(maxDimension) && maxDimension > 0
-          ? Math.min(1, maxDimension / Math.max(renderComposition.width, renderComposition.height))
-          : 1;
-      const renderWidth = Math.max(1, Math.round(renderComposition.width * renderScale));
-      const renderHeight = Math.max(1, Math.round(renderComposition.height * renderScale));
-      const synchronizeVideo = compositionContainsVideo(renderComposition, renderProject);
-      let lease: RenderSessionLease;
-      try {
-        lease = renderSessionGuardRef.current.acquire(() => {
-          if (window.asterDesktop?.backgroundAutomation) return;
-          try {
-            const preview = previewRestoreRef.current;
-            if (native) {
-              native.queue(
-                createBeautyFrameRequest({
-                  snapshot: preview.snapshot,
-                  composition: preview.composition,
-                  antiAliasing: preview.antiAliasing,
-                  project: preview.project,
-                  time: preview.time,
-                  width: previewWidth,
-                  height: previewHeight,
-                }),
-                {
-                  visualization: preview.bufferView,
-                  selectedLayerId: preview.selectedLayerId,
-                  playing: false,
-                  memoryBudgetMb: native.memoryBudgetMb,
-                },
-              );
-            } else if (preview.bufferView !== "beauty") {
-              pipeline.resize(previewWidth, previewHeight);
-              renderer?.render(
-                preview.composition,
-                preview.time,
-                false,
-                preview.project,
-                preview.selectedLayerId,
-                true,
-              );
-            } else
-              pipeline.present(
-                createBeautyFrameRequest({
-                  snapshot: preview.snapshot,
-                  composition: preview.composition,
-                  antiAliasing: preview.antiAliasing,
-                  project: preview.project,
-                  time: preview.time,
-                  width: previewWidth,
-                  height: previewHeight,
-                }),
-                preview.selectedLayerId,
-              );
-            setRendererRevision((revision) => revision + 1);
-          } finally {
-            queueMicrotask(resize);
-          }
-        });
-      } catch (error) {
-        request.detail.reject(error instanceof Error ? error : new Error(String(error)));
-        return;
-      }
-      const maximumInFlight = synchronizeVideo ? 1 : pipeline.maxConcurrentReadbacks;
-      const restore = () => {
-        try {
-          lease.close();
-        } catch (error) {
-          logger.error("export", "preview_restore_failed", error);
-        }
-      };
-      const sessionController = new BoundedRenderSessionController(
-        { close: restore },
-        maximumInFlight,
-      );
-      const renderRequestAt = (time: number) =>
-        createBeautyFrameRequest({
-          snapshot: renderSnapshot,
-          composition: renderComposition,
-          antiAliasing: state.antiAliasing,
-          project: renderProject,
-          time,
-          width: renderWidth,
-          height: renderHeight,
-        });
-      request.detail.resolve({
-        rawPixelFormat: pipeline.pixelFormat,
-        width: renderWidth,
-        height: renderHeight,
-        maxInFlightFrames: maximumInFlight,
-        videoSynchronization: synchronizeVideo ? "seek-and-await" : "none",
-        renderFrame: (time) =>
-          sessionController.run(async () => {
-            const request = renderRequestAt(time);
-            if (native)
-              return native.snapshot(request, {
-                visualization: "beauty",
-                memoryBudgetMb: native.memoryBudgetMb,
-                playing: false,
-              });
-            if ((import.meta.env.DEV || import.meta.env.MODE === "web") && renderer) {
-              const { encodeRawFramePng } = await import("../../web-preview/raw-frame-png");
-              return encodeRawFramePng(
-                await pipeline.readback(request, synchronizeVideo),
-                renderWidth,
-                renderHeight,
-              );
-            }
-            throw new Error("Native preview capture is unavailable");
-          }),
-        renderRawFrame: (time) =>
-          sessionController.run(() => pipeline.readback(renderRequestAt(time), synchronizeVideo)),
-        close: () => sessionController.close(),
-      });
-    };
-    window.addEventListener("aster:open-render-session", openRenderSession);
-    return () => window.removeEventListener("aster:open-render-session", openRenderSession);
-  }, [resize, state.project, state.antiAliasing, projectSnapshot]);
 
   useViewportBenchmark(
     canvasRef,

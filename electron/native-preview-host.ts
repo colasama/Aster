@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { type IpcMainInvokeEvent, ipcMain, type WebContents, type WebFrameMain } from "electron";
+import type { SampleRequest } from "../src/ai/render-preview.js";
 import type {
   NativePreviewDescriptor,
   NativePreviewSnapshot,
@@ -17,6 +18,7 @@ import {
   parsePreviewSnapshot,
   preparePreviewSnapshot,
 } from "./native-preview-snapshot.js";
+import { runSample } from "./native-samples.js";
 
 interface HostOptions {
   temporaryRoot: string;
@@ -41,6 +43,10 @@ interface PreviewHostEntry {
 
 /** Owns each editor's private preview session; renderer requests cannot choose paths or executables. */
 export class NativePreviewHost {
+  readonly #samples = new Map<
+    string,
+    { owner: WebContents; controller: AbortController; done: Promise<unknown> }
+  >();
   readonly #sessions = new Map<string, PreviewHostEntry>();
   readonly #ownerCounts = new WeakMap<WebContents, number>();
   readonly #watched = new WeakSet<WebContents>();
@@ -49,6 +55,35 @@ export class NativePreviewHost {
   constructor(readonly options: HostOptions) {}
 
   registerIpc(): void {
+    ipcMain.handle("aster:sample", async (event, id: string, request: SampleRequest) => {
+      if (
+        !this.#available(event) ||
+        typeof id !== "string" ||
+        !id ||
+        id.length > 128 ||
+        this.#samples.has(id) ||
+        this.#samples.size >= 4
+      )
+        throw new Error("Invalid or busy sample session");
+      this.#watch(event.sender);
+      const controller = new AbortController();
+      const { binary, compiler, ffmpeg, ffprobe, resolvePlugins, save } = this.options;
+      const done = runSample(request, controller.signal, {
+        runtime: { renderer: binary, compiler, ffmpeg, ffprobe },
+        resolvePlugins,
+        save,
+      });
+      this.#samples.set(id, { owner: event.sender, controller, done });
+      try {
+        return await done;
+      } finally {
+        this.#samples.delete(id);
+      }
+    });
+    ipcMain.handle("aster:cancel-sample", (event, id: string) => {
+      const active = this.#samples.get(id);
+      if (active?.owner === event.sender && this.#available(event)) active.controller.abort();
+    });
     ipcMain.handle("aster:native-preview-available", (event) => this.#available(event));
     ipcMain.handle("aster:native-preview-open", async (event, value: unknown) => {
       if (!this.#available(event)) throw new Error("Native preview is unavailable");
@@ -60,17 +95,7 @@ export class NativePreviewHost {
       const entry = { owner: event.sender, session };
       this.#sessions.set(id, entry);
       this.#ownerCounts.set(event.sender, count + 1);
-      if (!this.#watched.has(event.sender)) {
-        this.#watched.add(event.sender);
-        const retire = () => {
-          void this.#retire(event.sender);
-        };
-        event.sender.once("destroyed", retire);
-        event.sender.on("render-process-gone", retire);
-        event.sender.on("did-start-navigation", (_navigation, _url, inPlace, mainFrame) => {
-          if (mainFrame && !inPlace) retire();
-        });
-      }
+      this.#watch(event.sender);
       try {
         return { id, ready: await session.replace(snapshot) };
       } catch (error) {
@@ -129,6 +154,20 @@ export class NativePreviewHost {
     });
   }
 
+  #watch(owner: WebContents) {
+    if (!this.#watched.has(owner)) {
+      this.#watched.add(owner);
+      const retire = () => {
+        void this.#retire(owner);
+      };
+      owner.once("destroyed", retire);
+      owner.on("render-process-gone", retire);
+      owner.on("did-start-navigation", (_navigation, _url, inPlace, mainFrame) => {
+        if (mainFrame && !inPlace) retire();
+      });
+    }
+  }
+
   #available(event: IpcMainInvokeEvent): boolean {
     return (
       !this.#disposed &&
@@ -175,7 +214,12 @@ export class NativePreviewHost {
 
   async #retire(owner?: WebContents): Promise<void> {
     const jobs = [...this.#sessions].filter(([, entry]) => !owner || entry.owner === owner);
-    await Promise.allSettled(jobs.map(([id, entry]) => this.#close(id, entry)));
+    const samples = [...this.#samples.values()].filter((job) => !owner || job.owner === owner);
+    for (const sample of samples) sample.controller.abort();
+    await Promise.allSettled([
+      ...samples.map((sample) => sample.done),
+      ...jobs.map(([id, entry]) => this.#close(id, entry)),
+    ]);
   }
 
   async dispose(): Promise<void> {

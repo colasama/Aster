@@ -70,7 +70,10 @@ async function presentNativeFrame(id: string, time: number, request: number) {
 contextBridge.exposeInMainWorld(
   "asterDesktop",
   Object.freeze({
-    backgroundAutomation: process.argv.includes("--aster-background-automation"),
+    samples: Object.freeze({
+      sample: (id: string, request: unknown) => ipcRenderer.invoke("aster:sample", id, request),
+      cancel: (id: string) => ipcRenderer.invoke("aster:cancel-sample", id),
+    }),
     source: Object.freeze({
       request: (request: unknown) => ipcRenderer.invoke("aster:source-request", request),
       isSource: (root: string) => ipcRenderer.invoke("aster:source-detect", root),

@@ -99,7 +99,7 @@ export interface DesktopDocumentLifecycle {
 }
 
 export interface AsterDesktopApi {
-  readonly backgroundAutomation?: boolean;
+  samples?: import("../ai/render-preview").DesktopSamples;
   source?: SourceDesktopApi;
   nativePreview?: DesktopNativePreview;
   getGpuMemoryDevices?(): Promise<GpuMemoryDevice[]>;

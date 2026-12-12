@@ -4,8 +4,12 @@ import type { RenderSnapshotIdentity } from "./render-snapshot.js";
 
 import type { SceneObservation, SceneQuery, SceneUpdate } from "./scene-protocol.js";
 
-export interface NativePreviewSnapshot extends RenderSnapshotIdentity {
+export interface NativePreviewDocument extends RenderSnapshotIdentity {
   projectDocument: string;
+  runtimeAssets?: Array<{ relativePath: string; url: string }>;
+}
+
+export interface NativePreviewSnapshot extends NativePreviewDocument {
   compositionId: string;
   width: number;
   height: number;
@@ -15,7 +19,6 @@ export interface NativePreviewSnapshot extends RenderSnapshotIdentity {
   selectedLayerId?: string;
   editingLayerId?: string;
   memoryBudgetMb: number;
-  runtimeAssets?: Array<{ relativePath: string; url: string }>;
 }
 
 export interface NativePreviewDescriptor {
